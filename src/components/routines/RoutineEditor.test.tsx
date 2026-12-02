@@ -147,6 +147,9 @@ describe("RoutineEditor", () => {
 
     expect(screen.getByTestId("muscle-map-empty-state")).toBeTruthy();
     expect(screen.getByText("Aquí se mostrarán los músculos a trabajar")).toBeTruthy();
+    expect(
+      screen.getByText("Selecciona un ejercicio para visualizar las zonas activas."),
+    ).toBeTruthy();
     expect(screen.queryByText("FRONTAL")).toBeNull();
     expect(screen.queryByText("POSTERIOR")).toBeNull();
 
@@ -363,6 +366,51 @@ describe("RoutineEditor", () => {
       expect(screen.getByTestId("rest-day-card")).toBeTruthy();
       expect(screen.getByText("Día de descanso y recuperación")).toBeTruthy();
       expect(screen.queryByText("Añadir ejercicios a la sesión")).toBeNull();
+    });
+  });
+
+  it("activa modo inmersivo real ocultando MobileNav y CoachFloatingButton mientras está abierto", async () => {
+    const { MobileNav } = await import("@/components/MobileNav");
+    const { CoachFloatingButton } = await import("@/components/coach/CoachFloatingButton");
+    const { ActiveSessionProvider } = await import("@/context/ActiveSessionContext");
+
+    function Wrapper({ open }: { open: boolean }) {
+      return (
+        <ActiveSessionProvider>
+          <MemoryRouter initialEntries={["/rutinas"]}>
+            <Routes>
+              <Route path="/rutinas" element={<Outlet context={OUTLET_CONTEXT} />}>
+                <Route
+                  index
+                  element={
+                    <>
+                      {open && <RoutineEditor onClose={vi.fn()} />}
+                      <CoachFloatingButton userId="user-1" />
+                      <MobileNav />
+                    </>
+                  }
+                />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ActiveSessionProvider>
+      );
+    }
+
+    const { rerender } = render(<Wrapper open={false} />);
+    expect(screen.getByRole("navigation", { name: "Navegación principal" })).toBeTruthy();
+    expect(screen.getByTestId("coach-fab")).toBeTruthy();
+
+    rerender(<Wrapper open={true} />);
+    await waitFor(() => {
+      expect(screen.queryByRole("navigation", { name: "Navegación principal" })).toBeNull();
+      expect(screen.queryByTestId("coach-fab")).toBeNull();
+    });
+
+    rerender(<Wrapper open={false} />);
+    await waitFor(() => {
+      expect(screen.getByRole("navigation", { name: "Navegación principal" })).toBeTruthy();
+      expect(screen.getByTestId("coach-fab")).toBeTruthy();
     });
   });
 });

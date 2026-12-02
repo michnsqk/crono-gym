@@ -11,8 +11,9 @@ import { Suspense, lazy, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { supabase } from "@lib/supabase";
 import { useActiveSession } from "@/context/ActiveSessionContext";
+import { useImmersiveEditorActive } from "@/components/shell/immersiveEditorStore";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
-import { ACCENT, TEXT } from "@/design/tokens";
+import { ACCENT } from "@/design/tokens";
 import { CRONOS_LABELS as T } from "@/lib/i18n";
 
 const loadCronosBottomSheet = () => import("./CronosBottomSheet");
@@ -32,6 +33,7 @@ export interface CoachFloatingButtonProps {
 export function CoachFloatingButton({ userId }: CoachFloatingButtonProps = {}) {
   const { pathname } = useLocation();
   const { session } = useActiveSession();
+  const isEditorImmersive = useImmersiveEditorActive();
   const reducedMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
 
@@ -74,6 +76,7 @@ export function CoachFloatingButton({ userId }: CoachFloatingButtonProps = {}) {
   const initialContext =
     pathname === WORKOUT_PATH && session !== null ? session.title : null;
 
+  if (isEditorImmersive) return null;
   if (answer === undefined || answer === null) return null;
   if (pathname === COACH_PORTAL_PATH) return null;
 
@@ -83,11 +86,11 @@ export function CoachFloatingButton({ userId }: CoachFloatingButtonProps = {}) {
         type="button"
         className={[
           "fixed right-3.5 sm:right-5 z-[55]",
-          "bottom-[calc(env(safe-area-inset-bottom,0px)+82px)]",
+          "bottom-[calc(env(safe-area-inset-bottom,0px)+80px)]",
+          "h-11 w-11 rounded-full flex items-center justify-center",
           "bg-[#141416]/92 border border-white/[0.12] backdrop-blur-2xl",
-          "rounded-full pl-2 pr-3.5 h-10 sm:h-11 flex items-center gap-2",
-          "shadow-[0_10px_28px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]",
-          "active:scale-[0.96] transition-transform duration-150 cursor-pointer",
+          "shadow-[0_8px_24px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.10)]",
+          "active:scale-95 transition-transform duration-150 cursor-pointer",
           !reducedMotion ? "" : "animate-none",
         ]
           .filter(Boolean)
@@ -100,24 +103,15 @@ export function CoachFloatingButton({ userId }: CoachFloatingButtonProps = {}) {
         }}
         onClick={() => setOpen(true)}
         aria-label={T.fabAriaLabel}
+        title="Cronos IA"
         data-testid="coach-fab"
       >
         <span
           aria-hidden="true"
-          className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs"
-          style={{
-            background: "rgba(255, 59, 48, 0.16)",
-            border: "1px solid rgba(255, 59, 48, 0.28)",
-            color: ACCENT.base,
-          }}
+          className="text-base leading-none"
+          style={{ color: ACCENT.base }}
         >
           ✦
-        </span>
-        <span
-          className="text-[13px] font-semibold leading-none tracking-tight"
-          style={{ color: TEXT.primary }}
-        >
-          Cronos IA
         </span>
       </button>
 

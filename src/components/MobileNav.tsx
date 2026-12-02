@@ -21,6 +21,7 @@ import {
   PROGRESS_PATH,
   RANGES_PATH,
 } from "@/components/shell/navItems";
+import { useImmersiveEditorActive } from "@/components/shell/immersiveEditorStore";
 
 type NavItem = {
   id: string;
@@ -45,6 +46,9 @@ export function MobileNav() {
   const navigate = useNavigate();
   const location = useLocation();
   const { session } = useActiveSession();
+  const isEditorImmersive = useImmersiveEditorActive();
+
+  if (isEditorImmersive) return null;
 
   const pathname = location.pathname;
 
@@ -69,17 +73,15 @@ export function MobileNav() {
         zIndex: Z_INDEX.nav ?? 40,
         pointerEvents: "none",
         paddingBottom: "env(safe-area-inset-bottom, 0px)",
-        paddingInline: 16,
+        paddingInline: 12,
       }}
       className="md:hidden"
     >
       <nav
         aria-label="Navegación principal"
+        className="mx-auto mb-3 w-full max-w-[230px]"
         style={{
           pointerEvents: "auto",
-          maxWidth: 332,
-          marginInline: "auto",
-          marginBottom: 12,
         }}
       >
         <div
@@ -88,13 +90,13 @@ export function MobileNav() {
             display: "grid",
             gridTemplateColumns: "1fr auto 1fr",
             alignItems: "center",
-            gap: 8,
+            gap: 4,
             borderRadius: RADIUS.pill,
-            padding: "6px 8px",
-            background: "rgba(18, 18, 20, 0.86)",
+            padding: "5px 6px",
+            background: "rgba(20, 20, 22, 0.88)",
             border: "1px solid rgba(255, 255, 255, 0.11)",
             boxShadow:
-              "0 14px 36px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
+              "0 12px 32px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
           }}
         >
           {NAV_ITEMS.map((item) => {
@@ -117,7 +119,7 @@ export function MobileNav() {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    paddingInline: 4,
+                    paddingInline: 2,
                   }}
                 >
                   <button
@@ -128,10 +130,10 @@ export function MobileNav() {
                     className="transition-transform duration-150 active:scale-95"
                     style={{
                       position: "relative",
-                      top: -10,
-                      marginBottom: -10,
-                      height: 52,
-                      width: 52,
+                      top: -8,
+                      marginBottom: -8,
+                      height: 48,
+                      width: 48,
                       borderRadius: RADIUS.pill,
                       border: `3px solid ${SURFACE.base}`,
                       background: "linear-gradient(180deg, #FF4D42 0%, #E0281E 100%)",
@@ -140,18 +142,18 @@ export function MobileNav() {
                       alignItems: "center",
                       justifyContent: "center",
                       boxShadow:
-                        "0 10px 24px rgba(255, 59, 48, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28)",
+                        "0 8px 20px rgba(255, 59, 48, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28)",
                       cursor: "pointer",
                     }}
                   >
-                    <Zap size={22} aria-hidden="true" fill="currentColor" strokeWidth={2} />
+                    <Zap size={20} aria-hidden="true" fill="currentColor" strokeWidth={2} />
                     {session && (
                       <span
                         aria-hidden="true"
                         style={{
                           position: "absolute",
-                          top: 1,
-                          right: 1,
+                          top: 0,
+                          right: 0,
                           width: 10,
                           height: 10,
                           borderRadius: RADIUS.pill,
@@ -176,10 +178,10 @@ export function MobileNav() {
                   flexDirection: "column",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 3,
+                  gap: 2,
                   minHeight: MOTION.minTouchTarget,
                   borderRadius: RADIUS.pill,
-                  padding: "6px 12px",
+                  padding: "5px 8px",
                   color: active ? TEXT.primary : TEXT.tertiary,
                   fontWeight: active ? 600 : 500,
                   letterSpacing: "0.01em",
@@ -191,7 +193,7 @@ export function MobileNav() {
                 }}
               >
                 <Icon
-                  size={19}
+                  size={18}
                   strokeWidth={active ? 2.25 : 1.75}
                   aria-hidden="true"
                   style={{ color: active ? ACCENT.base : "currentColor" }}

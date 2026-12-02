@@ -333,7 +333,7 @@ export function DashboardPage({ userId }: DashboardPageProps) {
   return (
     <div
       data-testid="today-command-center-root"
-      className="flex w-full min-w-0 max-w-full flex-col gap-3.5 overflow-x-hidden px-0.5 pt-0.5 pb-28 sm:gap-4 md:gap-6 md:px-6 md:pb-10"
+      className="flex w-full min-w-0 max-w-full flex-col gap-4 overflow-x-hidden px-0.5 pt-0.5 pb-36 sm:gap-5 md:gap-6 md:px-6 md:pb-10"
       style={{
         backgroundColor: TODAY_CANVAS,
       }}

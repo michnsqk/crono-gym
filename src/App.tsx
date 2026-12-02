@@ -605,7 +605,7 @@ export function ProgressView() {
       {loading ? (
         <p className="text-sm text-neutral-500">{PROGRESS_LABELS.loading}</p>
       ) : (
-        <div className="space-y-4 pb-32 sm:space-y-6">
+        <div className="space-y-5 pb-36 sm:space-y-6 md:pb-12">
           <div className="px-0.5">
             <h2 style={pageTitleStyle}>{PROGRESS_LABELS.title}</h2>
             <p style={pageSubtitleStyle}>{PROGRESS_LABELS.subtitle(stats.recent.length)}</p>
@@ -682,7 +682,7 @@ export function RangosView() {
   );
 
   return (
-    <div className="space-y-4 pb-32 sm:space-y-6">
+    <div className="space-y-5 pb-36 sm:space-y-6 md:pb-12">
       <div className="px-0.5">
         <h2 style={pageTitleStyle}>{PROGRESS_LABELS.title}</h2>
         <p style={pageSubtitleStyle}>{RANK_LABELS.subtitle}</p>

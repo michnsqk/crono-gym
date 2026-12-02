@@ -336,4 +336,24 @@ describe("CoachFloatingButton · el portal del entrenador", () => {
     renderAt("/coach", { userId: "coach-1" });
     expect(screen.getByTestId("coach-fab")).toBeTruthy();
   });
+
+  it("es un botón circular compacto 44x44 solo con ícono ✦ y se oculta en modo editor inmersivo", async () => {
+    const { setImmersiveEditorActive } = await import("@/components/shell/immersiveEditorStore");
+    renderAt("/rutinas", { userId: "u1" });
+
+    const fab = screen.getByTestId("coach-fab");
+    expect(fab.className).toContain("h-11");
+    expect(fab.className).toContain("w-11");
+    expect(fab.textContent?.trim()).toBe("✦");
+
+    act(() => {
+      setImmersiveEditorActive(true);
+    });
+    expect(screen.queryByTestId("coach-fab")).toBeNull();
+
+    act(() => {
+      setImmersiveEditorActive(false);
+    });
+    expect(screen.getByTestId("coach-fab")).toBeTruthy();
+  });
 });

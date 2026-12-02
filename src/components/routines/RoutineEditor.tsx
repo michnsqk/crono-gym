@@ -5,7 +5,7 @@
  * - `weekly`: estudio semanal con navegación horizontal de días
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   Trash2,
@@ -165,8 +165,9 @@ export function DualMiniMuscleMap({
         height: 152,
         flexShrink: 0,
         borderRadius: "20px",
-        background: "#1C1C1E",
-        border: "1px solid rgba(255, 255, 255, 0.06)",
+        background: "#141416",
+        border: "1px solid rgba(255, 255, 255, 0.08)",
+        boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -316,8 +317,8 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "dirty" | "error">("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Activa modo inmersivo mientras el editor está abierto para ocultar Cronos IA y MobileNav
-  useEffect(() => {
+  // Activa modo inmersivo antes del primer pintado para ocultar por completo MobileNav y Cronos IA
+  useLayoutEffect(() => {
     setImmersiveEditorActive(true);
     return () => setImmersiveEditorActive(false);
   }, []);
@@ -1353,8 +1354,8 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: TEXT.primary }}>
                 Aquí se mostrarán los músculos a trabajar
               </p>
-              <p style={{ margin: 0, fontSize: "11px", color: TEXT.tertiary, lineHeight: 1.4, maxWidth: 260 }}>
-                Agrega tu primer ejercicio para ver el mapa anatómico y volumen en vivo.
+              <p style={{ margin: 0, fontSize: "11px", color: TEXT.tertiary, lineHeight: 1.45, maxWidth: 268 }}>
+                Selecciona un ejercicio para visualizar las zonas activas.
               </p>
 
               {/* Arranque rápido de 1 toque con máquinas reales de Cronos Gym */}
@@ -1417,7 +1418,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               </div>
             </div>
           ) : (
-            <>
+            <div className="cronos-map-reveal" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <span
                   style={{
@@ -1545,7 +1546,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   ))}
                 </div>
               )}
-            </>
+            </div>
           )}
 
           <p style={{ margin: 0, fontSize: "11px", color: TEXT.tertiary, textAlign: "center" }}>

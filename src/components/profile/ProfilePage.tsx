@@ -22,13 +22,14 @@
 
 import {
   useCallback,
+  useEffect,
   useMemo,
   useState,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { useNavigate, useOutletContext } from "react-router-dom";
+import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { ArrowRight, Check, LogOut, Pencil, Sparkles, Upload, X } from "lucide-react";
 import { WeightTrackerCard } from "@/components/profile/WeightTrackerCard";
 import {
@@ -141,9 +142,21 @@ export function ProfilePage() {
   const permissions = usePermissions();
   const bodyMetrics = useBodyMetrics(userId);
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<ProfileTabId>("biometric");
+  const [searchParams] = useSearchParams();
+  const queryTab = searchParams.get("tab");
+  const initialTab: ProfileTabId =
+    queryTab === "biometric" || queryTab === "gym" || queryTab === "preferences"
+      ? queryTab
+      : "biometric";
+  const [activeTab, setActiveTab] = useState<ProfileTabId>(initialTab);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [roleNotice, setRoleNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (queryTab === "biometric" || queryTab === "gym" || queryTab === "preferences") {
+      setActiveTab(queryTab);
+    }
+  }, [queryTab]);
 
   /**
    * Applies a new device-local role from the "Cambiar rol local" selector.
@@ -1323,8 +1336,7 @@ const pageStyle: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   maxWidth: 640,
-  padding: SPACE.lg,
-  paddingBottom: 128,
+  padding: "4px 0 144px",
   margin: "0 auto",
 };
 

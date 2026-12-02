@@ -108,30 +108,32 @@ export function WeightTrackerCard({
   return (
     <section
       aria-label="Control mensual de peso corporal"
-      className="rounded-3xl p-4 sm:p-5 space-y-4"
+      className="space-y-4 rounded-[22px] border border-white/[0.08] bg-[#141416] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5"
       style={{
-        backgroundColor: SOLID.card,
-        border: `1px solid ${GLASS.border}`,
         marginBottom: SPACE.lg,
       }}
     >
-      {/* Header row */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Header row — stacked cleanly on mobile so the title never truncates */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2.5">
           <span
-            className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center"
-            style={{ backgroundColor: ACCENT.subtle, color: ACCENT.text }}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+            style={{
+              backgroundColor: ACCENT.subtle,
+              border: `1px solid ${ACCENT.border}`,
+              color: ACCENT.text,
+            }}
           >
             <Scale className="h-4 w-4" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h3
-              className="text-sm font-semibold tracking-tight truncate"
+              className="text-[15px] font-bold leading-snug tracking-tight"
               style={{ color: TEXT.primary }}
             >
               Control Mensual de Peso
             </h3>
-            <p className="text-xs truncate" style={{ color: TEXT.tertiary }}>
+            <p className="mt-0.5 text-xs leading-snug" style={{ color: TEXT.tertiary }}>
               Seguimiento mensual sincronizado con tu Coach
             </p>
           </div>
@@ -144,15 +146,15 @@ export function WeightTrackerCard({
             setDateInput(normalizeDateIso());
             setFormOpen((v) => !v);
           }}
-          className="h-9 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold shrink-0"
+          className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-transform duration-150 active:scale-[0.98] sm:h-9 sm:w-auto"
           style={{
             backgroundColor: formOpen ? GLASS.fillRaised : ACCENT.subtle,
             color: formOpen ? TEXT.secondary : ACCENT.text,
-            border: `1px solid ${formOpen ? GLASS.border : ACCENT.base}`,
+            border: `1px solid ${formOpen ? GLASS.border : ACCENT.border}`,
           }}
         >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{formOpen ? "Cerrar" : "Registrar pesaje"}</span>
+          <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap">{formOpen ? "Cerrar" : "Registrar pesaje"}</span>
         </button>
       </div>
 

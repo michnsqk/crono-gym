@@ -431,7 +431,8 @@ background: radial-gradient(
       transition: none !important;
     }
     .cronos-page-transition,
-    .cronos-drawer-transition {
+    .cronos-drawer-transition,
+    .cronos-map-reveal {
       animation: none !important;
     }
   }
@@ -454,16 +455,31 @@ background: radial-gradient(
   @keyframes cronos-drawer-enter {
     from {
       opacity: 0;
-      transform: translateX(16px) scale(0.985);
+      transform: translateX(28px);
     }
     to {
       opacity: 1;
-      transform: translateX(0) scale(1);
+      transform: translateX(0);
     }
   }
 
   .cronos-drawer-transition {
-    animation: cronos-drawer-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: cronos-drawer-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes cronos-map-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.975);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .cronos-map-reveal {
+    animation: cronos-map-reveal 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   /*
@@ -489,6 +505,11 @@ background: radial-gradient(
     padding-bottom: calc(
       var(--cronos-nav-height, 56px) + var(--cronos-dock-height, 0px) + env(safe-area-inset-bottom, 0px)
     );
+  }
+
+  .cronos-shell.cronos-shell--immersive {
+    --cronos-dock-height: 0px;
+    padding-bottom: 0;
   }
 
 /*

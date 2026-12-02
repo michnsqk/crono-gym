@@ -382,14 +382,21 @@ export function RoutinesPage() {
   const showMainHeader = !editorOpen;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: SPACE.md, paddingBottom: SPACE.lg }}>
+    <div
+      className={editorOpen ? "flex flex-col" : "flex flex-col gap-4 pb-36 md:pb-12"}
+    >
       {showMainHeader && !advancedMode && (
         <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => setSimpleQuickOpen((prev) => !prev)}
-              className="flex h-12 items-center justify-center rounded-2xl bg-[#FF3B30] px-3 text-sm font-semibold text-white active:scale-[0.98] transition-transform duration-150"
+              className="flex h-12 items-center justify-center rounded-2xl px-3 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
+              style={{
+                background: "linear-gradient(180deg, #FF4D42 0%, #E62E24 100%)",
+                boxShadow:
+                  "0 8px 20px rgba(255, 59, 48, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
+              }}
             >
               Usar Rutina Cronos
             </button>
@@ -399,7 +406,7 @@ export function RoutinesPage() {
                 setEditingRoutine(null);
                 setEditorOpen(true);
               }}
-              className="flex h-12 items-center justify-center rounded-2xl border border-white/10 bg-[#1C1C1E] px-3 text-sm font-semibold text-white active:scale-[0.98] transition-transform duration-150"
+              className="flex h-12 items-center justify-center rounded-2xl border border-white/[0.09] bg-[#141416] px-3 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-transform duration-150 active:scale-[0.98]"
             >
               Armar mi rutina
             </button>
@@ -691,7 +698,7 @@ export function RoutinesPage() {
         />
       )}
 
-      {sessionConflict ? (
+      {!editorOpen && sessionConflict ? (
         <GlassCard raised style={{ border: `1px solid ${ACCENT.border}`, background: ACCENT.subtle }}>
           <div style={{ display: "flex", flexDirection: "column", gap: SPACE.sm }}>
             <p style={{ margin: 0, fontSize: TYPE.subhead.size, color: TEXT.primary }}>
@@ -716,7 +723,7 @@ export function RoutinesPage() {
         </GlassCard>
       ) : null}
 
-      {loading && routines.length === 0 ? (
+      {editorOpen ? null : loading && routines.length === 0 ? (
         <GlassCard raised>
           <p style={{ margin: 0, fontSize: TYPE.subhead.size, color: TEXT.tertiary }} aria-live="polite">
             {ROUTINES_UI_LABELS.loading}
