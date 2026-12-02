@@ -13,7 +13,7 @@
  * Se preserva toda la lógica de negocio: borrador, sincronía, supersets, recuperación, timer deadline-based.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   ArrowUp,
@@ -25,6 +25,7 @@ import {
   Moon,
   FastForward,
   Minus,
+  StickyNote,
 } from "lucide-react";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { requestFloorSpot, submitMachineReport } from "@/services/gymOperationsService";
@@ -51,12 +52,6 @@ import {
 } from "@/design/tokens";
 import type { PlannedExercise } from "../hooks/useGymData";
 import { ExerciseCarousel } from "./ExerciseCarousel";
-import { UnifiedExerciseSelectorSheet } from "./UnifiedExerciseSelectorSheet";
-import { DemoSheet } from "./workout/DemoSheet";
-import { AvanceSheet } from "./workout/AvanceSheet";
-import { AjustarSheet } from "./workout/AjustarSheet";
-import { CambiarSheet } from "./workout/CambiarSheet";
-import { BiomechanicalGripStanceModal } from "./workout/BiomechanicalGripStanceModal";
 import type { Exercise } from "@/types/supabase";
 import {
   EMPTY_PERFORMANCE,
@@ -75,11 +70,9 @@ import { useActiveSession } from "../context/ActiveSessionContext";
 import { useGymSettings } from "../context/GymSettingsContext";
 import { useBodyMetrics, useProfile } from "../hooks/useProfile";
 import { BAR_WEIGHTS, nearestLoadable } from "../lib/workout/weightUtils";
-import { EquipmentInspectionSheet } from "./workout/active/EquipmentInspectionSheet";
 import { SetTrackerTable } from "./workout/active/SetTrackerTable";
 import { ExerciseStage } from "./workout/active/ExerciseStage";
 import { PreWorkoutCheckinCard } from "./workout/active/PreWorkoutCheckinCard";
-import { PlateCalculatorSheet } from "./workout/active/PlateCalculatorSheet";
 import { useElapsedMs, formatElapsed } from "../hooks/useElapsedMs";
 import { RestTimer } from "./RestTimer";
 import { SET_LOGGER_LABELS, UNDO_LABELS } from "../lib/i18n";
@@ -128,8 +121,35 @@ import {
   type ExerciseRankResult,
   type StationAlternative,
 } from "@/lib/workout/cronosSmartEngine";
-import { ExerciseRankSheet } from "./workout/ExerciseRankSheet";
-import { SmartOverloadModal } from "./workout/SmartOverloadModal";
+
+const UnifiedExerciseSelectorSheet = lazy(() =>
+  import("./UnifiedExerciseSelectorSheet").then((m) => ({ default: m.UnifiedExerciseSelectorSheet })),
+);
+const DemoSheet = lazy(() => import("./workout/DemoSheet").then((m) => ({ default: m.DemoSheet })));
+const AvanceSheet = lazy(() => import("./workout/AvanceSheet").then((m) => ({ default: m.AvanceSheet })));
+const AjustarSheet = lazy(() => import("./workout/AjustarSheet").then((m) => ({ default: m.AjustarSheet })));
+const CambiarSheet = lazy(() => import("./workout/CambiarSheet").then((m) => ({ default: m.CambiarSheet })));
+const BiomechanicalGripStanceModal = lazy(() =>
+  import("./workout/BiomechanicalGripStanceModal").then((m) => ({
+    default: m.BiomechanicalGripStanceModal,
+  })),
+);
+const EquipmentInspectionSheet = lazy(() =>
+  import("./workout/active/EquipmentInspectionSheet").then((m) => ({
+    default: m.EquipmentInspectionSheet,
+  })),
+);
+const PlateCalculatorSheet = lazy(() =>
+  import("./workout/active/PlateCalculatorSheet").then((m) => ({
+    default: m.PlateCalculatorSheet,
+  })),
+);
+const ExerciseRankSheet = lazy(() =>
+  import("./workout/ExerciseRankSheet").then((m) => ({ default: m.ExerciseRankSheet })),
+);
+const SmartOverloadModal = lazy(() =>
+  import("./workout/SmartOverloadModal").then((m) => ({ default: m.SmartOverloadModal })),
+);
 
 const DEFAULT_REST = 90;
 const PERSIST_DEBOUNCE_MS = 400;
@@ -1783,6 +1803,19 @@ export function ActiveWorkout({
                 onReportMachine={() => setMachineReportOpen((prev) => !prev)}
               />
 
+              {selected.note && (
+                <div
+                  data-testid="routine-exercise-note"
+                  className="mx-auto mt-2 flex w-full max-w-[560px] items-center gap-2 rounded-2xl border border-[#FF3B30]/25 bg-[#FF3B30]/[0.08] px-3.5 py-2 text-xs text-neutral-100"
+                >
+                  <StickyNote size={14} className="shrink-0 text-[#FF6961]" aria-hidden="true" />
+                  <span className="min-w-0 leading-snug">
+                    <strong className="font-semibold text-[#FCA5A5]">Nota: </strong>
+                    {selected.note}
+                  </span>
+                </div>
+              )}
+
               {machineReportOpen && (
                 <section
                   className="mx-auto w-full max-w-[560px] space-y-2 rounded-2xl border border-amber-500/30 bg-[#1C1C1E] p-3.5"
@@ -1849,6 +1882,8 @@ export function ActiveWorkout({
                       <img
                         src={alternative.exercise.image || alternative.exercise.gif_url || ""}
                         alt=""
+                        loading="lazy"
+                        decoding="async"
                         className="h-11 w-11 rounded-lg object-cover"
                       />
                       <span className="min-w-0 flex-1">
@@ -1871,14 +1906,16 @@ export function ActiveWorkout({
               )}
 
               {equipmentSheetOpen && selectedEquipment && (
-                <EquipmentInspectionSheet
-                  equipment={selectedEquipment}
-                  alternatives={equipmentSuggestion.alternatives}
-                  onClose={() => {
-                    setEquipmentSheetOpen(false);
-                    setSelectedEquipment(null);
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <EquipmentInspectionSheet
+                    equipment={selectedEquipment}
+                    alternatives={equipmentSuggestion.alternatives}
+                    onClose={() => {
+                      setEquipmentSheetOpen(false);
+                      setSelectedEquipment(null);
+                    }}
+                  />
+                </Suspense>
               )}
 
               {/*
@@ -2164,76 +2201,84 @@ export function ActiveWorkout({
       )}
 
       {selected && (
-        <>
-          <SmartOverloadModal
-            isOpen={overloadOpen}
-            onClose={() => setOverloadOpen(false)}
-            exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
-            weightKg={smartLoad?.weightKg ?? 0}
-            reps={smartLoad?.suggestedReps ?? 8}
-            isBodyweight={isBodyweightSelected}
-            hasHistory={hasExerciseHistory}
-            coldStartReason={coldStartPreview?.reason ?? null}
-            coldStartSourceLabel={coldStartPreview?.sourceLabel ?? null}
-            category={smartCategory}
-            breakdownHint={loadHint}
-            equipmentLabel={smartEquipmentLabel}
-            movementPattern={smartExercise?.movement_pattern ?? null}
-            bodyPart={selected.exercise.body_part}
-            station={smartExercise?.station_key}
-            bodyweightKg={profile?.weight_kg ?? undefined}
-            warmupRamp={warmupRamp}
-            onCalibrate={calibrateColdStart}
-            onApply={applySmartLoadFromModal}
-            pendingSetNumber={nextPendingSetNumber}
-          />
-          <ExerciseRankSheet
-            isOpen={rankSheetOpen}
-            onClose={() => setRankSheetOpen(false)}
-            exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
-            rank={exerciseRank}
-            pendingSetNumber={nextPendingSetNumber}
-            isBodyweight={isBodyweightSelected}
-            onUseTarget={applyRankTarget}
-          />
-          <BiomechanicalGripStanceModal
-            open={biomechanicsModalOpen}
-            onClose={() => setBiomechanicsModalOpen(false)}
-            exerciseTitle={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
-            context={{
-              bodyPart: selected.exercise.body_part,
-              muscleGroup: selected.exercise.target,
-              movementPattern: smartExercise?.movement_pattern ?? null,
-              exerciseName: getExerciseDisplayName(selected.exercise),
-              equipmentId: selectedCatalogExercise?.effectiveEquipmentId ?? null,
-            }}
-            onApply={(selection) => {
-              setBiomechanicsByExercise((prev) => ({
-                ...prev,
-                [selected.exercise.id]: selection.chipSummary,
-              }));
-            }}
-          />
-          <PlateCalculatorSheet
-            isOpen={plateCalc.open}
-            initialWeightKg={plateCalc.initialWeightKg}
-            targetSetNumber={plateCalc.setIndex != null ? plateCalc.setIndex + 1 : null}
-            onClose={() => setPlateCalc((prev) => ({ ...prev, open: false }))}
-            onApplyWeight={(nextKg) => {
-              const targetIdx =
-                plateCalc.setIndex ??
-                Math.max(
-                  0,
-                  selected.sets.findIndex((s) => !s.completed),
-                );
-              const existing = selected.sets[targetIdx];
-              if (existing) {
-                updateSet(selected.key, targetIdx, { ...existing, weight: String(nextKg) });
-                setNotice(`Cargado ${nextKg} kg en la Serie ${targetIdx + 1}.`);
-              }
-            }}
-          />
-        </>
+        <Suspense fallback={null}>
+          {overloadOpen && (
+            <SmartOverloadModal
+              isOpen={overloadOpen}
+              onClose={() => setOverloadOpen(false)}
+              exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+              weightKg={smartLoad?.weightKg ?? 0}
+              reps={smartLoad?.suggestedReps ?? 8}
+              isBodyweight={isBodyweightSelected}
+              hasHistory={hasExerciseHistory}
+              coldStartReason={coldStartPreview?.reason ?? null}
+              coldStartSourceLabel={coldStartPreview?.sourceLabel ?? null}
+              category={smartCategory}
+              breakdownHint={loadHint}
+              equipmentLabel={smartEquipmentLabel}
+              movementPattern={smartExercise?.movement_pattern ?? null}
+              bodyPart={selected.exercise.body_part}
+              station={smartExercise?.station_key}
+              bodyweightKg={profile?.weight_kg ?? undefined}
+              warmupRamp={warmupRamp}
+              onCalibrate={calibrateColdStart}
+              onApply={applySmartLoadFromModal}
+              pendingSetNumber={nextPendingSetNumber}
+            />
+          )}
+          {rankSheetOpen && (
+            <ExerciseRankSheet
+              isOpen={rankSheetOpen}
+              onClose={() => setRankSheetOpen(false)}
+              exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+              rank={exerciseRank}
+              pendingSetNumber={nextPendingSetNumber}
+              isBodyweight={isBodyweightSelected}
+              onUseTarget={applyRankTarget}
+            />
+          )}
+          {biomechanicsModalOpen && (
+            <BiomechanicalGripStanceModal
+              open={biomechanicsModalOpen}
+              onClose={() => setBiomechanicsModalOpen(false)}
+              exerciseTitle={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+              context={{
+                bodyPart: selected.exercise.body_part,
+                muscleGroup: selected.exercise.target,
+                movementPattern: smartExercise?.movement_pattern ?? null,
+                exerciseName: getExerciseDisplayName(selected.exercise),
+                equipmentId: selectedCatalogExercise?.effectiveEquipmentId ?? null,
+              }}
+              onApply={(selection) => {
+                setBiomechanicsByExercise((prev) => ({
+                  ...prev,
+                  [selected.exercise.id]: selection.chipSummary,
+                }));
+              }}
+            />
+          )}
+          {plateCalc.open && (
+            <PlateCalculatorSheet
+              isOpen={plateCalc.open}
+              initialWeightKg={plateCalc.initialWeightKg}
+              targetSetNumber={plateCalc.setIndex != null ? plateCalc.setIndex + 1 : null}
+              onClose={() => setPlateCalc((prev) => ({ ...prev, open: false }))}
+              onApplyWeight={(nextKg) => {
+                const targetIdx =
+                  plateCalc.setIndex ??
+                  Math.max(
+                    0,
+                    selected.sets.findIndex((s) => !s.completed),
+                  );
+                const existing = selected.sets[targetIdx];
+                if (existing) {
+                  updateSet(selected.key, targetIdx, { ...existing, weight: String(nextKg) });
+                  setNotice(`Cargado ${nextKg} kg en la Serie ${targetIdx + 1}.`);
+                }
+              }}
+            />
+          )}
+        </Suspense>
       )}
 
       {rest && (
@@ -2259,60 +2304,62 @@ export function ActiveWorkout({
         />
       )}
 
-      {isDemoOpen && (
-        <DemoSheet
-          isOpen={isDemoOpen}
-          onClose={() => setIsDemoOpen(false)}
-          exerciseName={selected?.exercise.name ?? ""}
-          primaryMuscle={selected?.exercise.target ?? ""}
-          secondaryMuscles={[]}
-        />
-      )}
-      {isAvanceOpen && (
-        <AvanceSheet
-          isOpen={isAvanceOpen}
-          onClose={() => setIsAvanceOpen(false)}
-          exerciseName={selected?.exercise.name ?? ""}
-          history={[]}
-        />
-      )}
-      {isCambiarOpen && (
-        <CambiarSheet
-          isOpen={isCambiarOpen}
-          onClose={() => setIsCambiarOpen(false)}
-          currentExercise={(selected?.exercise as any) ?? { id: "", name: "" }}
-          availableEquipment={availableEquipmentList}
-          exerciseCatalog={catalog}
-          onReplace={(ex) => {
-            if (selected) {
-              setItems((prev) =>
-                prev.map((it) =>
-                  it.key === selected.key ? { ...it, exercise: ex as any } : it,
-                ),
-              );
-            }
-            setIsCambiarOpen(false);
-          }}
-        />
-      )}
-      {isAjustarOpen && (
-        <AjustarSheet
-          isOpen={isAjustarOpen}
-          onClose={() => setIsAjustarOpen(false)}
-          equipmentName={equipmentForSelected?.name ?? "Sin equipo"}
-          equipmentImage={equipmentForSelected?.views?.[0]?.src}
-          notes=""
-          onNotesChange={() => {}}
-        />
-      )}
-      {pickerOpen && (
-        <UnifiedExerciseSelectorSheet
-          isOpen={pickerOpen}
-          mode="single"
-          onClose={() => setPickerOpen(false)}
-          onSelectSingle={handleExerciseSelected}
-        />
-      )}
+      <Suspense fallback={null}>
+        {isDemoOpen && (
+          <DemoSheet
+            isOpen={isDemoOpen}
+            onClose={() => setIsDemoOpen(false)}
+            exerciseName={selected?.exercise.name ?? ""}
+            primaryMuscle={selected?.exercise.target ?? ""}
+            secondaryMuscles={[]}
+          />
+        )}
+        {isAvanceOpen && (
+          <AvanceSheet
+            isOpen={isAvanceOpen}
+            onClose={() => setIsAvanceOpen(false)}
+            exerciseName={selected?.exercise.name ?? ""}
+            history={[]}
+          />
+        )}
+        {isCambiarOpen && (
+          <CambiarSheet
+            isOpen={isCambiarOpen}
+            onClose={() => setIsCambiarOpen(false)}
+            currentExercise={(selected?.exercise as any) ?? { id: "", name: "" }}
+            availableEquipment={availableEquipmentList}
+            exerciseCatalog={catalog}
+            onReplace={(ex) => {
+              if (selected) {
+                setItems((prev) =>
+                  prev.map((it) =>
+                    it.key === selected.key ? { ...it, exercise: ex as any } : it,
+                  ),
+                );
+              }
+              setIsCambiarOpen(false);
+            }}
+          />
+        )}
+        {isAjustarOpen && (
+          <AjustarSheet
+            isOpen={isAjustarOpen}
+            onClose={() => setIsAjustarOpen(false)}
+            equipmentName={equipmentForSelected?.name ?? "Sin equipo"}
+            equipmentImage={equipmentForSelected?.views?.[0]?.src}
+            notes={selected?.note ?? ""}
+            onNotesChange={() => {}}
+          />
+        )}
+        {pickerOpen && (
+          <UnifiedExerciseSelectorSheet
+            isOpen={pickerOpen}
+            mode="single"
+            onClose={() => setPickerOpen(false)}
+            onSelectSingle={handleExerciseSelected}
+          />
+        )}
+      </Suspense>
 
       {/*
         Smart Workout Dock - the rest timer, floating over the session.

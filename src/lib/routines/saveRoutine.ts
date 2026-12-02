@@ -122,10 +122,17 @@ async function persistRoutine(job: SaveJob): Promise<boolean> {
   }
 
   const supersets: Record<string, string> = {};
+  const notes: Record<string, string> = {};
   for (const d of draft.days) {
     for (const ex of d.exercises) {
       if (ex.rowId && ex.groupId) {
         supersets[ex.rowId] = ex.groupId;
+      }
+      if (ex.rowId && ex.note) {
+        const cleanNote = ex.note.trim().slice(0, 120);
+        if (cleanNote.length > 0) {
+          notes[ex.rowId] = cleanNote;
+        }
       }
     }
   }
@@ -140,6 +147,7 @@ async function persistRoutine(job: SaveJob): Promise<boolean> {
       kind: d.kind,
     })),
     ...(Object.keys(supersets).length > 0 ? { supersets } : {}),
+    ...(Object.keys(notes).length > 0 ? { notes } : {}),
   });
 
   if (routineId !== null) {

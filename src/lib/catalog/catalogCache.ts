@@ -26,7 +26,7 @@ export const CATALOG_CACHE_KEY = "catalog";
  * Bumped when the stored shape changes, so an old row is ignored rather than
  * misread.
  */
-export const CATALOG_CACHE_VERSION = 1;
+export const CATALOG_CACHE_VERSION = 2;
 
 /**
  * How long a stored catalog is served without asking the network again.

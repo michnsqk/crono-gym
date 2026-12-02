@@ -34,8 +34,8 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Unit tests (routines & editor)
-        run: npx vitest run src/components/routines/ src/lib/routines/
+      - name: Unit tests (routines, workout, catalog & PWA)
+        run: npx vitest run src/components/routines/ src/lib/routines/ src/lib/catalog/ src/lib/workout/ src/lib/pwa/ src/components/ActiveWorkout.test.tsx src/components/ActiveWorkout.catalogSync.test.tsx src/components/ExerciseDetailSheet.test.tsx
 
       - name: Production build
         run: npm run build

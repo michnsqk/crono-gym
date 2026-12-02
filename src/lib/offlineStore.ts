@@ -42,6 +42,8 @@ export interface DraftExercise {
    * is not in a group says so with null rather than by being absent.
    */
   groupId?: string | null;
+  /** Optional per-exercise coaching/setup note carried from the routine template. */
+  note?: string | null;
   /**
    * The sets of this exercise, each one carrying its own type.
    *

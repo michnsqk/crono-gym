@@ -19,7 +19,8 @@
  * touching the code that reads it.
  */
 
-import catalogAssetUrl from "@/data/exercisesCatalog.json?url";
+import catalogAssetUrl from "@/data/exercisesCatalogLite.json?url";
+import catalogInstructionsUrl from "@/data/exercisesInstructionsEs.json?url";
 import {
   indexedDbCatalogCache,
   type CatalogCache,
@@ -58,6 +59,51 @@ export interface LoadCatalogOptions {
 
 let cache: CatalogExercise[] | null = null;
 let inFlight: Promise<CatalogExercise[]> | null = null;
+let instructionsCache: Record<string, string[]> | null = null;
+let instructionsInFlight: Promise<Record<string, string[]>> | null = null;
+
+/** Ensures lite rows always carry safe defaults for fields stripped from the fast index. */
+function normalizeCatalogRow(row: CatalogExercise): CatalogExercise {
+  return {
+    ...row,
+    instructions: row.instructions ?? {},
+    instruction_steps: row.instruction_steps ?? {},
+    created_at: row.created_at ?? "",
+    attribution: row.attribution ?? null,
+  };
+}
+
+/**
+ * Loads Spanish instruction steps on demand (only when a user opens an exercise
+ * detail sheet whose instructions were stripped from the lite picker index).
+ */
+export async function loadExerciseInstructions(
+  exerciseId: string,
+  fetchImpl: typeof fetch = globalThis.fetch,
+): Promise<string[]> {
+  if (!exerciseId) return [];
+  if (instructionsCache) {
+    return instructionsCache[exerciseId] ?? [];
+  }
+  if (!instructionsInFlight) {
+    instructionsInFlight = (async () => {
+      try {
+        const res = await fetchImpl(catalogInstructionsUrl);
+        if (!res.ok) return {};
+        const parsed: unknown = JSON.parse(await res.text());
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+        instructionsCache = parsed as Record<string, string[]>;
+        return instructionsCache;
+      } catch {
+        return {};
+      } finally {
+        instructionsInFlight = null;
+      }
+    })();
+  }
+  const map = await instructionsInFlight;
+  return map[exerciseId] ?? [];
+}
 
 /**
  * Reads the catalog once and keeps it in memory.
@@ -90,7 +136,7 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
   inFlight = (async () => {
     const stored = await readStored(store);
     if (stored?.fresh) {
-      const merged = withMachinery(stored.rows);
+      const merged = withMachinery(stored.rows.map(normalizeCatalogRow));
       cache = merged;
       setLoadedCatalog(merged);
       return merged;
@@ -107,7 +153,7 @@ export async function loadCatalog(options: LoadCatalogOptions = {}): Promise<Cat
       return merged;
     } catch (err) {
       if (stored) {
-        const merged = withMachinery(stored.rows);
+        const merged = withMachinery(stored.rows.map(normalizeCatalogRow));
         cache = merged;
         setLoadedCatalog(merged);
         return merged;
@@ -153,7 +199,7 @@ async function fetchCatalog(url: string, fetchImpl: typeof fetch): Promise<Catal
   if (!Array.isArray(payload)) {
     throw new CatalogLoadError("El catálogo no es una lista de ejercicios");
   }
-  const rows = payload.filter(isCatalogExercise);
+  const rows = payload.filter(isCatalogExercise).map(normalizeCatalogRow);
   if (rows.length === 0) {
     throw new CatalogLoadError("El catálogo no contiene ejercicios utilizables");
   }
@@ -163,6 +209,7 @@ async function fetchCatalog(url: string, fetchImpl: typeof fetch): Promise<Catal
 /** Drops the memory cache. Used by the tests and by an explicit refresh. */
 export function resetCatalogCache(): void {
   cache = null;
+  instructionsCache = null;
   resetCatalogRegistry();
 }
 

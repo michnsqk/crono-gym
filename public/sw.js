@@ -24,12 +24,13 @@
  * over.
  */
 
-const CACHE = "cronos-shell-v2";
+const CACHE = "cronos-shell-v3";
 const SHELL = [
   "/",
   "/index.html",
   "/manifest.json",
-  "/logo.jpg",
+  "/icons/icon-192.png",
+  "/icons/apple-touch-icon.png",
   "/fonts/inter-latin.woff2",
   "/fonts/jetbrains-mono-latin.woff2",
 ];

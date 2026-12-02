@@ -218,6 +218,12 @@ describe("RoutineEditor", () => {
       expect(screen.getByText("4–6")).toBeTruthy();
     });
 
+    // Agregar nota técnica al primer ejercicio
+    const noteToggleButtons = screen.getAllByRole("button", { name: "Añadir nota al ejercicio" });
+    fireEvent.click(noteToggleButtons[0]);
+    const noteInput = screen.getByLabelText("Nota del ejercicio");
+    fireEvent.change(noteInput, { target: { value: "Asiento en hoyo 4, pausa 2s" } });
+
     fireEvent.click(screen.getByRole("button", { name: /Guardar rutina/ }));
     await waitFor(() => expect(saveRoutine).toHaveBeenCalledTimes(1));
 
@@ -227,6 +233,7 @@ describe("RoutineEditor", () => {
     expect(draft.days[0].exercises[0].target_reps_max).toBe(6);
     expect(draft.days[0].exercises[0].groupId).toBeTruthy();
     expect(draft.days[0].exercises[0].groupId).toBe(draft.days[0].exercises[1].groupId);
+    expect(draft.days[0].exercises[0].note).toBe("Asiento en hoyo 4, pausa 2s");
   });
 
   it("pide confirmación al cancelar cuando hay cambios sin guardar", async () => {

@@ -84,6 +84,8 @@ export interface TemplateExercise {
    * stands alone is not in one.
    */
   groupId?: string | null;
+  /** Optional per-exercise coaching/machine setup note from the routine template. */
+  note?: string | null;
 }
 
 /**
@@ -133,6 +135,8 @@ export interface SessionExercise {
   sets: SessionSet[];
   /** The superset this exercise belongs to, or null when it stands alone. */
   groupId: string | null;
+  /** Optional routine coaching/setup note preserved for display during the workout. */
+  note?: string | null;
 }
 
 /** One run of a routine. */
@@ -159,6 +163,8 @@ export interface PlannedLike {
   rest_seconds: number;
   /** The superset this exercise belongs to, when it is in one. */
   groupId?: string | null;
+  /** Optional routine coaching/setup note for this exercise. */
+  note?: string | null;
 }
 
 /**
@@ -180,6 +186,7 @@ export function templateFromPlanned(
       exercise: item.exercise,
       restSeconds: item.rest_seconds,
       groupId: item.groupId ?? null,
+      ...(item.note ? { note: item.note } : {}),
       sets: workingTemplateSets(item.target_sets),
     })),
   };
@@ -214,6 +221,7 @@ export function newSessionExercise(source: TemplateExercise): SessionExercise {
     exercise: cloneCatalogExercise(source.exercise),
     restSeconds: source.restSeconds,
     groupId: source.groupId ?? null,
+    ...(source.note ? { note: source.note } : {}),
     sets: source.sets.map((set, index) => newSessionSet(set, index)),
   };
 }

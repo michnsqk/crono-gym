@@ -39,9 +39,10 @@
  * on reload, which is exactly what component state does.
  */
 
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import type { Exercise } from "@/types/supabase";
+import { loadExerciseInstructions } from "@/lib/catalog/catalogLoader";
 import { HUB_DEMO_LABELS } from "@/lib/i18n";
 import {
   loadUserTips,
@@ -65,8 +66,26 @@ export function TechniqueTips({ exercise }: TechniqueTipsProps) {
     loadUserTips(exercise.id),
   );
   const [draft, setDraft] = useState("");
+  const [lazyInstructions, setLazyInstructions] = useState<string[]>([]);
 
-  const instructions = exercise.instructions ?? [];
+  useEffect(() => {
+    let cancelled = false;
+    if (exercise.instructions && exercise.instructions.length > 0) {
+      setLazyInstructions([]);
+      return;
+    }
+    void loadExerciseInstructions(exercise.id).then((steps) => {
+      if (!cancelled) setLazyInstructions(steps);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [exercise.id, exercise.instructions]);
+
+  const instructions =
+    exercise.instructions && exercise.instructions.length > 0
+      ? exercise.instructions
+      : lazyInstructions;
   // No tips, no section -- the absence is silent, not a heading
   // that promises nothing.
   if (instructions.length === 0 && mine.length === 0) return null;

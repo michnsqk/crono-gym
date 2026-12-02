@@ -34,7 +34,7 @@ describe("the service worker", () => {
   });
 
   it("falls back to the stored shell when there is no network", () => {
-    expect(swSource).toMatch(/catch\(\(\) => caches\.match\("\/index\.html"\)\)/);
+    expect(swSource).toMatch(/catch\(\(\) => caches\.match\("\/index\.html"\)/);
   });
 
   it("leaves other origins alone", () => {

@@ -25,6 +25,7 @@ import {
   ArrowLeftRight,
   AlertTriangle,
   Zap,
+  StickyNote,
 } from "lucide-react";
 import { recommendSmartRest } from "@/lib/workout/smartRestAdvisor";
 import { useOutletContext } from "react-router-dom";
@@ -307,6 +308,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   const [selectorInitialTab, setSelectorInitialTab] = useState<SelectorTab>("all");
   const [selectorInitialMuscle, setSelectorInitialMuscle] = useState<Slug | undefined>(undefined);
   const [replacingTarget, setReplacingTarget] = useState<{ dayIndex: number; exerciseIndex: number } | null>(null);
+  const [openNotes, setOpenNotes] = useState<Record<string, boolean>>({});
   const [copyPickerOpen, setCopyPickerOpen] = useState(false);
   const [dayActionMode, setDayActionMode] = useState<"copy" | "swap">("copy");
   const [isDirty, setIsDirty] = useState(false);
@@ -690,6 +692,21 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       }),
     );
     hapticLight();
+  }, []);
+
+  const changeExerciseNote = useCallback((dayIndex: number, exerciseIndex: number, nextNote: string) => {
+    const trimmed = nextNote.slice(0, 120);
+    setIsDirty(true);
+    setDays((prev) =>
+      prev.map((d, i) => {
+        if (i !== dayIndex) return d;
+        const exercises = Array.isArray(d.exercises) ? [...d.exercises] : [];
+        const ex = exercises[exerciseIndex];
+        if (!ex) return d;
+        exercises[exerciseIndex] = { ...ex, note: trimmed };
+        return { ...d, exercises };
+      }),
+    );
   }, []);
 
   const toggleSupersetWithNext = useCallback((dayIndex: number, exerciseIndex: number) => {
@@ -1892,39 +1909,70 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                           })}
                         </div>
 
-                        {activeDayExercises.length > 1 && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                           <button
                             type="button"
-                            onClick={() => toggleSupersetWithNext(targetDayIdx, idx)}
-                            aria-label={supersetBadge ? "Desenlazar superserie" : "Enlazar superserie"}
+                            onClick={() => {
+                              hapticLight();
+                              setOpenNotes((prev) => ({
+                                ...prev,
+                                [rowKey]: !(prev[rowKey] || Boolean(ex.note)),
+                              }));
+                            }}
+                            aria-label={ex.note ? "Editar nota del ejercicio" : "Añadir nota al ejercicio"}
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
                               gap: 4,
                               padding: "3px 8px",
                               borderRadius: "9999px",
-                              border: `1px solid ${supersetBadge ? ACCENT.border : "rgba(255,255,255,0.10)"}`,
-                              background: supersetBadge ? ACCENT.subtle : "rgba(255,255,255,0.04)",
-                              color: supersetBadge ? ACCENT.text : TEXT.secondary,
+                              border: `1px solid ${ex.note || openNotes[rowKey] ? ACCENT.border : "rgba(255,255,255,0.10)"}`,
+                              background: ex.note || openNotes[rowKey] ? ACCENT.subtle : "rgba(255,255,255,0.04)",
+                              color: ex.note || openNotes[rowKey] ? ACCENT.text : TEXT.secondary,
                               fontSize: "10px",
                               fontWeight: 600,
                               cursor: "pointer",
                               touchAction: "manipulation",
                             }}
                           >
-                            {supersetBadge ? (
-                              <>
-                                <Unlink size={10} aria-hidden="true" />
-                                <span>Desenlazar</span>
-                              </>
-                            ) : (
-                              <>
-                                <Link2 size={10} aria-hidden="true" />
-                                <span>Superserie</span>
-                              </>
-                            )}
+                            <StickyNote size={10} aria-hidden="true" />
+                            <span>{ex.note ? "Nota" : "+ Nota"}</span>
                           </button>
-                        )}
+
+                          {activeDayExercises.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => toggleSupersetWithNext(targetDayIdx, idx)}
+                              aria-label={supersetBadge ? "Desenlazar superserie" : "Enlazar superserie"}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                padding: "3px 8px",
+                                borderRadius: "9999px",
+                                border: `1px solid ${supersetBadge ? ACCENT.border : "rgba(255,255,255,0.10)"}`,
+                                background: supersetBadge ? ACCENT.subtle : "rgba(255,255,255,0.04)",
+                                color: supersetBadge ? ACCENT.text : TEXT.secondary,
+                                fontSize: "10px",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                                touchAction: "manipulation",
+                              }}
+                            >
+                              {supersetBadge ? (
+                                <>
+                                  <Unlink size={10} aria-hidden="true" />
+                                  <span>Desenlazar</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 size={10} aria-hidden="true" />
+                                  <span>Superserie</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {(() => {
@@ -2029,6 +2077,66 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                           </div>
                         );
                       })()}
+
+                      {(openNotes[rowKey] || Boolean(ex.note)) && (
+                        <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                          <StickyNote
+                            size={13}
+                            style={{
+                              position: "absolute",
+                              left: 10,
+                              color: ACCENT.text,
+                              pointerEvents: "none",
+                            }}
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="text"
+                            maxLength={120}
+                            value={ex.note ?? ""}
+                            onChange={(e) => changeExerciseNote(targetDayIdx, idx, e.target.value)}
+                            placeholder="Nota técnica o ajuste (ej. asiento en 4, agarre neutro)"
+                            aria-label="Nota del ejercicio"
+                            style={{
+                              width: "100%",
+                              padding: "8px 30px 8px 30px",
+                              borderRadius: "10px",
+                              border: `1px solid ${ex.note ? ACCENT.border : "rgba(255,255,255,0.10)"}`,
+                              background: "rgba(255,255,255,0.035)",
+                              color: "#FFFFFF",
+                              fontSize: "12px",
+                              outline: "none",
+                            }}
+                          />
+                          {Boolean(ex.note) && (
+                            <button
+                              type="button"
+                              aria-label="Borrar nota del ejercicio"
+                              onClick={() => {
+                                changeExerciseNote(targetDayIdx, idx, "");
+                                setOpenNotes((prev) => ({ ...prev, [rowKey]: false }));
+                              }}
+                              style={{
+                                position: "absolute",
+                                right: 6,
+                                width: 22,
+                                height: 22,
+                                borderRadius: "9999px",
+                                border: "none",
+                                background: "rgba(255,255,255,0.08)",
+                                color: TEXT.secondary,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: "pointer",
+                                padding: 0,
+                              }}
+                            >
+                              <X size={11} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

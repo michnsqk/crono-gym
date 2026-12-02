@@ -48,6 +48,8 @@ export interface PlannedExercise {
    * routine rather than a broken one.
    */
   groupId?: string | null;
+  /** Optional per-exercise coaching cue or machine setting note (e.g., "asiento en 4"). */
+  note?: string | null;
 }
 
 export interface RoutineWithExercises extends Routine {
@@ -219,10 +221,15 @@ export function useRoutines(userId: string | null) {
           .map((r) => {
             const { text, meta } = parseRoutineMeta(r.description ?? "");
             const routineMode = meta ? meta.mode : "legacy";
+            const hydratedExercises = (byRoutine.get(r.id) ?? []).map((ex) => ({
+              ...ex,
+              groupId: ex.groupId ?? meta?.supersets?.[ex.rowId] ?? null,
+              note: ex.note ?? meta?.notes?.[ex.rowId] ?? null,
+            }));
             return {
               ...r,
               description: text,
-              exercises: byRoutine.get(r.id) ?? [],
+              exercises: hydratedExercises,
               routineMode,
             } as RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" };
           })

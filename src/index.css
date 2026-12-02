@@ -17,6 +17,7 @@
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
   }
 
   /*
@@ -33,7 +34,7 @@
     opacity: 1;
   }
 
-  /* Elementos cliqueables: sin selección de texto ni resaltado de navegador web en móvil. */
+  /* Elementos cliqueables: sin selección de texto ni retardo táctil de 300 ms en móvil. */
   button,
   [role="button"],
   [role="option"],
@@ -42,6 +43,7 @@
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 
   body {
@@ -49,6 +51,7 @@
     @apply bg-black text-neutral-100 antialiased;
     font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
+    overscroll-behavior-y: contain;
   }
 
   /*

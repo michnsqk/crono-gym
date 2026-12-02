@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "verify:mapping": "esbuild src/lib/muscleMap.ts --bundle --format=cjs --platform=node --outfile=node_modules/.cache/muscleMap.cjs --log-level=error && node scripts/verifyMuscleMap.js",
     "equipment:map": "node scripts/generate-map.cjs",
+    "catalog:lite": "node scripts/build-catalog-lite.mjs",
     "supabase:keepalive": "node scripts/supabase-keepalive.mjs"
   },
   "dependencies": {

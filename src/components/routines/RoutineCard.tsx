@@ -439,9 +439,33 @@ export function RoutineCard({
                       resolved?.effectiveEquipmentName ??
                       cleanEquipmentLabel(re.exercise.equipment) ??
                       translateEquipment(re.exercise.equipment);
+                    const supersetCodes = new Map<string, string>();
+                    const groupCounts = new Map<string, number>();
+                    for (const item of routine.exercises) {
+                      if (item.groupId) groupCounts.set(item.groupId, (groupCounts.get(item.groupId) ?? 0) + 1);
+                    }
+                    const groupLetters = new Map<string, string>();
+                    const groupPos = new Map<string, number>();
+                    let letterCode = 65;
+                    for (const item of routine.exercises) {
+                      const gid = item.groupId;
+                      if (!gid || (groupCounts.get(gid) ?? 0) < 2) continue;
+                      let letter = groupLetters.get(gid);
+                      if (!letter) {
+                        letter = String.fromCharCode(letterCode);
+                        letterCode += 1;
+                        groupLetters.set(gid, letter);
+                      }
+                      const pos = (groupPos.get(gid) ?? 0) + 1;
+                      groupPos.set(gid, pos);
+                      supersetCodes.set(item.rowId ?? item.exercise.id, `${letter}${pos}`);
+                    }
+                    const ssCode = supersetCodes.get(re.rowId ?? re.exercise.id);
                     const repRange =
                       re.target_reps_min != null && re.target_reps_max != null
-                        ? `${re.target_reps_min}-${re.target_reps_max}`
+                        ? re.target_reps_min === re.target_reps_max
+                          ? `${re.target_reps_min}`
+                          : `${re.target_reps_min}-${re.target_reps_max}`
                         : re.target_reps_min ?? re.target_reps_max ?? "8-12";
                     return (
                       <li
@@ -452,6 +476,8 @@ export function RoutineCard({
                           justifyContent: "space-between",
                           gap: SPACE.sm,
                           padding: `${SPACE.xs} 0`,
+                          paddingLeft: ssCode ? 8 : 0,
+                          borderLeft: ssCode ? `2px solid ${ACCENT.base}` : "none",
                           borderBottom:
                             idx < routine.exercises.length - 1
                               ? `1px solid ${GLASS.border}`
@@ -461,16 +487,35 @@ export function RoutineCard({
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <span
                             style={{
-                              display: "block",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
                               fontSize: TYPE.subhead.size,
                               fontWeight: 600,
                               color: TEXT.primary,
                               overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
                             }}
                           >
-                            {idx + 1}. {exName}
+                            {ssCode && (
+                              <span
+                                style={{
+                                  flexShrink: 0,
+                                  padding: "1px 5px",
+                                  borderRadius: "9999px",
+                                  background: ACCENT.subtle,
+                                  border: `1px solid ${ACCENT.border}`,
+                                  color: ACCENT.text,
+                                  fontFamily: TYPE.mono.font,
+                                  fontSize: "10px",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {ssCode}
+                              </span>
+                            )}
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {idx + 1}. {exName}
+                            </span>
                           </span>
                           {machineLabel && (
                             <span
@@ -484,6 +529,21 @@ export function RoutineCard({
                               }}
                             >
                               {machineLabel}
+                            </span>
+                          )}
+                          {re.note && (
+                            <span
+                              style={{
+                                display: "block",
+                                marginTop: 2,
+                                fontSize: "11px",
+                                color: "#FCA5A5",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              Nota: {re.note}
                             </span>
                           )}
                         </div>

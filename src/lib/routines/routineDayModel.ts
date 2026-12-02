@@ -14,6 +14,7 @@ export interface DraftExercise {
   target_reps_min: number | null;
   target_reps_max: number | null;
   groupId?: string | null;
+  note?: string | null;
 }
 
 export interface RoutineDay {
@@ -240,7 +241,8 @@ export function draftFromRoutine(routine: RoutineWithExercises): RoutineDraftV2 
           target_reps_min: ex.target_reps_min,
           target_reps_max: ex.target_reps_max,
           rowId: ex.rowId,
-          groupId: metaToUse?.supersets?.[ex.rowId] ?? null,
+          groupId: ex.groupId ?? metaToUse?.supersets?.[ex.rowId] ?? null,
+          note: ex.note ?? metaToUse?.notes?.[ex.rowId] ?? null,
         })),
       });
     }
@@ -279,6 +281,8 @@ export function draftFromRoutine(routine: RoutineWithExercises): RoutineDraftV2 
           target_reps_min: ex.target_reps_min,
           target_reps_max: ex.target_reps_max,
           rowId: ex.rowId,
+          groupId: ex.groupId ?? null,
+          note: ex.note ?? null,
         })),
       });
       order += 1;

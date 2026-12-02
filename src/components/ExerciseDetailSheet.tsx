@@ -5,8 +5,10 @@
  * from the bottom and supports swipe-to-dismiss via a drag handle.
  */
 
+import { useEffect, useState } from "react";
 import { X, Dumbbell } from "lucide-react";
 import type { Exercise } from "@/types/supabase";
+import { loadExerciseInstructions } from "@/lib/catalog/catalogLoader";
 import { resolveMedia } from "@/lib/media/mediaResolver";
 import { useMediaSrc } from "@/lib/media/useMediaSrc";
 import {
@@ -37,7 +39,27 @@ export function ExerciseDetailSheet({
 }: ExerciseDetailSheetProps) {
   const media = resolveMedia("exercise-gif", exercise?.id ?? "", exercise?.gif_url ?? "");
   const { src, failed, onLoad, onError } = useMediaSrc(media);
+  const [lazyInstructions, setLazyInstructions] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isOpen || !exercise || (exercise.instructions && exercise.instructions.length > 0)) {
+      setLazyInstructions([]);
+      return;
+    }
+    void loadExerciseInstructions(exercise.id).then((steps) => {
+      if (!cancelled) setLazyInstructions(steps);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [exercise, isOpen]);
+
   const displayName = exercise ? getExerciseDisplayName(exercise) : "";
+  const resolvedInstructions =
+    exercise?.instructions && exercise.instructions.length > 0
+      ? exercise.instructions
+      : lazyInstructions;
   if (!exercise || !isOpen) return null;
 
   return (
@@ -139,7 +161,7 @@ export function ExerciseDetailSheet({
           </span>
         </div>
 
-        {exercise.instructions && exercise.instructions.length > 0 && (
+        {resolvedInstructions.length > 0 && (
           <div className="mb-2">
             <h3
               className="mb-2 text-xs font-semibold uppercase tracking-wider"
@@ -151,7 +173,7 @@ export function ExerciseDetailSheet({
               className="space-y-1.5 pl-4 text-sm"
               style={{ color: TEXT.secondary }}
             >
-              {exercise.instructions.map((step, i) => (
+              {resolvedInstructions.map((step, i) => (
                 <li key={i} className="list-decimal leading-relaxed">
                   {step}
                 </li>
