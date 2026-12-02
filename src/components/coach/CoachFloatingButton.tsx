@@ -82,11 +82,12 @@ export function CoachFloatingButton({ userId }: CoachFloatingButtonProps = {}) {
       <button
         type="button"
         className={[
-          "fixed right-4 z-[55]",
-          "bottom-[calc(env(safe-area-inset-bottom,0px)+96px)]",
-          "bg-neutral-900/95 border border-white/15 backdrop-blur-xl",
-          "rounded-full px-4 h-11 flex items-center gap-2",
-          "active:scale-[0.98] transition-transform duration-150 cursor-pointer",
+          "fixed right-3.5 sm:right-5 z-[55]",
+          "bottom-[calc(env(safe-area-inset-bottom,0px)+82px)]",
+          "bg-[#141416]/92 border border-white/[0.12] backdrop-blur-2xl",
+          "rounded-full pl-2 pr-3.5 h-10 sm:h-11 flex items-center gap-2",
+          "shadow-[0_10px_28px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]",
+          "active:scale-[0.96] transition-transform duration-150 cursor-pointer",
           !reducedMotion ? "" : "animate-none",
         ]
           .filter(Boolean)
@@ -101,17 +102,23 @@ export function CoachFloatingButton({ userId }: CoachFloatingButtonProps = {}) {
         aria-label={T.fabAriaLabel}
         data-testid="coach-fab"
       >
-        <span aria-hidden="true" style={{ color: ACCENT.base }}>
-          ✦
-        </span>
-        <span className="text-sm font-medium leading-none" style={{ color: TEXT.primary }}>
-          Cronos IA
-        </span>
         <span
           aria-hidden="true"
-          className={`w-2 h-2 rounded-full ${!reducedMotion ? "animate-pulse" : ""}`}
-          style={{ backgroundColor: ACCENT.base }}
-        />
+          className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs"
+          style={{
+            background: "rgba(255, 59, 48, 0.16)",
+            border: "1px solid rgba(255, 59, 48, 0.28)",
+            color: ACCENT.base,
+          }}
+        >
+          ✦
+        </span>
+        <span
+          className="text-[13px] font-semibold leading-none tracking-tight"
+          style={{ color: TEXT.primary }}
+        >
+          Cronos IA
+        </span>
       </button>
 
       {open && (

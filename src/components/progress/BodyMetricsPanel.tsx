@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Activity, Check, Ruler, Scale, Sparkles } from "lucide-react";
-import { ACCENT, GLASS, RADIUS, STATUS, SURFACE, TEXT, TYPE } from "@/design/tokens";
+import { ACCENT, GLASS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import { useBodyMetrics } from "@/hooks/useProfile";
 import type { BodyMeasurement } from "@/types/supabase";
 
@@ -164,34 +164,28 @@ export function BodyMetricsPanel({ userId }: { userId: string }) {
 
   return (
     <section
-      className="space-y-4 p-4 sm:p-5"
-      style={{
-        backgroundColor: SURFACE.l1,
-        border: `1px solid ${GLASS.border}`,
-        borderRadius: RADIUS.card,
-      }}
+      className="space-y-4 rounded-[22px] border border-white/[0.08] bg-[#141416] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5"
       aria-label="Peso corporal, medidas y estado diario"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p
-            className="font-bold uppercase"
+            className="font-mono font-bold uppercase"
             style={{
-              fontSize: TYPE.label.size,
-              letterSpacing: TYPE.label.tracking,
+              fontSize: "10px",
+              letterSpacing: "0.08em",
               color: ACCENT.text,
             }}
           >
             Biometría &amp; Readiness
           </p>
-          <h3 className="mt-0.5 text-base font-bold text-white">
+          <h3 className="mt-0.5 text-[15px] font-bold tracking-tight text-white sm:text-base">
             Peso, medidas y check-in diario
           </h3>
         </div>
 
         <div
-          className="grid grid-cols-3 gap-1 rounded-xl p-1"
-          style={{ backgroundColor: SURFACE.sunken, border: `1px solid ${GLASS.border}` }}
+          className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-white/[0.08] bg-black/55 p-1 sm:w-auto"
           role="tablist"
         >
           {(
@@ -209,14 +203,18 @@ export function BodyMetricsPanel({ userId }: { userId: string }) {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(id)}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors"
-                style={{
-                  backgroundColor: active ? ACCENT.base : "transparent",
-                  color: active ? TEXT.primary : TEXT.secondary,
-                }}
+                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-all duration-150 active:scale-[0.98] ${
+                  active
+                    ? "bg-[#26262A] text-white shadow-[0_2px_8px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                    : "text-zinc-400"
+                }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{label}</span>
+                <Icon
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                  style={active ? { color: ACCENT.base } : undefined}
+                />
+                <span className="truncate">{label}</span>
               </button>
             );
           })}

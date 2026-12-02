@@ -2254,7 +2254,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
 
   return (
     <div
-      className="-mx-6 -mt-8 md:mx-0 md:mt-0"
+      className="-mx-3.5 -mt-3 sm:-mx-6 md:mx-0 md:mt-0"
       style={{
         display: "flex",
         flexDirection: "column",

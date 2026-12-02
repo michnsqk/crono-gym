@@ -1,7 +1,7 @@
 import type { FC } from "react";
 import type { RecentSession } from "@/hooks/useGymData";
 import { formatVolume } from "@/hooks/useGymData";
-import { GLASS, RADIUS, SURFACE, SPACE, TEXT, TYPE } from "@/design/tokens";
+import { TEXT, TYPE } from "@/design/tokens";
 import { PROGRESS_LABELS } from "@/lib/i18n";
 
 export interface WorkoutHistoryProps {
@@ -21,37 +21,26 @@ function fallbackSessionTitle(iso: string): string {
   return PROGRESS_LABELS.sessionFallback(name);
 }
 
-const rowStyle: React.CSSProperties = {
-  backgroundColor: SURFACE.l1,
-  border: `1px solid ${GLASS.border}`,
-  borderRadius: RADIUS.card,
-  padding: SPACE.lg,
-  display: "flex",
-  flexDirection: "row",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: SPACE.md,
-};
-
 const titleStyle: React.CSSProperties = {
-  fontSize: TYPE.headline.size,
-  lineHeight: TYPE.headline.lineHeight,
-  fontWeight: TYPE.headline.weight,
+  fontSize: "15px",
+  lineHeight: "1.3",
+  fontWeight: 600,
   color: TEXT.primary,
   minWidth: 0,
 };
 
 const subtitleStyle: React.CSSProperties = {
-  fontSize: TYPE.caption.size,
+  fontSize: "12px",
   lineHeight: TYPE.caption.lineHeight,
   fontWeight: TYPE.caption.weight,
   color: TEXT.tertiary,
+  marginTop: 2,
 };
 
 const volumeStyle: React.CSSProperties = {
-  fontSize: TYPE.mono.size,
+  fontSize: "12px",
   lineHeight: TYPE.mono.lineHeight,
-  fontWeight: TYPE.mono.weight,
+  fontWeight: 700,
   fontFamily: TYPE.mono.font,
   letterSpacing: TYPE.mono.tracking,
   color: TEXT.primary,
@@ -61,11 +50,11 @@ const volumeStyle: React.CSSProperties = {
 const sectionTitleStyle: React.CSSProperties = {
   fontSize: TYPE.subhead.size,
   lineHeight: TYPE.subhead.lineHeight,
-  fontWeight: TYPE.subhead.weight,
-  letterSpacing: TYPE.subhead.tracking,
-  color: TEXT.primary,
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  color: TEXT.tertiary,
   textTransform: "uppercase",
-  marginBottom: SPACE.md,
+  marginBottom: "10px",
 };
 
 export const WorkoutHistory: FC<WorkoutHistoryProps> = ({ recent }) => {
@@ -73,15 +62,20 @@ export const WorkoutHistory: FC<WorkoutHistoryProps> = ({ recent }) => {
 
   return (
     <div>
-      <h3 style={sectionTitleStyle}>{PROGRESS_LABELS.history}</h3>
+      <h3 style={sectionTitleStyle} className="px-0.5">{PROGRESS_LABELS.history}</h3>
       {sessions.length === 0 ? (
-        <p style={{ ...subtitleStyle, color: TEXT.secondary }}>
-          {PROGRESS_LABELS.historyEmpty}
-        </p>
+        <div className="rounded-[22px] border border-white/[0.08] bg-[#141416] p-4">
+          <p style={{ ...subtitleStyle, color: TEXT.secondary, marginTop: 0 }}>
+            {PROGRESS_LABELS.historyEmpty}
+          </p>
+        </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {sessions.map((session) => (
-            <div key={session.id} style={rowStyle} className="flex items-center justify-between gap-3">
+            <div
+              key={session.id}
+              className="flex items-center justify-between gap-3 rounded-[20px] border border-white/[0.08] bg-[#141416] px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+            >
               <div className="min-w-0">
                 <p className="truncate" style={titleStyle}>
                   {session.routineTitle || fallbackSessionTitle(session.started_at)}
@@ -91,7 +85,12 @@ export const WorkoutHistory: FC<WorkoutHistoryProps> = ({ recent }) => {
                   {PROGRESS_LABELS.sessionSets(session.sets)}
                 </p>
               </div>
-              <span style={volumeStyle}>{formatVolume(session.volume)}</span>
+              <span
+                style={volumeStyle}
+                className="shrink-0 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1"
+              >
+                {formatVolume(session.volume)}
+              </span>
             </div>
           ))}
         </div>

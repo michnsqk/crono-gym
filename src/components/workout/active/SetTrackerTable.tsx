@@ -153,21 +153,25 @@ export function SetTrackerTable({
     <div
       role="group"
       aria-label={`Serie ${setNumber}`}
-      className={isActiveSet ? "rounded-xl border border-white/15 px-1.5 py-2 transition-all" : "rounded-xl border border-transparent px-1.5 py-2 transition-all"}
+      className={
+        isActiveSet
+          ? "rounded-2xl border border-white/[0.12] px-2 py-2.5 transition-all"
+          : "rounded-2xl border border-transparent px-2 py-2 transition-all"
+      }
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 6,
+        gap: 7,
         borderTop: index > 0 && !isActiveSet ? "1px solid rgba(255, 255, 255, 0.06)" : undefined,
         background: isCompleted
-          ? "rgba(48, 209, 88, 0.06)"
+          ? "rgba(48, 209, 88, 0.07)"
           : isActiveSet
-            ? "rgba(255, 255, 255, 0.03)"
+            ? "rgba(255, 255, 255, 0.035)"
             : "transparent",
-        opacity: isCompleted ? 0.72 : 1,
+        opacity: isCompleted ? 0.78 : 1,
       }}
     >
-      <div className="grid grid-cols-[28px_1fr_1fr_44px] items-center gap-2.5">
+      <div className="grid grid-cols-[30px_1fr_1fr_44px] items-center gap-2.5">
       {/* Serie Badge - Tap to open type selector */}
       <button
         type="button"
@@ -177,9 +181,9 @@ export function SetTrackerTable({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          width: 28,
-          height: 28,
-          borderRadius: 9,
+          width: 30,
+          height: 30,
+          borderRadius: 10,
           background: currentOption.bg,
           border: `1px solid ${currentOption.border}`,
           color: currentOption.color,
@@ -192,16 +196,7 @@ export function SetTrackerTable({
           transition:
             "transform 150ms ease, box-shadow 150ms ease, background 150ms ease, border-color 150ms ease",
         }}
-        className="active:scale-[0.95]"
-        onMouseDown={(e) => {
-          e.currentTarget.style.transform = "scale(0.92)";
-        }}
-        onMouseUp={(e) => {
-          e.currentTarget.style.transform = "scale(1)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.transform = "scale(1)";
-        }}
+        className="active:scale-90"
       >
         {badgeLabel}
       </button>
@@ -373,20 +368,20 @@ export function SetTrackerTable({
         onFocus={(e) => {
           e.target.select();
         }}
-        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform duration-150"
+        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-[17px] font-bold tabular-nums transition-colors duration-150"
         style={{
-          backgroundColor: "rgba(44, 44, 46, 0.90)",
-          border: "1px solid rgba(255, 255, 255, 0.10)",
+          backgroundColor: "#222226",
+          border: "1px solid rgba(255, 255, 255, 0.09)",
           padding: "0 6px",
           color: TEXT.primary,
           outline: "none",
         }}
         onFocusCapture={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255, 59, 48, 0.6)";
-          e.currentTarget.style.boxShadow = "0 0 0 2px rgba(255, 59, 48, 0.25)";
+          e.currentTarget.style.borderColor = "rgba(255, 59, 48, 0.65)";
+          e.currentTarget.style.boxShadow = "0 0 0 2px rgba(255, 59, 48, 0.22)";
         }}
         onBlurCapture={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.10)";
+          e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.09)";
           e.currentTarget.style.boxShadow = "none";
         }}
       />
@@ -402,20 +397,20 @@ export function SetTrackerTable({
         onFocus={(e) => {
           e.target.select();
         }}
-        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform duration-150"
+        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-[17px] font-bold tabular-nums transition-colors duration-150"
         style={{
-          backgroundColor: "rgba(44, 44, 46, 0.90)",
-          border: "1px solid rgba(255, 255, 255, 0.10)",
+          backgroundColor: "#222226",
+          border: "1px solid rgba(255, 255, 255, 0.09)",
           padding: "0 6px",
           color: TEXT.primary,
           outline: "none",
         }}
         onFocusCapture={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255, 59, 48, 0.6)";
-          e.currentTarget.style.boxShadow = "0 0 0 2px rgba(255, 59, 48, 0.25)";
+          e.currentTarget.style.borderColor = "rgba(255, 59, 48, 0.65)";
+          e.currentTarget.style.boxShadow = "0 0 0 2px rgba(255, 59, 48, 0.22)";
         }}
         onBlurCapture={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.10)";
+          e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.09)";
           e.currentTarget.style.boxShadow = "none";
         }}
       />
@@ -434,13 +429,13 @@ export function SetTrackerTable({
           }
           onChange(index, { ...entry, completed: !entry.completed });
         }}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform duration-150 active:scale-[0.98]"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform duration-150 active:scale-90"
         style={{
-          background: isCompleted ? "#30D158" : "#2C2C2E",
-          color: isCompleted ? "#000" : "rgba(255, 255, 255, 0.45)",
-          border: isCompleted ? "1px solid #30D158" : "1px solid rgba(255, 255, 255, 0.08)",
+          background: isCompleted ? "#30D158" : "#242428",
+          color: isCompleted ? "#000" : "rgba(255, 255, 255, 0.48)",
+          border: isCompleted ? "1px solid #30D158" : "1px solid rgba(255, 255, 255, 0.09)",
           cursor: "pointer",
-          boxShadow: isCompleted ? "0 0 14px rgba(48, 209, 88, 0.45)" : "none",
+          boxShadow: isCompleted ? "0 0 16px rgba(48, 209, 88, 0.38)" : "none",
         }}
       >
         <Check size={16} strokeWidth={3} />
@@ -448,13 +443,13 @@ export function SetTrackerTable({
       </div>
 
       {/* Bottom utility strip: Ant (single line, no truncation) + RPE + Discos + Eliminar (ml-auto) */}
-      <div className="flex items-center gap-2 pl-[38px]">
+      <div className="flex items-center gap-2 pl-[40px]">
         {hasPrevious && (
           <button
             type="button"
             onClick={handleFillFromPrevious}
             aria-label={`Rellenar con valores anteriores: ${previousText}`}
-            className="whitespace-nowrap font-mono text-[11px] tabular-nums text-neutral-400"
+            className="whitespace-nowrap font-mono text-[11px] tabular-nums text-neutral-400 active:opacity-70"
             style={{
               background: "transparent",
               border: "none",
@@ -470,9 +465,9 @@ export function SetTrackerTable({
           <button
             type="button"
             aria-label={`RPE serie ${setNumber}: ${entry.rpe || "—"}`}
-            className="rounded-lg px-2 py-1 font-mono text-[11px] tabular-nums transition-transform duration-150 active:scale-[0.98]"
+            className="rounded-lg px-2 py-1 font-mono text-[11px] tabular-nums transition-transform duration-150 active:scale-95"
             style={{
-              background: "rgba(255, 255, 255, 0.05)",
+              background: "rgba(255, 255, 255, 0.04)",
               border: `1px solid ${GLASS.border}`,
               color: TEXT.tertiary,
               cursor: "pointer",
@@ -486,9 +481,9 @@ export function SetTrackerTable({
               onClick={() => onOpenPlates(index, entry.weight)}
               aria-label={`Calcular discos serie ${setNumber}`}
               title="Calcular discos por lado"
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition-transform duration-150 active:scale-[0.98]"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition-transform duration-150 active:scale-95"
               style={{
-                background: "rgba(255, 255, 255, 0.05)",
+                background: "rgba(255, 255, 255, 0.04)",
                 border: `1px solid ${GLASS.border}`,
                 color: TEXT.secondary,
                 cursor: "pointer",
@@ -504,7 +499,7 @@ export function SetTrackerTable({
               onClick={handleRemove}
               aria-label={`Eliminar serie ${setNumber}`}
               title={`Eliminar serie ${setNumber}`}
-              className="inline-flex items-center justify-center rounded-lg p-1.5 text-neutral-400 transition-transform duration-150 active:scale-[0.98]"
+              className="inline-flex items-center justify-center rounded-lg p-1.5 text-neutral-400 transition-transform duration-150 active:scale-95"
               style={{
                 background: "rgba(255, 255, 255, 0.04)",
                 border: `1px solid ${GLASS.border}`,

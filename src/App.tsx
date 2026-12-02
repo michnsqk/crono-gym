@@ -35,7 +35,7 @@ const CoachHub = lazy(() =>
   import("./components/coach/CoachHub").then((m) => ({ default: m.CoachHub })),
 );
 import { useActiveSession } from "./context/ActiveSessionContext";
-import { HOME_PATH, NAV_DESTINATIONS } from "./components/shell/navItems";
+import { HOME_PATH, NAV_DESTINATIONS, TRAIN_PATH } from "./components/shell/navItems";
 import { MUSCLE_PARAM } from "./lib/muscleFilter";
 import {
   useProgress,
@@ -150,9 +150,11 @@ export function AuthGate() {
     (destination) => destination.path !== HOME_PATH && destination.path === location.pathname,
   );
 
+  const isActiveWorkoutRoute = isActive && location.pathname === TRAIN_PATH;
+
   return (
     <AuthModalProvider open={openAuthModal}>
-      <div className="min-h-screen bg-neutral-950 text-neutral-100">
+      <div className="min-h-screen bg-black text-neutral-100">
       {/*
         Brand-only since Fase 7 removed the header tab row. The destinations live
         in `BottomNav` and `SideRail`, so this bar exists to put the mark on screen
@@ -178,9 +180,15 @@ export function AuthGate() {
         </header>
       )}
 
-      <main className={`mx-auto max-w-6xl px-6 ${isActive ? "py-0" : "py-8"}`}>
+      <main
+        className={`mx-auto max-w-6xl ${
+          isActiveWorkoutRoute
+            ? "px-0 py-0 sm:px-6"
+            : "px-3.5 pt-3 pb-6 sm:px-6 md:py-8"
+        }`}
+      >
         {sync.pending > 0 && !sync.online && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-2.5">
             <p className="text-xs text-amber-200">
               Sin conexión: {sync.pending === 1 ? "1 sesión" : `${sync.pending} sesiones`}{" "}
               esperando sincronizar. Están guardadas en este dispositivo y se
@@ -189,29 +197,33 @@ export function AuthGate() {
             <button
               type="button"
               onClick={() => void sync.syncNow()}
-              className="rounded-lg border border-amber-500/40 px-3 py-1 text-[11px] text-amber-200 transition hover:bg-amber-500/10"
+              className="rounded-xl border border-amber-500/35 px-3 py-1.5 text-[11px] font-semibold text-amber-200 transition active:scale-95 hover:bg-amber-500/10"
             >
               Reintentar
             </button>
           </div>
         )}
         {!ready ? (
-          <div className="space-y-4" aria-busy="true" aria-label="Cargando Cronos Gym">
-            <div className="h-32 rounded-3xl border border-white/10 bg-[#0d0d0f] p-5">
-              <div className="h-4 w-28 rounded bg-white/10" />
-              <div className="mt-3 h-7 w-52 rounded bg-white/10" />
-              <div className="mt-2 h-3 w-40 rounded bg-white/5" />
+          <div className="space-y-3.5 sm:space-y-4" aria-busy="true" aria-label="Cargando Cronos Gym">
+            <div className="h-32 rounded-[22px] border border-white/[0.08] bg-[#141416] p-4 sm:p-5">
+              <div className="h-3.5 w-28 rounded-full bg-white/[0.08]" />
+              <div className="mt-3 h-7 w-52 rounded-lg bg-white/[0.10]" />
+              <div className="mt-2.5 h-3 w-40 rounded-full bg-white/[0.06]" />
             </div>
             <button
               type="button"
               onClick={() => navigate("/entrenar")}
-              className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#FF3B30] px-5 text-base font-bold text-white"
+              className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl px-5 text-[15px] font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+              style={{
+                background: "linear-gradient(180deg, #FF4D42 0%, #E62E24 100%)",
+                boxShadow: "0 10px 26px rgba(255, 59, 48, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
+              }}
             >
               <span>Empezar entrenamiento de hoy</span>
             </button>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="h-28 rounded-3xl border border-white/10 bg-[#0d0d0f]" />
-              <div className="h-28 rounded-3xl border border-white/10 bg-[#0d0d0f]" />
+            <div className="grid gap-3.5 md:grid-cols-2">
+              <div className="h-28 rounded-[22px] border border-white/[0.08] bg-[#141416]" />
+              <div className="h-28 rounded-[22px] border border-white/[0.08] bg-[#141416]" />
             </div>
           </div>
         ) : !userId ? (
@@ -385,8 +397,8 @@ function Welcome({
   }
 
   return (
-    <div className="flex min-h-[75vh] items-center justify-center px-2">
-      <div className="w-full max-w-sm rounded-[28px] border border-white/10 bg-[#0A0A0C]/95 p-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl">
+    <div className="flex min-h-[75vh] items-center justify-center px-1">
+      <div className="w-full max-w-sm rounded-[26px] border border-white/[0.10] bg-[#141416]/95 p-6 text-center shadow-[0_24px_80px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl sm:p-8">
         <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-black shadow-[0_0_32px_rgba(215,0,21,0.22)]">
           <img
             src="/logo.jpg"
@@ -398,7 +410,7 @@ function Welcome({
           />
         </div>
         <h2 className="text-2xl font-bold tracking-tight text-white">CRONOS GYM</h2>
-        <p className="mb-7 mt-1 text-sm text-zinc-400">Tu templo. Tus marcas. Tu progreso.</p>
+        <p className="mb-6 mt-1 text-sm text-zinc-400">Tu templo. Tus marcas. Tu progreso.</p>
 
         <button
           type="button"
@@ -593,8 +605,8 @@ export function ProgressView() {
       {loading ? (
         <p className="text-sm text-neutral-500">{PROGRESS_LABELS.loading}</p>
       ) : (
-        <div className="pb-36 space-y-6">
-          <div>
+        <div className="space-y-4 pb-32 sm:space-y-6">
+          <div className="px-0.5">
             <h2 style={pageTitleStyle}>{PROGRESS_LABELS.title}</h2>
             <p style={pageSubtitleStyle}>{PROGRESS_LABELS.subtitle(stats.recent.length)}</p>
           </div>
@@ -614,7 +626,7 @@ export function ProgressView() {
           <Suspense fallback={<p className="text-sm text-neutral-500">Cargando gráficas…</p>}>
             <ProgressCharts stats={stats} />
             <BodyMetricsPanel userId={userId} />
-            <div className="grid gap-5 lg:grid-cols-[1fr_360px] lg:items-start">
+            <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1fr_360px] lg:items-start">
               <ConsistencyTracker week={stats.week} />
               <WorkoutHistory recent={stats.recent} />
             </div>
@@ -626,9 +638,10 @@ export function ProgressView() {
 }
 
 const pageTitleStyle: React.CSSProperties = {
-  fontSize: TYPE.title2.size,
-  lineHeight: TYPE.title2.lineHeight,
-  fontWeight: TYPE.title2.weight,
+  fontSize: TYPE.title1.size,
+  lineHeight: TYPE.title1.lineHeight,
+  fontWeight: 800,
+  letterSpacing: TYPE.title1.tracking,
   color: TEXT.primary,
 };
 
@@ -636,7 +649,8 @@ const pageSubtitleStyle: React.CSSProperties = {
   fontSize: TYPE.caption.size,
   lineHeight: TYPE.caption.lineHeight,
   fontWeight: TYPE.caption.weight,
-  color: TEXT.secondary,
+  color: TEXT.tertiary,
+  marginTop: 2,
 };
 
 /**
@@ -668,8 +682,8 @@ export function RangosView() {
   );
 
   return (
-    <div className="pb-36 space-y-6">
-      <div>
+    <div className="space-y-4 pb-32 sm:space-y-6">
+      <div className="px-0.5">
         <h2 style={pageTitleStyle}>{PROGRESS_LABELS.title}</h2>
         <p style={pageSubtitleStyle}>{RANK_LABELS.subtitle}</p>
       </div>

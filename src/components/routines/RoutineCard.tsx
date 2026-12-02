@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, Copy, MoreHorizontal, Pencil, Play, Share2, Tra
 import { GlassCard } from "@/components/ui/GlassCard";
 import type { RoutineWithExercises } from "@/hooks/useGymData";
 import type { Exercise } from "@/types/supabase";
-import { ACCENT, GLASS, MOTION, RADIUS, SOLID, SPACE, SURFACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
+import { ACCENT, GLASS, MOTION, RADIUS, SOLID, SPACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { hapticLight } from "@/lib/haptics";
 import { ROUTINES_UI_LABELS, translateBodyPart, translateEquipment, translateTarget } from "@/lib/i18n";
@@ -126,19 +126,49 @@ export function RoutineCard({
     justifyContent: "center",
     gap: "8px",
     width: "100%",
-    height: MOTION.minTouchTarget,
-    borderRadius: RADIUS.control,
+    height: 48,
+    borderRadius: "14px",
     border: "none",
-    background: ACCENT.base,
+    background: incomplete
+      ? "rgba(255, 59, 48, 0.35)"
+      : "linear-gradient(180deg, #FF4D42 0%, #E62E24 100%)",
     color: TEXT.onAccent,
     fontSize: TYPE.subhead.size,
     fontWeight: 700,
+    letterSpacing: "-0.01em",
     cursor: incomplete ? "not-allowed" : "pointer",
-    opacity: incomplete ? 0.5 : 1,
-    boxShadow: ACCENT.ring,
+    opacity: incomplete ? 0.55 : 1,
+    boxShadow: incomplete
+      ? "none"
+      : "0 8px 20px rgba(255, 59, 48, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
     transition: reducedMotion ? "none" : `transform ${MOTION.fast} ${MOTION.easeOut}`,
     ...pressStyle,
   };
+
+  const supersetCodes = useMemo(() => {
+    const codes = new Map<string, string>();
+    const groupCounts = new Map<string, number>();
+    for (const item of routine.exercises) {
+      if (item.groupId) groupCounts.set(item.groupId, (groupCounts.get(item.groupId) ?? 0) + 1);
+    }
+    const groupLetters = new Map<string, string>();
+    const groupPos = new Map<string, number>();
+    let letterCode = 65;
+    for (const item of routine.exercises) {
+      const gid = item.groupId;
+      if (!gid || (groupCounts.get(gid) ?? 0) < 2) continue;
+      let letter = groupLetters.get(gid);
+      if (!letter) {
+        letter = String.fromCharCode(letterCode);
+        letterCode += 1;
+        groupLetters.set(gid, letter);
+      }
+      const pos = (groupPos.get(gid) ?? 0) + 1;
+      groupPos.set(gid, pos);
+      codes.set(item.rowId ?? item.exercise.id, `${letter}${pos}`);
+    }
+    return codes;
+  }, [routine.exercises]);
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -197,52 +227,85 @@ export function RoutineCard({
     [metrics.dayLabels],
   );
 
+  const hasHeaderBadges = isWeekly || coachAssigned;
+
   return (
-    <GlassCard as="article" raised style={{ borderRadius: RADIUS.card, borderColor: GLASS.borderStrong, boxShadow: GLASS.shadow }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: SPACE.md, padding: SPACE.md }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: SPACE.xs }}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-              {isWeekly && (
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "2px 8px",
-                    borderRadius: RADIUS.sm,
-                    background: ACCENT.subtle,
-                    color: ACCENT.base,
-                    fontSize: TYPE.caption.size,
-                    fontWeight: 600,
-                    letterSpacing: TYPE.label.tracking,
-                    textTransform: "uppercase",
-                    whiteSpace: "nowrap",
-                    flexShrink: 0,
-                  }}
-                >
-                  {ROUTINES_UI_LABELS.weeklyPlanner}
-                </span>
+    <GlassCard
+      as="article"
+      raised
+      style={{
+        borderRadius: "22px",
+        backgroundColor: "#141416",
+        borderColor: "rgba(255, 255, 255, 0.08)",
+        boxShadow:
+          "0 10px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.04)",
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px", padding: "16px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              {hasHeaderBadges && (
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {isWeekly && (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: "2px 8px",
+                        borderRadius: "9999px",
+                        background: "rgba(255, 59, 48, 0.14)",
+                        border: "1px solid rgba(255, 59, 48, 0.24)",
+                        color: "#FF6961",
+                        fontSize: "10px",
+                        fontWeight: 700,
+                        letterSpacing: "0.06em",
+                        textTransform: "uppercase",
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {ROUTINES_UI_LABELS.weeklyPlanner}
+                    </span>
+                  )}
+                  {coachAssigned && (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        padding: "2px 8px",
+                        borderRadius: RADIUS.pill,
+                        border: `1px solid ${ACCENT.border}`,
+                        background: ACCENT.subtle,
+                        color: ACCENT.text,
+                        fontSize: "10px",
+                        fontWeight: 700,
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
+                      }}
+                    >
+                      Asignada por tu Coach
+                    </span>
+                  )}
+                </div>
               )}
-              {coachAssigned && (
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    padding: "2px 8px",
-                    borderRadius: RADIUS.pill,
-                    border: `1px solid ${ACCENT.border}`,
-                    background: ACCENT.subtle,
-                    color: ACCENT.text,
-                    fontSize: TYPE.caption.size,
-                    fontWeight: 700,
-                    whiteSpace: "nowrap",
-                    flexShrink: 0,
-                  }}
-                >
-                  Asignada por tu Coach
-                </span>
-              )}
+              <h3
+                style={{
+                  margin: 0,
+                  minWidth: 0,
+                  fontSize: "19px",
+                  lineHeight: "1.25",
+                  fontWeight: 700,
+                  letterSpacing: "-0.02em",
+                  color: TEXT.primary,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {routine.title}
+              </h3>
             </div>
             <button
               ref={triggerRef}
@@ -251,56 +314,40 @@ export function RoutineCard({
               aria-label={ROUTINES_UI_LABELS.options}
               aria-expanded={menuOpen}
               aria-haspopup="menu"
+              className="transition-transform duration-150 active:scale-95"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
-                width: MOTION.minTouchTarget,
-                height: MOTION.minTouchTarget,
-                borderRadius: RADIUS.control,
-                border: `1px solid ${GLASS.borderStrong}`,
-                background: GLASS.fillSubtle,
+                width: 40,
+                height: 40,
+                borderRadius: "9999px",
+                border: "1px solid rgba(255, 255, 255, 0.10)",
+                background: "rgba(255, 255, 255, 0.04)",
                 color: TEXT.secondary,
                 cursor: "pointer",
                 flexShrink: 0,
-                ...pressStyle,
               }}
             >
-              <MoreHorizontal size={20} aria-hidden="true" />
+              <MoreHorizontal size={18} aria-hidden="true" />
             </button>
           </div>
-          <h3
-            style={{
-              margin: 0,
-              minWidth: 0,
-              fontSize: TYPE.title2.size,
-              lineHeight: TYPE.title2.lineHeight,
-              fontWeight: TYPE.title2.weight,
-              letterSpacing: TYPE.title2.tracking,
-              color: TEXT.primary,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {routine.title}
-          </h3>
 
           {muscles.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: SPACE.xs }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
               {muscles.map((m) => (
                 <span
                   key={m}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
-                    padding: "4px 10px",
+                    padding: "3px 9px",
                     borderRadius: "9999px",
-                    border: `1px solid ${GLASS.border}`,
-                    background: GLASS.fillFaint,
-                    fontSize: TYPE.label.size,
+                    border: "1px solid rgba(255, 255, 255, 0.08)",
+                    background: "rgba(255, 255, 255, 0.04)",
+                    fontSize: "10px",
                     fontWeight: 600,
-                    letterSpacing: TYPE.label.tracking,
+                    letterSpacing: "0.05em",
                     textTransform: "uppercase",
                     color: TEXT.secondary,
                   }}
@@ -312,7 +359,7 @@ export function RoutineCard({
           )}
 
           {metrics.dayLabels.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: SPACE.xs, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
               {["L", "M", "X", "J", "V", "S", "D"].map((letter, i) => {
                 const isActive = activeWeekdays.includes(i);
                 const isToday = i === todayWeekday;
@@ -323,14 +370,21 @@ export function RoutineCard({
                       display: "inline-flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      minWidth: 20,
-                      height: 20,
+                      width: 24,
+                      height: 24,
                       borderRadius: RADIUS.pill,
-                      fontSize: TYPE.caption.size,
-                      fontWeight: 600,
-                      color: isActive ? ACCENT.base : TEXT.tertiary,
-                      background: isToday ? ACCENT.subtle : "transparent",
-                      ...(isActive && { border: `1px solid ${ACCENT.base}` }),
+                      fontFamily: TYPE.mono.font,
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      color: isActive ? "#FF6961" : TEXT.tertiary,
+                      background: isToday
+                        ? "rgba(255, 59, 48, 0.18)"
+                        : isActive
+                          ? "rgba(255, 59, 48, 0.10)"
+                          : "rgba(255, 255, 255, 0.03)",
+                      border: isActive
+                        ? "1px solid rgba(255, 59, 48, 0.35)"
+                        : "1px solid rgba(255, 255, 255, 0.06)",
                     }}
                     title={weekdayShort[i]}
                   >
@@ -341,41 +395,40 @@ export function RoutineCard({
             </div>
           )}
 
-          <p
-            style={{
-              margin: 0,
-              fontFamily: TYPE.mono.font,
-              fontSize: TYPE.caption.size,
-              fontWeight: 600,
-              letterSpacing: TYPE.mono.tracking,
-              color: TEXT.tertiary,
-              fontVariantNumeric: "tabular-nums",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {exerciseNames.map((name, i) => (
-              <span key={i} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {name}
-                {i < routine.exercises.length - 1 && i < 2 ? ", " : ""}
-              </span>
-            ))}
-            {routine.exercises.length > 3 && ` +${routine.exercises.length - 3} más`}
-          </p>
+          {exerciseNames.length > 0 && (
+            <p
+              style={{
+                margin: 0,
+                fontSize: "12px",
+                fontWeight: 500,
+                color: TEXT.secondary,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {exerciseNames.map((name, i) => (
+                <span key={i} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {name}
+                  {i < routine.exercises.length - 1 && i < 2 ? ", " : ""}
+                </span>
+              ))}
+              {routine.exercises.length > 3 && ` +${routine.exercises.length - 3} más`}
+            </p>
+          )}
 
           <p
             style={{
               margin: 0,
               fontFamily: TYPE.mono.font,
-              fontSize: TYPE.caption.size,
+              fontSize: "11px",
               fontWeight: 600,
               letterSpacing: TYPE.mono.tracking,
               color: TEXT.tertiary,
               fontVariantNumeric: "tabular-nums",
             }}
           >
-            {metrics.exerciseCount} {ROUTINES_UI_LABELS.exercises} • {metrics.trainingDays === 1 ? "1 día" : `${metrics.trainingDays} días`} • ~{metrics.minutes} {ROUTINES_UI_LABELS.minApprox}
+            {metrics.exerciseCount} {ROUTINES_UI_LABELS.exercises} · {metrics.trainingDays === 1 ? "1 día" : `${metrics.trainingDays} días`} · ~{metrics.minutes} {ROUTINES_UI_LABELS.minApprox}
           </p>
 
           {incomplete && (
@@ -385,23 +438,24 @@ export function RoutineCard({
           )}
 
           {routine.exercises.length > 0 && (
-            <div style={{ display: "flex", flexDirection: "column", gap: SPACE.xs }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "2px" }}>
               <button
                 type="button"
                 aria-expanded={showExercises}
                 onClick={() => setShowExercises((prev) => !prev)}
+                className="transition-transform duration-150 active:scale-[0.98]"
                 style={{
                   alignSelf: "flex-start",
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: SPACE.xs,
-                  minHeight: 36,
-                  padding: `0 ${SPACE.sm}`,
+                  gap: "6px",
+                  minHeight: 34,
+                  padding: "0 12px",
                   borderRadius: RADIUS.pill,
-                  border: `1px solid ${GLASS.border}`,
-                  background: SURFACE.sunken,
+                  border: "1px solid rgba(255, 255, 255, 0.09)",
+                  background: "rgba(255, 255, 255, 0.04)",
                   color: TEXT.secondary,
-                  fontSize: TYPE.caption.size,
+                  fontSize: "12px",
                   fontWeight: 600,
                   cursor: "pointer",
                 }}
@@ -422,14 +476,14 @@ export function RoutineCard({
                 <ul
                   style={{
                     margin: 0,
-                    padding: SPACE.sm,
+                    padding: "10px 12px",
                     listStyle: "none",
                     display: "flex",
                     flexDirection: "column",
-                    gap: SPACE.xs,
-                    borderRadius: RADIUS.control,
-                    background: SURFACE.sunken,
-                    border: `1px solid ${GLASS.border}`,
+                    gap: "4px",
+                    borderRadius: "16px",
+                    background: "rgba(0, 0, 0, 0.48)",
+                    border: "1px solid rgba(255, 255, 255, 0.07)",
                   }}
                 >
                   {routine.exercises.map((re, idx) => {
@@ -439,27 +493,6 @@ export function RoutineCard({
                       resolved?.effectiveEquipmentName ??
                       cleanEquipmentLabel(re.exercise.equipment) ??
                       translateEquipment(re.exercise.equipment);
-                    const supersetCodes = new Map<string, string>();
-                    const groupCounts = new Map<string, number>();
-                    for (const item of routine.exercises) {
-                      if (item.groupId) groupCounts.set(item.groupId, (groupCounts.get(item.groupId) ?? 0) + 1);
-                    }
-                    const groupLetters = new Map<string, string>();
-                    const groupPos = new Map<string, number>();
-                    let letterCode = 65;
-                    for (const item of routine.exercises) {
-                      const gid = item.groupId;
-                      if (!gid || (groupCounts.get(gid) ?? 0) < 2) continue;
-                      let letter = groupLetters.get(gid);
-                      if (!letter) {
-                        letter = String.fromCharCode(letterCode);
-                        letterCode += 1;
-                        groupLetters.set(gid, letter);
-                      }
-                      const pos = (groupPos.get(gid) ?? 0) + 1;
-                      groupPos.set(gid, pos);
-                      supersetCodes.set(item.rowId ?? item.exercise.id, `${letter}${pos}`);
-                    }
                     const ssCode = supersetCodes.get(re.rowId ?? re.exercise.id);
                     const repRange =
                       re.target_reps_min != null && re.target_reps_max != null
@@ -474,13 +507,13 @@ export function RoutineCard({
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
-                          gap: SPACE.sm,
-                          padding: `${SPACE.xs} 0`,
+                          gap: "10px",
+                          padding: "6px 0",
                           paddingLeft: ssCode ? 8 : 0,
                           borderLeft: ssCode ? `2px solid ${ACCENT.base}` : "none",
                           borderBottom:
                             idx < routine.exercises.length - 1
-                              ? `1px solid ${GLASS.border}`
+                              ? "1px solid rgba(255, 255, 255, 0.06)"
                               : "none",
                         }}
                       >
@@ -490,7 +523,7 @@ export function RoutineCard({
                               display: "flex",
                               alignItems: "center",
                               gap: 6,
-                              fontSize: TYPE.subhead.size,
+                              fontSize: "13px",
                               fontWeight: 600,
                               color: TEXT.primary,
                               overflow: "hidden",
@@ -500,7 +533,7 @@ export function RoutineCard({
                               <span
                                 style={{
                                   flexShrink: 0,
-                                  padding: "1px 5px",
+                                  padding: "1px 6px",
                                   borderRadius: "9999px",
                                   background: ACCENT.subtle,
                                   border: `1px solid ${ACCENT.border}`,
@@ -521,7 +554,7 @@ export function RoutineCard({
                             <span
                               style={{
                                 display: "block",
-                                fontSize: TYPE.caption.size,
+                                fontSize: "11px",
                                 color: TEXT.tertiary,
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
@@ -550,8 +583,11 @@ export function RoutineCard({
                         <span
                           style={{
                             flexShrink: 0,
+                            padding: "2px 8px",
+                            borderRadius: "9999px",
+                            background: "rgba(255, 255, 255, 0.05)",
                             fontFamily: TYPE.mono.font,
-                            fontSize: TYPE.caption.size,
+                            fontSize: "11px",
                             fontWeight: 600,
                             fontVariantNumeric: "tabular-nums",
                             color: TEXT.secondary,
@@ -579,23 +615,9 @@ export function RoutineCard({
           }}
           aria-label={ROUTINES_UI_LABELS.startWorkout}
           style={trainButtonStyle}
-          onMouseDown={(e: React.MouseEvent) => {
-            if (!incomplete && !reducedMotion) {
-              e.currentTarget.setAttribute("style", "transform: scale(0.98)");
-            }
-          }}
-          onMouseUp={(e: React.MouseEvent) => {
-            if (!incomplete && !reducedMotion) {
-              e.currentTarget.removeAttribute("style");
-            }
-          }}
-          onMouseLeave={(e: React.MouseEvent) => {
-            if (!incomplete && !reducedMotion) {
-              e.currentTarget.removeAttribute("style");
-            }
-          }}
+          className={!incomplete && !reducedMotion ? "transition-transform duration-150 active:scale-[0.98]" : undefined}
         >
-          <Play size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
+          <Play size={17} fill="currentColor" aria-hidden="true" style={{ flexShrink: 0 }} />
           {ROUTINES_UI_LABELS.startWorkout}
         </button>
 

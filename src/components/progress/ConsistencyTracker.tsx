@@ -2,7 +2,7 @@ import type { FC } from "react";
 import { useMemo, useState } from "react";
 import { Activity } from "lucide-react";
 import type { WeekPoint } from "@/hooks/useGymData";
-import { ACCENT, GLASS, RADIUS, SURFACE, SPACE, TEXT, TYPE } from "@/design/tokens";
+import { ACCENT, TEXT, TYPE } from "@/design/tokens";
 import { PROGRESS_LABELS } from "@/lib/i18n";
 
 export interface ConsistencyTrackerProps {
@@ -14,28 +14,21 @@ const TIMEFRAME_OPTIONS = [
   { value: "4s", label: "4S" },
 ] as const;
 
-const cardStyle: React.CSSProperties = {
-  backgroundColor: SURFACE.l1,
-  border: `1px solid ${GLASS.border}`,
-  borderRadius: RADIUS.card,
-  padding: SPACE.lg,
-};
-
 const pillStyle: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
-  gap: SPACE.xs,
-  backgroundColor: GLASS.fill,
-  border: `1px solid ${GLASS.border}`,
+  gap: 2,
+  backgroundColor: "rgba(255, 255, 255, 0.04)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
   borderRadius: "9999px",
-  padding: `${SPACE.xs} ${SPACE.sm}`,
+  padding: "3px",
 };
 
 const pillButtonStyle = (active: boolean): React.CSSProperties => ({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minWidth: 28,
+  minWidth: 32,
   height: 28,
   borderRadius: "9999px",
   border: "none",
@@ -49,22 +42,27 @@ const pillButtonStyle = (active: boolean): React.CSSProperties => ({
 const sectionTitleStyle: React.CSSProperties = {
   fontSize: TYPE.subhead.size,
   lineHeight: TYPE.subhead.lineHeight,
-  fontWeight: TYPE.subhead.weight,
-  letterSpacing: TYPE.subhead.tracking,
+  fontWeight: 700,
+  letterSpacing: "0.05em",
   color: TEXT.primary,
   textTransform: "uppercase",
-  marginBottom: SPACE.md,
+  margin: 0,
 };
 
 const countStyle: React.CSSProperties = {
   fontSize: TYPE.caption.size,
   lineHeight: TYPE.caption.lineHeight,
-  fontWeight: TYPE.caption.weight,
+  fontWeight: 600,
+  fontFamily: TYPE.mono.font,
+  fontVariantNumeric: "tabular-nums",
   color: TEXT.tertiary,
 };
 
 const dayLabelStyle: React.CSSProperties = {
-  ...countStyle,
+  fontSize: "11px",
+  lineHeight: TYPE.caption.lineHeight,
+  fontWeight: 500,
+  color: TEXT.tertiary,
   textTransform: "capitalize",
 };
 
@@ -84,10 +82,18 @@ export const ConsistencyTracker: FC<ConsistencyTrackerProps> = ({ week }) => {
   const displayPeak = Math.max(1, ...displayWeek.map((point) => point.count));
 
   return (
-    <div style={cardStyle} className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 rounded-[22px] border border-white/[0.08] bg-[#141416] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Activity className="h-4 w-4" style={{ color: ACCENT.text }} />
+          <span
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl"
+            style={{
+              background: "rgba(255, 59, 48, 0.14)",
+              border: "1px solid rgba(255, 59, 48, 0.22)",
+            }}
+          >
+            <Activity className="h-3.5 w-3.5" style={{ color: ACCENT.base }} />
+          </span>
           <h3 style={sectionTitleStyle}>{PROGRESS_LABELS.week}</h3>
         </div>
         <div style={pillStyle} role="radiogroup" aria-label="Periodo de tiempo">
@@ -100,6 +106,7 @@ export const ConsistencyTracker: FC<ConsistencyTrackerProps> = ({ week }) => {
                 role="radio"
                 aria-checked={active}
                 onClick={() => setTimeframe(option.value as "7d" | "4s")}
+                className="transition-transform duration-150 active:scale-95"
                 style={pillButtonStyle(active)}
               >
                 {option.label}
@@ -108,9 +115,9 @@ export const ConsistencyTracker: FC<ConsistencyTrackerProps> = ({ week }) => {
           })}
         </div>
       </div>
-      <div className="flex h-40 items-end gap-2">
+      <div className="flex h-36 items-end gap-2 sm:h-40">
         {displayWeek.map((point) => (
-          <div key={point.date} className="flex flex-1 flex-col items-center gap-2">
+          <div key={point.date} className="flex flex-1 flex-col items-center gap-1.5">
             <span style={countStyle}>{point.count || ""}</span>
             <div
               className={`w-full rounded-t-xl transition-all ${
@@ -118,7 +125,7 @@ export const ConsistencyTracker: FC<ConsistencyTrackerProps> = ({ week }) => {
                   ? "bg-gradient-to-t from-red-500/20 to-red-500"
                   : "bg-white/5"
               }`}
-              style={{ height: `${Math.max(4, (point.count / displayPeak) * 120)}px` }}
+              style={{ height: `${Math.max(4, (point.count / displayPeak) * 110)}px` }}
             />
             <span style={dayLabelStyle}>{point.label}</span>
           </div>

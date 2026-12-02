@@ -93,17 +93,14 @@ export function ExerciseStage({
 
   return (
     <section
-      className="mx-auto flex w-full max-w-md flex-col items-center gap-2 overflow-x-hidden px-4"
+      className="mx-auto flex w-full max-w-md flex-col items-center gap-2.5 overflow-x-hidden px-3.5"
     >
       <div
+        className="relative flex w-full items-center justify-center overflow-hidden border border-white/10"
         style={{
-          position: "relative",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: "100%",
-          maxWidth: 280,
-          height: 190,
+          height: 186,
+          borderRadius: 22,
+          backgroundColor: "#0A0A0C",
         }}
       >
         {media.url && !failed ? (
@@ -114,7 +111,7 @@ export function ExerciseStage({
             onError={onError}
             style={{
               maxWidth: "280px",
-              height: "190px",
+              height: "178px",
               objectFit: "contain",
               background: "transparent",
               filter: "invert(1) hue-rotate(180deg) contrast(125%) brightness(110%)",
@@ -146,10 +143,14 @@ export function ExerciseStage({
             type="button"
             onClick={onAdjustEquipment}
             aria-label={SET_LOGGER_LABELS.machineAriaLabel(cleanLocation)}
-            className="absolute bottom-1 left-1/2 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-neutral-900/90 px-3.5 py-1.5 text-left shadow-lg backdrop-blur-md"
+            className="absolute bottom-2 left-1/2 flex max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 px-3 py-1.5 text-left backdrop-blur-xl transition-transform duration-150 active:scale-[0.98]"
+            style={{
+              backgroundColor: "rgba(20, 20, 22, 0.92)",
+              boxShadow: "0 8px 20px rgba(0, 0, 0, 0.65)",
+            }}
           >
             <Dumbbell
-              size={14}
+              size={13}
               strokeWidth={2}
               aria-hidden="true"
               style={{ color: ACCENT.base, flexShrink: 0 }}
@@ -157,7 +158,7 @@ export function ExerciseStage({
             <span className="min-w-0 truncate text-xs font-semibold text-white">
               {cleanLocation}
             </span>
-            <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-neutral-200">
+            <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-neutral-300">
               Ver foto
               <ChevronRight size={12} strokeWidth={2.5} aria-hidden="true" />
             </span>
@@ -165,9 +166,9 @@ export function ExerciseStage({
         )}
       </div>
 
-      <div className="flex w-full items-center justify-between gap-2.5 px-2">
+      <div className="flex w-full items-center justify-between gap-2.5 px-0.5">
         <h2
-          className="min-w-0 flex-1 text-left text-lg font-bold leading-snug tracking-tight text-white"
+          className="min-w-0 flex-1 text-left text-[19px] font-bold leading-snug tracking-tight text-white"
           style={{ margin: 0, overflowWrap: "break-word" }}
         >
           {displayName}
@@ -177,20 +178,20 @@ export function ExerciseStage({
           onClick={onOpenRank}
           aria-label={`Rango del ejercicio: ${rank.currentRank.tier}`}
           title={`${rank.currentRank.tier} · siguiente ${rank.nextRank.tier}`}
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[11px] font-semibold backdrop-blur-md"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold backdrop-blur-md transition-transform duration-150 active:scale-95"
           style={{
-            borderColor: rank.currentRank.colorHex,
-            backgroundColor: GLASS.fillSubtle,
+            borderColor: `${rank.currentRank.colorHex}55`,
+            backgroundColor: `${rank.currentRank.colorHex}16`,
             color: rank.currentRank.colorHex,
           }}
         >
-          <Shield size={12} strokeWidth={2} aria-hidden="true" />
+          <Shield size={12} strokeWidth={2.2} aria-hidden="true" />
           {rank.currentRank.tier}
         </button>
       </div>
       {lastSessionShort && (
         <p
-          className="w-full px-2 text-left"
+          className="w-full px-0.5 text-left"
           style={{
             margin: 0,
             fontSize: TYPE.caption.size,
@@ -207,7 +208,7 @@ export function ExerciseStage({
         </p>
       )}
       {prBadge && (
-        <div className="w-full px-2">
+        <div className="w-full px-0.5">
           <div
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
             style={{
@@ -223,11 +224,11 @@ export function ExerciseStage({
         </div>
       )}
       {biomechanicsNote && (
-        <div className="w-full px-2">
+        <div className="w-full px-0.5">
           <button
             type="button"
             onClick={onOpenBiomechanics}
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-transform duration-150 active:scale-95"
             style={{
               backgroundColor: GLASS.fillSubtle,
               color: TEXT.primary,
@@ -240,10 +241,14 @@ export function ExerciseStage({
         </div>
       )}
 
-      {/* Unified Apple HIG dock: primary 3-up row (Tutorial | Notas | Reemplazar) + wrapped secondary pills, zero scrollbar */}
+      {/* Unified Apple HIG two-tier dock: 3-up primary row + hairline divider + wrapped utility pills */}
       <div
-        className="flex w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/10 p-1.5"
-        style={{ backgroundColor: "rgb(28, 28, 30)" }}
+        className="flex w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/10 p-2"
+        style={{
+          borderRadius: 22,
+          backgroundColor: "#141416",
+          boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
+        }}
       >
         <span className="sr-only">
           {completedSets} / {totalSets} series
@@ -251,35 +256,39 @@ export function ExerciseStage({
         <PrimaryDockButton
           label="Demo"
           onClick={onDemo ?? (() => {})}
-          icon={<Play size={14} strokeWidth={2} aria-hidden="true" />}
+          icon={<Play size={13} strokeWidth={2.2} aria-hidden="true" />}
         >
           Tutorial
         </PrimaryDockButton>
         <PrimaryDockButton
           label="Avance"
           onClick={onAdvance ?? (() => {})}
-          icon={<Target size={14} strokeWidth={2} aria-hidden="true" />}
+          icon={<Target size={13} strokeWidth={2.2} aria-hidden="true" />}
         >
           Notas
         </PrimaryDockButton>
         <PrimaryDockButton
           label="Cambiar"
           onClick={onChangeExercise}
-          icon={<ArrowRight size={14} strokeWidth={2} aria-hidden="true" />}
+          icon={<ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />}
         >
           Reemplazar
         </PrimaryDockButton>
+        <div
+          aria-hidden="true"
+          className="my-0.5 h-px w-full bg-white/10"
+        />
         <DockButton
           label="Ajustar"
           onClick={onAdjustRest}
-          icon={<RefreshCw size={13} strokeWidth={2} aria-hidden="true" />}
+          icon={<RefreshCw size={12} strokeWidth={2} aria-hidden="true" />}
         >
           <span className="font-mono tabular-nums">{formatClock(restSeconds)}</span>
         </DockButton>
         <DockButton
           label="+ Calentamiento (W)"
           onClick={onAddWarmup}
-          icon={<Plus size={13} strokeWidth={2} aria-hidden="true" />}
+          icon={<Plus size={12} strokeWidth={2.2} aria-hidden="true" />}
         >
           Calentamiento
         </DockButton>
@@ -287,7 +296,7 @@ export function ExerciseStage({
           <DockButton
             label="Calculadora de discos"
             onClick={onOpenPlates}
-            icon={<Disc size={13} strokeWidth={2} aria-hidden="true" />}
+            icon={<Disc size={12} strokeWidth={2} aria-hidden="true" />}
           >
             Discos
           </DockButton>
@@ -295,7 +304,7 @@ export function ExerciseStage({
         <DockButton
           label="Postura / Agarre"
           onClick={onOpenBiomechanics ?? (() => {})}
-          icon={<Compass size={13} strokeWidth={2} aria-hidden="true" />}
+          icon={<Compass size={12} strokeWidth={2} aria-hidden="true" />}
         >
           Postura
         </DockButton>
@@ -304,7 +313,7 @@ export function ExerciseStage({
             label={SET_LOGGER_LABELS.guideAriaLabel}
             active={guidesOpen}
             onClick={onToggleGuides}
-            icon={<Info size={13} strokeWidth={2} aria-hidden="true" />}
+            icon={<Info size={12} strokeWidth={2} aria-hidden="true" />}
           >
             Guía
           </DockButton>
@@ -313,7 +322,7 @@ export function ExerciseStage({
           <DockButton
             label="Pedir Spot o ayuda al coach en piso"
             onClick={onRequestSpot}
-            icon={<Bell size={13} strokeWidth={2} aria-hidden="true" />}
+            icon={<Bell size={12} strokeWidth={2} aria-hidden="true" />}
           >
             Spot
           </DockButton>
@@ -322,7 +331,7 @@ export function ExerciseStage({
           <DockButton
             label="Reportar falla en esta máquina"
             onClick={onReportMachine}
-            icon={<AlertTriangle size={13} strokeWidth={2} aria-hidden="true" />}
+            icon={<AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />}
           >
             Reportar falla
           </DockButton>
@@ -349,13 +358,16 @@ function PrimaryDockButton({
       aria-label={label}
       onClick={onClick}
       title={label}
-      className="flex h-11 flex-[1_1_30%] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-xs font-medium text-white transition-transform duration-150 active:scale-[0.98]"
-      style={{ backgroundColor: "rgb(44, 44, 46)" }}
+      className="flex h-10 flex-[1_1_30%] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 px-2 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
+      style={{
+        backgroundColor: "#222226",
+        boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.05)",
+      }}
     >
-      <span aria-hidden="true" className="flex shrink-0 items-center">
+      <span aria-hidden="true" className="flex shrink-0 items-center text-neutral-300">
         {icon}
       </span>
-      <span>{children}</span>
+      <span className="truncate">{children}</span>
     </button>
   );
 }
@@ -380,12 +392,14 @@ function DockButton({
       aria-pressed={active || undefined}
       onClick={onClick}
       title={label}
-      className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 px-2.5 text-xs font-medium transition-transform duration-150 active:scale-[0.98] ${
-        active ? "bg-white/15 text-white" : "text-neutral-200"
+      className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-medium transition-transform duration-150 active:scale-[0.97] ${
+        active
+          ? "border-white/20 bg-white/15 text-white"
+          : "border-white/10 text-neutral-200"
       }`}
-      style={active ? undefined : { backgroundColor: "rgb(28, 28, 30)" }}
+      style={active ? undefined : { backgroundColor: "rgba(255, 255, 255, 0.04)" }}
     >
-      <span aria-hidden="true" className="flex shrink-0 items-center">
+      <span aria-hidden="true" className="flex shrink-0 items-center text-neutral-400">
         {icon}
       </span>
       {children}

@@ -173,53 +173,59 @@ export function GymClubHubSection({
 
   if (compactPreview) {
     return (
-      <section className="rounded-2xl border border-white/10 bg-[#1C1C1E] p-4">
+      <section className="rounded-[22px] border border-white/[0.08] bg-[#141416] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          <div className="min-w-0">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
               Tienda del Gym
             </p>
-            <h2 className="text-base font-bold text-white">Productos disponibles</h2>
+            <h2 className="mt-0.5 text-[15px] font-bold tracking-tight text-white sm:text-base">
+              Productos disponibles
+            </h2>
           </div>
           {onViewAll && (
             <button
               type="button"
               onClick={onViewAll}
-              className="inline-flex h-11 items-center gap-1 rounded-xl px-3 text-xs font-semibold text-[#FF3B30] transition-transform duration-150 active:scale-[0.98]"
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-[#FF3B30]/25 bg-[#FF3B30]/10 px-3 text-xs font-semibold text-[#FF6961] transition-transform duration-150 active:scale-95"
             >
               <span>Ver todos</span>
-              <ChevronRight size={15} aria-hidden="true" />
+              <ChevronRight size={14} aria-hidden="true" />
             </button>
           )}
         </div>
 
         {ticket && (
-          <p className="mb-3 rounded-xl bg-[#30D158]/15 p-3 font-mono text-xs text-[#30D158]">
+          <p className="mb-3 rounded-xl border border-[#30D158]/25 bg-[#30D158]/10 p-3 font-mono text-xs text-[#30D158]">
             Ticket #{ticket} · muestra este folio en recepción
           </p>
         )}
 
         {products.length === 0 ? (
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs leading-relaxed text-zinc-400">
             Consulta suplementos, bebidas y accesorios directamente en recepción.
           </p>
         ) : (
-          <div className="flex gap-3 overflow-x-auto pb-1">
+          <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1">
             {products.slice(0, 6).map((product) => (
               <article
                 key={product.id}
-                className="flex w-52 shrink-0 flex-col justify-between rounded-xl bg-[#2C2C2E] p-3"
+                className="flex w-48 shrink-0 snap-start flex-col justify-between rounded-2xl border border-white/[0.07] bg-[#1C1C20] p-3"
               >
                 <div>
                   {product.image_path && (
                     <img
                       src={product.image_path}
                       alt=""
-                      className="mb-2 h-24 w-full rounded-lg object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      className="mb-2.5 h-24 w-full rounded-xl object-cover"
                     />
                   )}
-                  <strong className="block truncate text-sm text-white">{product.name}</strong>
-                  <span className="mt-0.5 block font-mono text-xs text-zinc-400">
+                  <strong className="block truncate text-[13px] font-semibold text-white">
+                    {product.name}
+                  </strong>
+                  <span className="mt-0.5 block font-mono text-[11px] tabular-nums text-zinc-400">
                     ${(product.price_cents / 100).toFixed(2)} MXN · {product.stock} disp.
                   </span>
                 </div>
@@ -227,7 +233,7 @@ export function GymClubHubSection({
                   type="button"
                   disabled={product.stock < 1}
                   onClick={() => void reserve(product)}
-                  className="mt-3 h-11 w-full rounded-xl bg-[#FF3B30] px-3 text-xs font-semibold text-white active:scale-[0.98] disabled:opacity-40"
+                  className="mt-3 h-10 w-full rounded-xl bg-[#FF3B30] px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98] disabled:opacity-40"
                 >
                   {product.stock < 1 ? "Agotado" : "Apartar en recepción"}
                 </button>

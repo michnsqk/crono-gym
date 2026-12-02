@@ -9,7 +9,6 @@ import {
   ACCENT,
   MOTION,
   RADIUS,
-  SPACE,
   SURFACE,
   TEXT,
   Z_INDEX,
@@ -69,22 +68,33 @@ export function MobileNav() {
         insetInline: 0,
         zIndex: Z_INDEX.nav ?? 40,
         pointerEvents: "none",
-        paddingBottom: "env(safe-area-inset-bottom)",
+        paddingBottom: "env(safe-area-inset-bottom, 0px)",
+        paddingInline: 16,
       }}
       className="md:hidden"
     >
       <nav
         aria-label="Navegación principal"
-        style={{ pointerEvents: "auto", marginInline: SPACE.md, marginBottom: SPACE.md }}
+        style={{
+          pointerEvents: "auto",
+          maxWidth: 332,
+          marginInline: "auto",
+          marginBottom: 12,
+        }}
       >
         <div
-          className="backdrop-blur-xl bg-black/70 border-t border-white/10"
+          className="backdrop-blur-2xl"
           style={{
-            display: "flex",
+            display: "grid",
+            gridTemplateColumns: "1fr auto 1fr",
             alignItems: "center",
-            justifyContent: "space-around",
+            gap: 8,
             borderRadius: RADIUS.pill,
-            padding: `${SPACE.xs} ${SPACE.sm}`,
+            padding: "6px 8px",
+            background: "rgba(18, 18, 20, 0.86)",
+            border: "1px solid rgba(255, 255, 255, 0.11)",
+            boxShadow:
+              "0 14px 36px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
           }}
         >
           {NAV_ITEMS.map((item) => {
@@ -96,30 +106,62 @@ export function MobileNav() {
                 : isActivePath(pathname, item.path);
             const Icon = item.icon;
             if (item.primary) {
+              const trainActive =
+                pathname === ROUTINES_PATH ||
+                pathname.startsWith(ROUTINES_PATH + "/") ||
+                pathname === TRAIN_PATH;
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={handleTrain}
-                  aria-label={session ? NAV_LABELS.continueTraining : NAV_LABELS.train}
                   style={{
-                    position: "relative",
-                    top: -20,
-                    height: 56,
-                    width: 56,
-                    borderRadius: RADIUS.pill,
-                    border: `2px solid ${SURFACE.base}`,
-                    background: ACCENT.base,
-                    color: TEXT.onAccent,
-                    display: "inline-flex",
+                    display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    boxShadow: `0 8px 24px ${ACCENT.base}55`,
-                    cursor: "pointer",
+                    paddingInline: 4,
                   }}
                 >
-                  <Zap size={24} aria-hidden="true" fill="currentColor" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleTrain}
+                    aria-label={session ? NAV_LABELS.continueTraining : NAV_LABELS.train}
+                    aria-current={trainActive ? "page" : undefined}
+                    className="transition-transform duration-150 active:scale-95"
+                    style={{
+                      position: "relative",
+                      top: -10,
+                      marginBottom: -10,
+                      height: 52,
+                      width: 52,
+                      borderRadius: RADIUS.pill,
+                      border: `3px solid ${SURFACE.base}`,
+                      background: "linear-gradient(180deg, #FF4D42 0%, #E0281E 100%)",
+                      color: TEXT.onAccent,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      boxShadow:
+                        "0 10px 24px rgba(255, 59, 48, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Zap size={22} aria-hidden="true" fill="currentColor" strokeWidth={2} />
+                    {session && (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          position: "absolute",
+                          top: 1,
+                          right: 1,
+                          width: 10,
+                          height: 10,
+                          borderRadius: RADIUS.pill,
+                          background: "#30D158",
+                          border: "2px solid #000000",
+                        }}
+                      />
+                    )}
+                  </button>
+                </div>
               );
             }
             return (
@@ -128,22 +170,32 @@ export function MobileNav() {
                 type="button"
                 onClick={() => go(item.path)}
                 aria-current={active ? "page" : undefined}
-                className="text-[10px]"
+                className="text-[10px] transition-all duration-150 active:scale-95"
                 style={{
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "center",
-                  gap: 2,
+                  justifyContent: "center",
+                  gap: 3,
                   minHeight: MOTION.minTouchTarget,
-                  padding: `${SPACE.xs} ${SPACE.sm}`,
-                  color: active ? ACCENT.base : TEXT.tertiary,
-                  fontWeight: active ? 600 : 400,
-                  background: "transparent",
-                  border: "none",
+                  borderRadius: RADIUS.pill,
+                  padding: "6px 12px",
+                  color: active ? TEXT.primary : TEXT.tertiary,
+                  fontWeight: active ? 600 : 500,
+                  letterSpacing: "0.01em",
+                  background: active ? "rgba(255, 255, 255, 0.08)" : "transparent",
+                  border: active
+                    ? "1px solid rgba(255, 255, 255, 0.08)"
+                    : "1px solid transparent",
                   cursor: "pointer",
                 }}
               >
-                <Icon size={20} aria-hidden="true" />
+                <Icon
+                  size={19}
+                  strokeWidth={active ? 2.25 : 1.75}
+                  aria-hidden="true"
+                  style={{ color: active ? ACCENT.base : "currentColor" }}
+                />
                 <span>{item.label}</span>
               </button>
             );

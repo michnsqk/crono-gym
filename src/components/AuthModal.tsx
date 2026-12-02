@@ -78,8 +78,8 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
   if (availableRoles && availableRoles.length > 1) {
 
   return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true">
-        <div className="bg-neutral-900/80 backdrop-blur-2xl rounded-3xl border border-white/10 p-8 max-w-sm w-full mx-auto shadow-2xl">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-md" role="dialog" aria-modal="true">
+        <div className="mx-auto w-full max-w-sm rounded-[26px] border border-white/[0.10] bg-[#141416]/95 p-6 shadow-2xl backdrop-blur-2xl sm:p-8">
           <RoleSelector
             availableRoles={availableRoles}
             activeRole="athlete"
@@ -97,21 +97,21 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-label="Bienvenido a Cronos"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="relative mx-auto w-full max-w-sm rounded-[28px] border border-white/10 bg-[#0A0A0C]/95 p-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl">
-        <button type="button" onClick={onClose} aria-label="Cerrar" className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-neutral-400 transition hover:bg-white/10 hover:text-white">
+      <div className="relative mx-auto w-full max-w-sm rounded-[26px] border border-white/[0.10] bg-[#141416]/95 p-6 text-center shadow-[0_24px_80px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl sm:p-8">
+        <button type="button" onClick={onClose} aria-label="Cerrar" className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.05] text-neutral-400 transition active:scale-95 hover:bg-white/10 hover:text-white">
           <X className="h-4 w-4" />
         </button>
         <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-black shadow-[0_0_32px_rgba(215,0,21,0.22)]">
           <img src="/logo.jpg" alt="Cronos Gym" width={48} height={48} className="h-12 w-12 object-contain rounded-lg" style={{ filter: "invert(1)", mixBlendMode: "screen" }} />
         </div>
         <h2 className="text-2xl font-bold tracking-tight text-white">Bienvenido a Cronos</h2>
-        <p className="mt-1 mb-7 text-sm text-zinc-400">Entrena, progresa y supera tus límites.</p>
+        <p className="mt-1 mb-6 text-sm text-zinc-400">Entrena, progresa y supera tus límites.</p>
 
         <button
           type="button"

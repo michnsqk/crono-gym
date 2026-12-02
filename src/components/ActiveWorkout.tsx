@@ -225,10 +225,10 @@ function SessionHeader({
         alignItems: "center",
         justifyContent: "space-between",
         gap: 8,
-        padding: `calc(10px + env(safe-area-inset-top, 0px)) 12px 10px 12px`,
-        background: "rgba(0, 0, 0, 0.85)",
-        backdropFilter: "blur(20px)",
-        WebkitBackdropFilter: "blur(20px)",
+        padding: `calc(10px + env(safe-area-inset-top, 0px)) 14px 10px 14px`,
+        background: "rgba(0, 0, 0, 0.86)",
+        backdropFilter: "blur(24px)",
+        WebkitBackdropFilter: "blur(24px)",
         borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
       }}
     >
@@ -242,15 +242,15 @@ function SessionHeader({
               gap: 6,
               padding: "5px 9px",
               borderRadius: 9999,
-              background: "rgba(48, 209, 88, 0.15)",
-              border: "1px solid rgba(48, 209, 88, 0.3)",
+              background: "rgba(48, 209, 88, 0.14)",
+              border: "1px solid rgba(48, 209, 88, 0.28)",
             }}
           >
             <span
               className="cronos-pulse-green"
               style={{
-                width: 8,
-                height: 8,
+                width: 7,
+                height: 7,
                 borderRadius: "50%",
                 background: "#30D158",
               }}
@@ -300,6 +300,7 @@ function SessionHeader({
         <button
           type="button"
           aria-label={GEAR}
+          className="transition-transform duration-150 active:scale-95"
           style={{
             display: "inline-flex",
             alignItems: "center",
@@ -307,14 +308,14 @@ function SessionHeader({
             width: 36,
             height: 36,
             borderRadius: RADIUS.round,
-            border: `1px solid ${GLASS.border}`,
-            background: "rgba(255, 255, 255, 0.05)",
+            border: "1px solid rgba(255, 255, 255, 0.10)",
+            background: "#141416",
             color: TEXT.secondary,
             cursor: "pointer",
           }}
           onClick={onGear}
         >
-          <Settings size={18} strokeWidth={1.5} aria-hidden="true" />
+          <Settings size={17} strokeWidth={1.75} aria-hidden="true" />
         </button>
         {onTerminate && (
           <GlassButton
@@ -1726,7 +1727,7 @@ export function ActiveWorkout({
           )}
 
           {carouselItems.length > 0 && (
-            <div className="mx-auto mt-3 flex w-full max-w-md items-center justify-center px-4 pb-2">
+            <div className="mx-auto mt-3 flex w-full max-w-md items-center justify-center px-3.5 pb-2">
               <ExerciseCarousel
                 items={carouselItems}
                 selectedKey={selectedKey ?? null}
@@ -1804,15 +1805,21 @@ export function ActiveWorkout({
               />
 
               {selected.note && (
-                <div
-                  data-testid="routine-exercise-note"
-                  className="mx-auto mt-2 flex w-full max-w-[560px] items-center gap-2 rounded-2xl border border-[#FF3B30]/25 bg-[#FF3B30]/[0.08] px-3.5 py-2 text-xs text-neutral-100"
-                >
-                  <StickyNote size={14} className="shrink-0 text-[#FF6961]" aria-hidden="true" />
-                  <span className="min-w-0 leading-snug">
-                    <strong className="font-semibold text-[#FCA5A5]">Nota: </strong>
-                    {selected.note}
-                  </span>
+                <div className="mx-auto mt-2 w-full max-w-md px-3.5">
+                  <div
+                    data-testid="routine-exercise-note"
+                    className="flex w-full items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs text-neutral-100"
+                    style={{
+                      borderColor: ACCENT.border,
+                      backgroundColor: ACCENT.subtle,
+                    }}
+                  >
+                    <StickyNote size={14} className="shrink-0" style={{ color: ACCENT.text }} aria-hidden="true" />
+                    <span className="min-w-0 leading-snug">
+                      <strong className="font-semibold" style={{ color: ACCENT.text }}>Nota: </strong>
+                      {selected.note}
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -1981,23 +1988,29 @@ export function ActiveWorkout({
               </div>
 
           {selected.sets.length > 0 && (
-                <div className="mx-auto w-full max-w-md px-4 pb-6">
+                <div className="mx-auto w-full max-w-md px-3.5 pb-6">
               {smartGuidesOpen && (
-                <div className="mb-3 space-y-1 rounded-xl bg-neutral-900 p-3 text-xs text-neutral-400">
+                <div
+                  className="mb-3 space-y-1 rounded-2xl border border-white/10 p-3 text-xs text-neutral-400"
+                  style={{ backgroundColor: "#141416" }}
+                >
                   <p>{SET_TYPE_GUIDES.warmup}</p><p>{SET_TYPE_GUIDES.normal}</p><p>{SET_TYPE_GUIDES.dropset}</p><p>{SET_TYPE_GUIDES.failure}</p>
                 </div>
               )}
               {calibrationSetIndex !== null && (
-                <div className="mb-3 flex flex-wrap gap-2 rounded-xl bg-neutral-900 p-3">
-                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-neutral-800 px-3 text-xs text-white" onClick={() => applyCalibration("too_light")}>
+                <div
+                  className="mb-3 flex flex-wrap gap-2 rounded-2xl border border-white/10 p-3"
+                  style={{ backgroundColor: "#141416" }}
+                >
+                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-neutral-800 px-3 text-xs font-semibold text-white active:scale-95" onClick={() => applyCalibration("too_light")}>
                     <ArrowUp size={14} strokeWidth={2} aria-hidden="true" />
                     Muy ligero · +2.5kg
                   </button>
-                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold" style={{ background: "#30D158", color: "#000" }} onClick={() => applyCalibration("perfect")}>
+                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold active:scale-95" style={{ background: "#30D158", color: "#000" }} onClick={() => applyCalibration("perfect")}>
                     <Check size={14} strokeWidth={3} aria-hidden="true" />
                     Perfecto
                   </button>
-                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-neutral-800 px-3 text-xs text-white" onClick={() => applyCalibration("too_heavy")}>
+                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-neutral-800 px-3 text-xs font-semibold text-white active:scale-95" onClick={() => applyCalibration("too_heavy")}>
                     <ArrowDown size={14} strokeWidth={2} aria-hidden="true" />
                     Muy pesado · -2.5kg
                   </button>
@@ -2005,16 +2018,16 @@ export function ActiveWorkout({
               )}
                   <div
                     style={{
-                      borderRadius: 24,
+                      borderRadius: 22,
                       padding: 14,
-                      background: "#1C1C1E",
-                      border: "1px solid rgba(255, 255, 255, 0.10)",
-                      boxShadow: "none",
+                      background: "#141416",
+                      border: "1px solid rgba(255, 255, 255, 0.08)",
+                      boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
                     }}
                   >
                     {/* Table Header */}
-                    <div className="mb-1 flex items-center justify-between gap-2 px-1">
-                      <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-neutral-500">
+                    <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-neutral-400">
                         Series
                       </span>
                       <button
@@ -2022,9 +2035,9 @@ export function ActiveWorkout({
                         onClick={() => setOverloadOpen(true)}
                         aria-label="Sobrecarga progresiva inteligente"
                         title="Sobrecarga progresiva inteligente"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-neutral-800 text-white"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-neutral-800 text-white transition-transform duration-150 active:scale-95"
                       >
-                        <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+                        <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
                       </button>
                     </div>
                     {/*
@@ -2034,10 +2047,10 @@ export function ActiveWorkout({
                       controls never do.
                     */}
                     <div
-                      className="grid grid-cols-[28px_1fr_1fr_44px] items-center gap-2.5 px-1.5 pb-1.5"
+                      className="grid grid-cols-[30px_1fr_1fr_44px] items-center gap-2.5 px-2 pb-1.5"
                       style={{
                         borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
-                        marginBottom: 4,
+                        marginBottom: 6,
                       }}
                     >
                       <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>#</div>

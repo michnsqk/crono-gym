@@ -158,22 +158,22 @@ export function NewUserQuestHud({
   return (
     <section
       aria-label="Misiones de inicio"
-      className="w-full min-w-0 overflow-hidden rounded-[24px] border border-white/10 bg-[#0D0D11]/95 p-4 shadow-xl backdrop-blur-xl sm:p-5"
+      className="w-full min-w-0 overflow-hidden rounded-[22px] border border-white/[0.08] bg-[#141416] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#D70015]/30 bg-[#D70015]/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#FF6B6B]">
+          <div className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#FF3B30]/25 bg-[#FF3B30]/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#FF6961]">
             <Compass className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="truncate">
               {allCompleted ? "Tutorial completado" : "Modo Tutorial · Paso a paso"}
             </span>
           </div>
-          <h2 className="mt-2 text-base font-semibold tracking-tight text-white">
+          <h2 className="mt-2 text-[15px] font-bold tracking-tight text-white sm:text-base">
             {allCompleted
               ? "¡Ya dominas Cronos Gym!"
               : "Completa tus 4 misiones iniciales"}
           </h2>
-          <p className="mt-0.5 text-xs text-neutral-400">
+          <p className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
             {allCompleted
               ? "Desbloqueaste los controles clave para entrenar con o sin conexión."
               : `${completedCount} de ${quests.length} misiones · ${completedCount * 250} / 1000 XP`}
@@ -184,22 +184,22 @@ export function NewUserQuestHud({
           type="button"
           onClick={handleDismiss}
           aria-label="Ocultar guía de misiones"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-neutral-400 transition hover:bg-white/[0.1] hover:text-white"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/[0.09] bg-white/[0.04] text-zinc-400 transition hover:bg-white/[0.08] hover:text-white active:scale-95"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
       {/* XP Progress Bar */}
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
         <div
-          className="h-full rounded-full bg-gradient-to-r from-[#D70015] to-[#FF5A36] transition-all duration-300"
+          className="h-full rounded-full bg-gradient-to-r from-[#FF3B30] to-[#FF6961] transition-all duration-300"
           style={{ width: `${Math.max(progressPercent, 8)}%` }}
         />
       </div>
 
       {allCompleted ? (
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5">
+        <div className="mt-3.5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5">
           <div className="flex items-center gap-2.5 text-xs text-emerald-200">
             <Trophy className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
             <span>1000 XP ganados. Puedes ocultar esta tarjeta cuando quieras.</span>
@@ -207,7 +207,7 @@ export function NewUserQuestHud({
           <button
             type="button"
             onClick={handleDismiss}
-            className="shrink-0 rounded-xl bg-emerald-500/20 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/30"
+            className="shrink-0 rounded-xl bg-emerald-500/20 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 transition active:scale-95 hover:bg-emerald-500/30"
           >
             Listo
           </button>
@@ -222,12 +222,12 @@ export function NewUserQuestHud({
                 key={quest.id}
                 type="button"
                 onClick={quest.onAction}
-                className={`group flex w-full min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-2xl border px-3.5 py-2.5 text-left transition active:scale-[0.98] ${
+                className={`group flex min-h-[54px] w-full min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-2xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${
                   quest.completed
-                    ? "border-emerald-500/20 bg-emerald-500/[0.06] text-neutral-300"
+                    ? "border-emerald-500/20 bg-emerald-500/[0.06] text-zinc-300"
                     : isNext
-                      ? "border-[#D70015]/50 bg-[#D70015]/[0.10] text-white shadow-sm"
-                      : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20 hover:bg-white/[0.05]"
+                      ? "border-[#FF3B30]/35 bg-[#FF3B30]/[0.09] text-white"
+                      : "border-white/[0.07] bg-white/[0.025] text-zinc-300 hover:border-white/[0.14] hover:bg-white/[0.05]"
                 }`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
@@ -236,8 +236,8 @@ export function NewUserQuestHud({
                       quest.completed
                         ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
                         : isNext
-                          ? "border-[#D70015]/50 bg-[#D70015]/20 text-[#FF6B6B]"
-                          : "border-white/10 bg-white/[0.04] text-neutral-400"
+                          ? "border-[#FF3B30]/35 bg-[#FF3B30]/15 text-[#FF6961]"
+                          : "border-white/[0.08] bg-white/[0.04] text-zinc-400"
                     }`}
                   >
                     {quest.completed ? (
@@ -248,18 +248,18 @@ export function NewUserQuestHud({
                   </div>
                   <div className="min-w-0 flex-1 overflow-hidden">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[10px] text-neutral-500">
+                      <span className="font-mono text-[10px] font-semibold text-zinc-500">
                         {quest.number}
                       </span>
                       <span
-                        className={`truncate text-xs font-semibold ${
-                          quest.completed ? "line-through text-neutral-400" : "text-white"
+                        className={`truncate text-[13px] font-semibold ${
+                          quest.completed ? "line-through text-zinc-400" : "text-white"
                         }`}
                       >
                         {quest.title}
                       </span>
                     </div>
-                    <p className="truncate text-[11px] text-neutral-400">
+                    <p className="truncate text-[11px] text-zinc-400">
                       {quest.completed ? `Completada · ${quest.reward}` : quest.controlHint}
                     </p>
                   </div>
@@ -267,7 +267,7 @@ export function NewUserQuestHud({
 
                 {!quest.completed && (
                   <ChevronRight
-                    className="h-4 w-4 shrink-0 text-neutral-500 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+                    className="h-4 w-4 shrink-0 text-zinc-500 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
                     aria-hidden="true"
                   />
                 )}

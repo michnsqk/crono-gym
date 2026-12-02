@@ -1362,32 +1362,36 @@ const readoutValueStyle: CSSProperties = {
 // Hero header -----------------------------------------------
 
 const heroCardStyle: CSSProperties = {
-  marginBottom: SPACE.xl,
+  marginBottom: SPACE.md,
   padding: SPACE.md,
-  background: "#1C1C1E",
-  border: "1px solid rgba(255,255,255,0.1)",
-  borderRadius: 16,
+  background: "#141416",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: 22,
+  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
 };
 
 const heroBodyStyle: CSSProperties = {
   display: "flex",
   alignItems: "center",
-  gap: SPACE.md,
-  marginBottom: SPACE.lg,
+  gap: 12,
 };
 
 const badgeProStyle: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
-  gap: SPACE.xs,
-  padding: `0 ${SPACE.sm}`,
-  height: MOTION.minTouchTarget,
+  justifyContent: "center",
+  gap: 4,
+  padding: "0 10px",
+  height: 26,
   borderRadius: RADIUS.pill,
   border: `1px solid ${ACCENT.border}`,
   backgroundColor: ACCENT.subtle,
-  fontSize: TYPE.caption.size,
+  fontSize: "10px",
   fontWeight: 700,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
   color: ACCENT.text,
+  flexShrink: 0,
   cursor: "default",
 };
 
@@ -1395,27 +1399,34 @@ const badgeProStyle: CSSProperties = {
 
 const hudStyle: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "repeat(3, 1fr)",
-  gap: SPACE.sm,
-  marginTop: SPACE.md,
-  paddingTop: SPACE.md,
-  borderTop: "1px solid rgba(255,255,255,0.1)",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: 8,
+  marginTop: 14,
+  paddingTop: 14,
+  borderTop: "1px solid rgba(255, 255, 255, 0.07)",
 };
 
 const hudLabelStyle: CSSProperties = {
   display: "block",
-  fontSize: TYPE.caption.size,
+  fontSize: "10px",
+  fontWeight: 600,
+  letterSpacing: "0.04em",
+  textTransform: "uppercase",
   color: TEXT.tertiary,
-  marginBottom: SPACE.xs,
+  marginBottom: 4,
 };
 
 const hudValueStyle: CSSProperties = {
   display: "block",
-  fontSize: TYPE.body.size,
+  fontFamily: TYPE.mono.font,
+  fontSize: "14px",
   fontWeight: 700,
-  lineHeight: TYPE.body.lineHeight,
+  lineHeight: "1.25",
   color: TEXT.primary,
   fontVariantNumeric: NUMERIC.align,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 };
 
 // Segmented control -----------------------------------------
@@ -1424,20 +1435,20 @@ const tabStripStyle: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
   gap: 4,
-  padding: SPACE.xs,
-  marginBottom: SPACE.lg,
-  borderRadius: RADIUS.pill,
-  backgroundColor: GLASS.fill,
-  border: `1px solid ${GLASS.border}`,
+  padding: 4,
+  marginBottom: SPACE.md,
+  borderRadius: 16,
+  backgroundColor: "#141416",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
 };
 
 const segmentedTabStyle: CSSProperties = {
   minWidth: 0,
-  padding: `0 ${SPACE.xs}`,
+  padding: "0 8px",
   whiteSpace: "nowrap",
   flexShrink: 0,
-  minHeight: MOTION.minTouchTarget,
-  borderRadius: RADIUS.pill,
+  minHeight: 40,
+  borderRadius: 12,
   borderWidth: 1,
   borderStyle: "solid",
   borderColor: "transparent",
@@ -1449,8 +1460,9 @@ const segmentedTabStyle: CSSProperties = {
 };
 
 const selectedSegmentedTabStyle: CSSProperties = {
-  backgroundColor: ACCENT.subtle,
-  borderColor: ACCENT.border,
+  backgroundColor: "#26262A",
+  borderColor: "rgba(255, 255, 255, 0.08)",
+  boxShadow: "0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
   color: TEXT.primary,
 };
 

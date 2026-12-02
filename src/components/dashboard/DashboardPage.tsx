@@ -48,7 +48,6 @@ import { UserAvatar } from "@/components/common/UserAvatar";
 import {
   ACCENT,
   GLASS,
-  RADIUS,
   SPACE,
   STATUS,
   TEXT,
@@ -334,22 +333,21 @@ export function DashboardPage({ userId }: DashboardPageProps) {
   return (
     <div
       data-testid="today-command-center-root"
-      className="flex w-full min-w-0 max-w-full flex-col gap-4 overflow-x-hidden px-4 pt-3 pb-28 md:gap-6 md:px-6 md:pb-10"
+      className="flex w-full min-w-0 max-w-full flex-col gap-3.5 overflow-x-hidden px-0.5 pt-0.5 pb-28 sm:gap-4 md:gap-6 md:px-6 md:pb-10"
       style={{
         backgroundColor: TODAY_CANVAS,
-        backgroundImage: `radial-gradient(120% 70% at 50% -10%, ${ACCENT.subtle} 0%, transparent 58%)`,
       }}
     >
       <header
-        className="flex items-center justify-between gap-2.5"
+        className="flex items-center justify-between gap-3 px-0.5 pt-0.5"
         aria-label="Encabezado de Today"
       >
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[18px] font-bold leading-tight tracking-tight text-white sm:text-2xl">
+          <h1 className="truncate text-[21px] font-bold leading-tight tracking-tight text-white sm:text-2xl">
             {data.greeting}
           </h1>
           <p
-            className="truncate"
+            className="mt-0.5 truncate"
             style={{ ...TYPE.caption, color: TEXT.tertiary, margin: 0, textTransform: "capitalize" }}
           >
             {todayLabel}
@@ -360,41 +358,43 @@ export function DashboardPage({ userId }: DashboardPageProps) {
             type="button"
             onClick={() => setMenuOpen(true)}
             aria-label="Abrir menú principal"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#1C1C1E] text-white active:scale-[0.98] transition-transform duration-150"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/[0.10] bg-[#141416] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-transform duration-150 active:scale-95"
           >
-            <Menu size={20} aria-hidden="true" />
+            <Menu size={19} strokeWidth={2} aria-hidden="true" />
           </button>
           <Link
             to={PROFILE_PATH}
             aria-label="Abrir perfil"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/[0.10] bg-[#141416] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-transform duration-150 active:scale-95"
             style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: SPACE.sm,
               textDecoration: "none",
               color: TEXT.primary,
-              padding: `${SPACE.xs} ${SPACE.sm}`,
-              borderRadius: RADIUS.pill,
-              border: `1px solid ${GLASS.border}`,
-              background: GLASS.fill,
             }}
           >
-            <UserAvatar name={data.displayName ?? userId} size={32} />
+            <UserAvatar name={data.displayName ?? userId} size={34} />
           </Link>
         </div>
       </header>
 
       {/* 1. Avisos del Gimnasio (Estilo Apple + Google Pixel At-a-Glance con foto opcional) */}
       {announcements.length > 0 && (
-        <section className="rounded-3xl border border-white/[0.06] bg-[#1C1C1E] p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+        <section className="rounded-[22px] border border-white/[0.08] bg-[#141416] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Megaphone size={15} color={ACCENT.base} aria-hidden="true" />
+              <span
+                className="inline-flex h-6 w-6 items-center justify-center rounded-lg"
+                style={{
+                  background: "rgba(255, 59, 48, 0.14)",
+                  border: "1px solid rgba(255, 59, 48, 0.22)",
+                }}
+              >
+                <Megaphone size={13} color={ACCENT.base} aria-hidden="true" />
+              </span>
               <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Avisos del Gimnasio
               </span>
             </div>
-            <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-zinc-400">
               {announcements.length}
             </span>
           </div>
@@ -415,7 +415,7 @@ export function DashboardPage({ userId }: DashboardPageProps) {
                       setAnnouncementImagePreview({ url: a.imageUrl!, title: a.title })
                     }
                     aria-label={`Ver imagen del aviso ${a.title}`}
-                    className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/[0.06] bg-black transition-transform active:scale-95"
+                    className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-black transition-transform active:scale-95"
                   >
                     <img
                       src={a.imageUrl}
@@ -444,7 +444,12 @@ export function DashboardPage({ userId }: DashboardPageProps) {
             navigate("/rutinas");
           }
         }}
-        className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#FF3B30] px-4 py-3.5 text-[15px] font-bold leading-tight text-white active:scale-[0.98] transition-transform duration-150 sm:text-base"
+        className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-[15px] font-bold leading-tight tracking-tight text-white transition-transform duration-150 active:scale-[0.98] sm:text-base"
+        style={{
+          background: "linear-gradient(180deg, #FF4D42 0%, #E62E24 100%)",
+          boxShadow:
+            "0 10px 26px rgba(255, 59, 48, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
+        }}
       >
         <Zap size={18} className="shrink-0" fill="currentColor" aria-hidden="true" />
         <span className="truncate">Empezar entrenamiento de hoy</span>
@@ -505,15 +510,15 @@ export function DashboardPage({ userId }: DashboardPageProps) {
           type="button"
           aria-expanded={metricsExpanded}
           onClick={() => setMetricsExpanded((prev) => !prev)}
-          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-3xl border border-white/[0.06] bg-[#1C1C1E] px-4 py-3 text-left text-sm font-semibold tracking-tight text-white transition-transform active:scale-[0.98]"
+          className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-[22px] border border-white/[0.08] bg-[#141416] px-4 py-3 text-left text-sm font-semibold tracking-tight text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-transform duration-150 active:scale-[0.98]"
         >
           <span>Ver resumen de rendimiento</span>
-          <div className="flex items-center gap-2.5">
-            <span className="font-mono text-xs font-medium tabular-nums text-zinc-400">
+          <div className="flex items-center gap-2">
+            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-zinc-300">
               {weeklyCompleted}/{weeklyGoal} ses.
             </span>
             <ChevronDown
-              size={18}
+              size={17}
               className={`text-zinc-400 transition-transform duration-200 ${
                 metricsExpanded ? "rotate-180" : "rotate-0"
               }`}

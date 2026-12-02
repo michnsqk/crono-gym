@@ -18,7 +18,7 @@ import { RoutineCard } from "./RoutineCard";
 import { RoutineEditor } from "./RoutineEditor";
 import { draftFromRoutine, displayDayLabel } from "@/lib/routines/routineDayModel";
 import type { SaveResult } from "@/lib/routines/saveRoutine";
-import { ACCENT, DANGER, GLASS, MOTION, RADIUS, SCRIM, SOLID, SPACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
+import { ACCENT, DANGER, GLASS, MOTION, RADIUS, SCRIM, SPACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
 import { hapticLight } from "@/lib/haptics";
 import { ROUTINES_UI_LABELS, translateBodyPart, translateTarget } from "@/lib/i18n";
 import { coachEcosystemService, sanitizeCoachName } from "@/lib/coach/coachEcosystemService";
@@ -536,19 +536,17 @@ export function RoutinesPage() {
       )}
       {showMainHeader && (
         <header
+          className="-mx-3.5 px-3.5 sm:-mx-6 sm:px-6"
           style={{
             position: "sticky",
             top: 0,
             zIndex: Z_INDEX.sticky,
-            marginLeft: `-${SPACE.md}`,
-            marginRight: `-${SPACE.md}`,
-            paddingLeft: SPACE.md,
-            paddingRight: SPACE.md,
             paddingTop: SPACE.sm,
             paddingBottom: SPACE.sm,
-            background: SCRIM.overlay,
-            backdropFilter: "blur(20px)",
-            WebkitBackdropFilter: "blur(20px)",
+            background: "rgba(0, 0, 0, 0.84)",
+            backdropFilter: "blur(24px)",
+            WebkitBackdropFilter: "blur(24px)",
+            borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: SPACE.sm }}>
@@ -571,6 +569,7 @@ export function RoutinesPage() {
                 openNew();
               }}
               aria-label={ROUTINES_UI_LABELS.newRoutine}
+              className="transition-transform duration-150 active:scale-95"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -578,14 +577,15 @@ export function RoutinesPage() {
                 width: MOTION.minTouchTarget,
                 height: MOTION.minTouchTarget,
                 borderRadius: RADIUS.pill,
-                border: `1px solid ${GLASS.borderStrong}`,
-                background: SOLID.card,
+                border: "1px solid rgba(255, 255, 255, 0.12)",
+                background: "#141416",
+                boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.06)",
                 color: TEXT.primary,
                 cursor: "pointer",
                 flexShrink: 0,
               }}
             >
-              <Plus size={22} aria-hidden="true" />
+              <Plus size={20} strokeWidth={2.25} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -593,59 +593,69 @@ export function RoutinesPage() {
 
       {showMainHeader && (
         <>
-          <button
-            type="button"
-            onClick={() => setBiomechanicsOpen(true)}
-            className="flex w-full items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left"
-            style={{
-              backgroundColor: GLASS.fillRaised,
-              border: `1px solid ${GLASS.border}`,
-              color: TEXT.primary,
-            }}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Compass size={16} className="shrink-0" style={{ color: ACCENT.text }} />
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setBiomechanicsOpen(true)}
+              className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-[#141416] p-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-transform duration-150 active:scale-[0.98]"
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <span
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                  style={{
+                    background: "rgba(255, 59, 48, 0.14)",
+                    border: "1px solid rgba(255, 59, 48, 0.24)",
+                  }}
+                >
+                  <Compass size={15} style={{ color: ACCENT.base }} aria-hidden="true" />
+                </span>
+                <ChevronRight size={14} className="shrink-0 text-zinc-500" aria-hidden="true" />
+              </div>
               <div className="min-w-0">
-                <span className="block text-xs font-bold truncate" style={{ color: TEXT.primary }}>
+                <span className="block line-clamp-2 text-xs font-bold leading-snug text-white">
                   Atlas de Agarres, Manerales y Posturas
                 </span>
-                <span className="block text-[11px] truncate" style={{ color: TEXT.secondary }}>
-                  Posición de pies en prensa/hack, manerales CG-EQP y ángulos de banca
+                <span className="mt-0.5 block truncate text-[11px] text-zinc-400">
+                  Pies, manerales y ángulos
                 </span>
               </div>
-            </div>
-            <ChevronRight size={15} className="shrink-0" style={{ color: TEXT.tertiary }} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setInitialMachineId(null);
-              setMachinesAtlasOpen(true);
-            }}
-            className="flex w-full items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left"
-            style={{
-              backgroundColor: GLASS.fillRaised,
-              border: `1px solid ${GLASS.border}`,
-              color: TEXT.primary,
-            }}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Dumbbell size={16} className="shrink-0" style={{ color: ACCENT.text }} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setInitialMachineId(null);
+                setMachinesAtlasOpen(true);
+              }}
+              className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-[#141416] p-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-transform duration-150 active:scale-[0.98]"
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <span
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                  style={{
+                    background: "rgba(255, 59, 48, 0.14)",
+                    border: "1px solid rgba(255, 59, 48, 0.24)",
+                  }}
+                >
+                  <Dumbbell size={15} style={{ color: ACCENT.base }} aria-hidden="true" />
+                </span>
+                <ChevronRight size={14} className="shrink-0 text-zinc-500" aria-hidden="true" />
+              </div>
               <div className="min-w-0">
-                <span className="block text-xs font-bold truncate" style={{ color: TEXT.primary }}>
+                <span className="block line-clamp-2 text-xs font-bold leading-snug text-white">
                   Atlas de Máquinas del Gym
                 </span>
-                <span className="block text-[11px] truncate" style={{ color: TEXT.secondary }}>
-                  31 equipos con fotos, GIFs de ejercicios y código QR por máquina
+                <span className="mt-0.5 block truncate text-[11px] text-zinc-400">
+                  31 equipos · fotos y QR
                 </span>
               </div>
-            </div>
-            <ChevronRight size={15} className="shrink-0" style={{ color: TEXT.tertiary }} />
-          </button>
+            </button>
+          </div>
+
           <div
             role="tablist"
             aria-label={ROUTINES_UI_LABELS.title}
-            className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-[#1C1C1E] p-1"
+            className="grid grid-cols-2 gap-1 rounded-2xl border border-white/[0.08] bg-[#141416] p-1"
           >
             {TAB_OPTIONS.map((option) => {
               const active = tab === option.value;
@@ -656,10 +666,10 @@ export function RoutinesPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTab(option.value as RoutineTab)}
-                  className={`flex min-h-[44px] items-center justify-center rounded-xl px-3 text-sm font-semibold transition ${
+                  className={`flex min-h-[42px] items-center justify-center rounded-xl px-3 text-sm font-semibold transition-all duration-150 active:scale-[0.98] ${
                     active
-                      ? "bg-[#2C2C2E] text-white shadow-sm"
-                      : "text-neutral-400 hover:text-neutral-200"
+                      ? "bg-[#26262A] text-white shadow-[0_2px_8px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                      : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
                   {option.label}
@@ -753,10 +763,15 @@ export function RoutinesPage() {
               <p style={{ margin: 0, color: TEXT.secondary }}>{ROUTINES_UI_LABELS.catalogEmptyBody}</p>
             ) : (
               visibleCatalog.map((template) => (
-                <div key={template.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: SPACE.md, padding: SPACE.md, borderRadius: RADIUS.control, background: GLASS.fillFaint }}>
-                  <div style={{ minWidth: 0 }}>
-                    <p style={{ margin: 0, color: TEXT.primary, fontWeight: 700 }}>{template.title}</p>
-                    <p style={{ margin: `${SPACE.xs}px 0 0`, color: TEXT.tertiary, fontSize: TYPE.caption.size }}>
+                <div
+                  key={template.id}
+                  className="flex flex-col gap-3 rounded-2xl border border-white/[0.08] bg-[#141416] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="m-0 text-[15px] font-bold tracking-tight text-white">
+                      {template.title}
+                    </p>
+                    <p className="mt-1 m-0 font-mono text-[11px] tabular-nums text-zinc-400">
                       {(template.level === "beginner"
                         ? "Principiante"
                         : template.level === "intermediate"
@@ -821,11 +836,11 @@ export function RoutinesPage() {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: SPACE.md }}>
           {summary.total > 0 ? (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               <div
                 role="tablist"
                 aria-label="Filtrar tipo de rutina"
-                className="grid grid-cols-3 gap-1 rounded-full border border-white/[0.06] bg-[#1C1C1E] p-1"
+                className="grid grid-cols-3 gap-1 rounded-full border border-white/[0.08] bg-[#141416] p-1"
               >
                 {(
                   [
@@ -842,8 +857,10 @@ export function RoutinesPage() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setRoutineTypeFilter(item.id)}
-                      className={`min-h-9 rounded-full px-2 text-xs font-semibold transition-colors ${
-                        active ? "bg-[#2C2C2E] text-white" : "text-zinc-400"
+                      className={`min-h-9 rounded-full px-2 text-xs font-semibold transition-all duration-150 active:scale-[0.98] ${
+                        active
+                          ? "bg-[#26262A] text-white shadow-[0_2px_8px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                          : "text-zinc-400"
                       }`}
                     >
                       {item.label}
@@ -851,7 +868,7 @@ export function RoutinesPage() {
                   );
                 })}
               </div>
-              <p style={{ margin: 0, fontSize: TYPE.caption.size, color: TEXT.tertiary }}>
+              <p className="m-0 px-1 font-mono text-[11px] tabular-nums text-zinc-500">
                 {visibleRoutineRows.length} {visibleRoutineRows.length === 1 ? "rutina" : "rutinas"}
               </p>
             </div>
@@ -873,25 +890,10 @@ export function RoutinesPage() {
             type="button"
             onClick={openNew}
             aria-label={ROUTINES_UI_LABELS.newRoutine}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: SPACE.xs,
-              padding: `${SPACE.lg}px`,
-              borderRadius: RADIUS.card,
-              border: `1px dashed ${GLASS.border}`,
-              background: GLASS.fillFaint,
-              color: TEXT.secondary,
-              cursor: "pointer",
-              width: "100%",
-            }}
+            className="flex w-full items-center justify-center gap-2 rounded-[22px] border border-dashed border-white/[0.14] bg-[#141416]/70 px-4 py-4 text-sm font-semibold text-zinc-200 transition-all duration-150 active:scale-[0.98] hover:border-white/[0.24] hover:bg-[#141416]"
           >
-            <Plus size={22} aria-hidden="true" />
-            <span style={{ fontSize: TYPE.caption.size, fontWeight: 600, color: TEXT.primary }}>
-              Nueva rutina
-            </span>
+            <Plus size={18} strokeWidth={2.25} aria-hidden="true" style={{ color: ACCENT.base }} />
+            <span>Nueva rutina</span>
           </button>
         </div>
       )}
