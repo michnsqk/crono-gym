@@ -121,6 +121,15 @@ async function persistRoutine(job: SaveJob): Promise<boolean> {
     }
   }
 
+  const supersets: Record<string, string> = {};
+  for (const d of draft.days) {
+    for (const ex of d.exercises) {
+      if (ex.rowId && ex.groupId) {
+        supersets[ex.rowId] = ex.groupId;
+      }
+    }
+  }
+
   const description = buildRoutineDescription(draft.description, {
     mode: draft.mode,
     days: draft.days.map((d) => ({
@@ -130,6 +139,7 @@ async function persistRoutine(job: SaveJob): Promise<boolean> {
       label: d.label,
       kind: d.kind,
     })),
+    ...(Object.keys(supersets).length > 0 ? { supersets } : {}),
   });
 
   if (routineId !== null) {

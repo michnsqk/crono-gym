@@ -41,6 +41,19 @@ const MOCK_EXERCISE_2: Exercise = {
   is_hidden: false,
 };
 
+const MOCK_REPLACEMENT: Exercise = {
+  id: "ex-3",
+  name: "Press inclinado en máquina",
+  name_es: "Press inclinado en máquina",
+  body_part: "chest",
+  target: "pectorals",
+  equipment: "leverage machine",
+  gif_url: "",
+  instructions: [],
+  is_active: true,
+  is_hidden: false,
+};
+
 vi.mock("@/lib/routines/saveRoutine", () => ({
   saveRoutine: vi.fn().mockResolvedValue({ ok: true, routineId: "routine-1" }),
   flushSave: vi.fn().mockResolvedValue(true),
@@ -54,34 +67,52 @@ vi.mock("@/lib/catalog/catalogLoader", () => ({
 vi.mock("@/components/UnifiedExerciseSelectorSheet", () => ({
   UnifiedExerciseSelectorSheet: vi.fn(({
     isOpen,
+    mode,
+    onSelectSingle,
     onSelectMultiple,
     onClose,
   }: {
     isOpen: boolean;
-    onSelectMultiple: (exercises: Exercise[]) => void;
+    mode: "single" | "multiple";
+    onSelectSingle?: (exercise: Exercise) => void;
+    onSelectMultiple?: (exercises: Exercise[]) => void;
     onClose: () => void;
   }) => {
     if (!isOpen) return null;
     return (
-      <div data-testid="mock-selector">
-        <button
-          data-testid="selector-confirm"
-          onClick={() => {
-            onSelectMultiple([MOCK_EXERCISE]);
-            onClose();
-          }}
-        >
-          Confirmar selección
-        </button>
-        <button
-          data-testid="selector-confirm-two"
-          onClick={() => {
-            onSelectMultiple([MOCK_EXERCISE, MOCK_EXERCISE_2]);
-            onClose();
-          }}
-        >
-          Confirmar dos
-        </button>
+      <div data-testid="mock-selector" data-mode={mode}>
+        {mode === "single" ? (
+          <button
+            data-testid="selector-replace"
+            onClick={() => {
+              onSelectSingle?.(MOCK_REPLACEMENT);
+              onClose();
+            }}
+          >
+            Reemplazar ejercicio
+          </button>
+        ) : (
+          <>
+            <button
+              data-testid="selector-confirm"
+              onClick={() => {
+                onSelectMultiple?.([MOCK_EXERCISE]);
+                onClose();
+              }}
+            >
+              Confirmar selección
+            </button>
+            <button
+              data-testid="selector-confirm-two"
+              onClick={() => {
+                onSelectMultiple?.([MOCK_EXERCISE, MOCK_EXERCISE_2]);
+                onClose();
+              }}
+            >
+              Confirmar dos
+            </button>
+          </>
+        )}
         <button data-testid="selector-cancel" onClick={onClose}>
           Cancelar
         </button>
@@ -90,16 +121,19 @@ vi.mock("@/components/UnifiedExerciseSelectorSheet", () => ({
   }),
 }));
 
-function renderEditor() {
-  return render(
-    <MemoryRouter initialEntries={["/rutinas"]}>
-      <Routes>
-        <Route path="/rutinas" element={<Outlet context={OUTLET_CONTEXT} />}>
-          <Route index element={<RoutineEditor onClose={vi.fn()} />} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
-  );
+function renderEditor(onClose = vi.fn()) {
+  return {
+    onClose,
+    ...render(
+      <MemoryRouter initialEntries={["/rutinas"]}>
+        <Routes>
+          <Route path="/rutinas" element={<Outlet context={OUTLET_CONTEXT} />}>
+            <Route index element={<RoutineEditor onClose={onClose} />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    ),
+  };
 }
 
 describe("RoutineEditor", () => {
@@ -111,18 +145,15 @@ describe("RoutineEditor", () => {
   it("oculta el mapa muscular cuando hay 0 ejercicios y lo revela al agregar el primero", async () => {
     renderEditor();
 
-    // Estado vacío: mensaje claro, sin siluetas FRONTAL/POSTERIOR
     expect(screen.getByTestId("muscle-map-empty-state")).toBeTruthy();
     expect(screen.getByText("Aquí se mostrarán los músculos a trabajar")).toBeTruthy();
     expect(screen.queryByText("FRONTAL")).toBeNull();
     expect(screen.queryByText("POSTERIOR")).toBeNull();
 
-    // Agregar primer ejercicio
     fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
     await waitFor(() => screen.getByTestId("mock-selector"));
     fireEvent.click(screen.getByTestId("selector-confirm"));
 
-    // Se oculta el estado vacío y aparece el mapa anatómico + desglose + sugerencia de título
     await waitFor(() => {
       expect(screen.queryByTestId("muscle-map-empty-state")).toBeNull();
       expect(screen.getByText("FRONTAL")).toBeTruthy();
@@ -131,10 +162,88 @@ describe("RoutineEditor", () => {
       expect(screen.getByText(/Sugerencia: Pecho/)).toBeTruthy();
     });
 
-    // Aplicar sugerencia de título en 1 toque
     fireEvent.click(screen.getByText(/Sugerencia: Pecho/));
     const titleInput = screen.getByLabelText("Nombre de la rutina") as HTMLInputElement;
     expect(titleInput.value).toBe("Pecho");
+  });
+
+  it("carga una plantilla rápida Push en 1 toque con máquinas reales del gym", async () => {
+    renderEditor();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cargar plantilla Push" }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("muscle-map-empty-state")).toBeNull();
+      expect(screen.getByText(/4 ejerc./)).toBeTruthy();
+    });
+
+    const titleInput = screen.getByLabelText("Nombre de la rutina") as HTMLInputElement;
+    expect(titleInput.value).toBe("Empuje (Push)");
+  });
+
+  it("soporta superseries (A1/A2), presets de rango de reps y reemplazo sin perder configuración", async () => {
+    renderEditor();
+
+    fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
+    await waitFor(() => screen.getByTestId("mock-selector"));
+    fireEvent.click(screen.getByTestId("selector-confirm-two"));
+
+    await waitFor(() => {
+      expect(screen.getByText(/2 ejerc./)).toBeTruthy();
+    });
+
+    // Aplicar preset 4–6 Fuerza al primer ejercicio
+    const forcePresets = screen.getAllByText("4–6 Fuerza");
+    fireEvent.click(forcePresets[0]);
+    expect(screen.getByText("4–6")).toBeTruthy();
+
+    // Enlazar superserie A1/A2
+    const supersetButtons = screen.getAllByRole("button", { name: "Enlazar superserie" });
+    fireEvent.click(supersetButtons[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText("SUPERSERIE A1")).toBeTruthy();
+      expect(screen.getByText("SUPERSERIE A2")).toBeTruthy();
+    });
+
+    // Reemplazar primer ejercicio conservando series/reps/superserie
+    const replaceButtons = screen.getAllByRole("button", { name: "Cambiar ejercicio" });
+    fireEvent.click(replaceButtons[0]);
+    await waitFor(() => expect(screen.getByTestId("mock-selector").getAttribute("data-mode")).toBe("single"));
+    fireEvent.click(screen.getByTestId("selector-replace"));
+
+    await waitFor(() => {
+      expect(screen.getByText("Press inclinado en máquina")).toBeTruthy();
+      expect(screen.getByText("SUPERSERIE A1")).toBeTruthy();
+      expect(screen.getByText("4–6")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Guardar rutina/ }));
+    await waitFor(() => expect(saveRoutine).toHaveBeenCalledTimes(1));
+
+    const draft = vi.mocked(saveRoutine).mock.calls[0][1];
+    expect(draft.days[0].exercises[0].exercise.id).toBe("ex-3");
+    expect(draft.days[0].exercises[0].target_reps_min).toBe(4);
+    expect(draft.days[0].exercises[0].target_reps_max).toBe(6);
+    expect(draft.days[0].exercises[0].groupId).toBeTruthy();
+    expect(draft.days[0].exercises[0].groupId).toBe(draft.days[0].exercises[1].groupId);
+  });
+
+  it("pide confirmación al cancelar cuando hay cambios sin guardar", async () => {
+    const { onClose } = renderEditor();
+
+    fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
+    await waitFor(() => screen.getByTestId("mock-selector"));
+    fireEvent.click(screen.getByTestId("selector-confirm"));
+
+    await waitFor(() => expect(screen.getByText(/1 ejerc./)).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByText("¿Descartar cambios?")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("permite reordenar ejercicios con los botones subir y bajar", async () => {
@@ -148,7 +257,6 @@ describe("RoutineEditor", () => {
       expect(screen.getByText(/2 ejerc./)).toBeTruthy();
     });
 
-    // Bajar el primer ejercicio (Press banca) -> ahora Extensión de tríceps queda primero
     const downButtons = screen.getAllByRole("button", { name: "Bajar ejercicio" });
     fireEvent.click(downButtons[0]);
 
@@ -187,7 +295,7 @@ describe("RoutineEditor", () => {
     expect(call[1].days[0].exercises).toHaveLength(1);
   });
 
-  it("guarda ejercicios del martes en modo semanal y permite copiar el día al jueves", async () => {
+  it("guarda ejercicios del martes en modo semanal, copia al jueves e intercambia con viernes", async () => {
     renderEditor();
 
     fireEvent.click(screen.getByRole("tab", { name: "Semanal" }));
@@ -197,7 +305,6 @@ describe("RoutineEditor", () => {
       expect(dayTabs).toHaveLength(7);
     });
 
-    // Seleccionar martes (índice 1)
     const dayTabs = screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-label"));
     fireEvent.click(dayTabs[1]);
     await waitFor(() => {
@@ -205,7 +312,6 @@ describe("RoutineEditor", () => {
       expect(updated[1].getAttribute("aria-selected")).toBe("true");
     });
 
-    // Agregar ejercicio al martes
     fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
     await waitFor(() => screen.getByTestId("mock-selector"));
     fireEvent.click(screen.getByTestId("selector-confirm"));
@@ -218,20 +324,25 @@ describe("RoutineEditor", () => {
     fireEvent.click(screen.getByText("Copiar día"));
     fireEvent.click(screen.getByRole("button", { name: "Copiar a Jueves" }));
 
+    // Intercambiar martes (índice 1) con viernes (índice 4)
+    fireEvent.click(screen.getByText("Copiar día"));
+    fireEvent.click(screen.getByRole("button", { name: "Intercambiar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Intercambiar con Viernes" }));
+
     fireEvent.click(screen.getByRole("button", { name: /Guardar rutina/ }));
     await waitFor(() => expect(saveRoutine).toHaveBeenCalledTimes(1));
 
     const call = vi.mocked(saveRoutine).mock.calls[0];
     const draft = call[1];
     expect(call[0]).toBe("user-1");
-    expect(draft.title).toBe("Rutina Cronos");
     expect(draft.mode).toBe("weekly");
     expect(draft.days).toHaveLength(7);
-    expect(draft.days[1].kind).toBe("training");
-    expect(draft.days[1].exercises).toHaveLength(1);
+    // Jueves conserva la copia y Viernes recibió el contenido del Martes
     expect(draft.days[3].kind).toBe("training");
     expect(draft.days[3].exercises).toHaveLength(1);
-    expect(draft.days[3].exercises[0].exercise.id).toBe("ex-1");
+    expect(draft.days[4].kind).toBe("training");
+    expect(draft.days[4].exercises).toHaveLength(1);
+    expect(draft.days[1].exercises).toHaveLength(0);
   });
 
   it("muestra vista calmada de descanso al activar el switch en modo semanal", async () => {

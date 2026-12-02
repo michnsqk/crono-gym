@@ -73,16 +73,13 @@ import {
 } from "@/lib/ai/cronosIntelligence";
 import type { GymSettings } from "@/context/GymSettingsContext";
 import type { CoachContext } from "@/lib/coach/types";
-import {
-  MAX_USER_MESSAGE_CHARS,
-  askCoach,
-  type AssistantResponse,
-  type ToolCall,
+import type {
+  AssistantResponse,
+  ToolCall,
 } from "@/lib/ai/coachAssistant";
-import { toAssistantContext, type CoachError, type ChatMessage } from "@/lib/ai/types";
+import { MAX_USER_MESSAGE_CHARS, toAssistantContext, type CoachError, type ChatMessage } from "@/lib/ai/types";
 import { EXERCISE_TOOLS } from "@/lib/ai/tools";
 import { parseRoutinePayload, validateRoutine, type GeneratedRoutine } from "@/lib/ai/routineGenerator";
-import { saveGeneratedRoutine } from "@/lib/routines/saveGeneratedRoutine";
 import {
   clearChat,
   loadChat,
@@ -555,35 +552,38 @@ export function CoachChat({
 
       const assistantId = crypto.randomUUID();
 
-      void askCoach(
-        {
-          userMessage: trimmed,
-          context: assistantContext,
-          conversationHistory: toConversationTurns(messages),
-          ...(selectTools(trimmed) ? { tools: [...EXERCISE_TOOLS] } : {}),
-        },
-        (chunk) => {
-          setMessages((current) => {
-            const existing = current.find((m) => m.id === assistantId);
-            if (existing) {
-              return current.map((m) =>
-                m.id === assistantId ? { ...m, content: m.content + chunk } : m,
-              );
-            }
-            return [
-              ...current,
-              {
-                id: assistantId,
-                role: "assistant",
-                content: chunk,
-                timestamp: Date.now(),
-                isStreaming: true,
-              },
-            ];
-          });
-        },
-        controller.signal,
-      )
+      void import("@/lib/ai/coachAssistant")
+        .then(({ askCoach }) =>
+          askCoach(
+            {
+              userMessage: trimmed,
+              context: assistantContext,
+              conversationHistory: toConversationTurns(messages),
+              ...(selectTools(trimmed) ? { tools: [...EXERCISE_TOOLS] } : {}),
+            },
+            (chunk) => {
+              setMessages((current) => {
+                const existing = current.find((m) => m.id === assistantId);
+                if (existing) {
+                  return current.map((m) =>
+                    m.id === assistantId ? { ...m, content: m.content + chunk } : m,
+                  );
+                }
+                return [
+                  ...current,
+                  {
+                    id: assistantId,
+                    role: "assistant",
+                    content: chunk,
+                    timestamp: Date.now(),
+                    isStreaming: true,
+                  },
+                ];
+              });
+            },
+            controller.signal,
+          ),
+        )
         .then((response) => {
           if (response.toolCalls && response.toolCalls.length > 0) {
             handleToolCalls(response.toolCalls);
@@ -663,6 +663,7 @@ export function CoachChat({
     if (!proposedRoutine || savingProposedRef.current) return;
     savingProposedRef.current = true;
     try {
+      const { saveGeneratedRoutine } = await import("@/lib/routines/saveGeneratedRoutine");
       const ok = await saveGeneratedRoutine(userId, proposedRoutine);
       if (ok) {
         setProposedRoutine(null);

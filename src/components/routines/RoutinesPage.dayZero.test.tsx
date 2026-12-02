@@ -95,6 +95,7 @@ function tree() {
 }
 
 beforeEach(() => {
+  window.localStorage.setItem("cronos_advanced_mode_v1", "1");
   gymMock.upsertLocalRoutine.mockClear();
   gymMock.refresh.mockClear();
   saveMock.saveRoutine.mockClear();
@@ -111,11 +112,13 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.removeItem("cronos_advanced_mode_v1");
   delete globalThis.__cronosDayZeroPlan;
 });
 
 function openAssistant() {
   render(tree());
+  fireEvent.click(screen.getByRole("tab", { name: /Cronos Smart/i }));
   return screen.getByRole("button", { name: "Crear plan de prueba" });
 }
 

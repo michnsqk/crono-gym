@@ -37,7 +37,6 @@ import {
   type RoutineTransport,
   type SessionDuration,
 } from "@/lib/ai/routineGenerator";
-import { saveGeneratedRoutine } from "@/lib/routines/saveGeneratedRoutine";
 import type { Exercise } from "@/types/supabase";
 import { getExerciseDisplayName } from "@/utils/exerciseTranslation";
 
@@ -150,7 +149,8 @@ export function RoutineGeneratorWizard({
     setSaving(true);
     setSaveError(false);
     // Named so the default is one indirection away rather than a mock in every test.
-    const writer = save ?? saveGeneratedRoutine;
+    const writer =
+      save ?? (await import("@/lib/routines/saveGeneratedRoutine")).saveGeneratedRoutine;
     const ok = await writer(userId, routine);
     setSaving(false);
     if (!ok) {

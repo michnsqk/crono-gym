@@ -11,6 +11,7 @@ export interface RoutineMeta {
   text: string;
   mode: "single" | "weekly";
   days: RoutineDayMeta[];
+  supersets?: Record<string, string>;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,6 +41,14 @@ export function validateRoutineMeta(value: unknown): value is RoutineMeta {
     orders.add(day.order);
     if (day.weekday !== null) weekdays.add(day.weekday);
   }
+  if (v.supersets !== undefined) {
+    if (!v.supersets || typeof v.supersets !== "object" || Array.isArray(v.supersets)) return false;
+    for (const [rowId, groupId] of Object.entries(v.supersets as Record<string, unknown>)) {
+      if (typeof rowId !== "string" || !rowId || typeof groupId !== "string" || !groupId) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 
@@ -58,13 +67,15 @@ export function parseRoutineMeta(raw: string): { text: string; meta: RoutineMeta
 
 export function buildRoutineDescription(
   text: string,
-  draft: { mode: RoutineMeta["mode"]; days: RoutineDayMeta[] },
+  draft: { mode: RoutineMeta["mode"]; days: RoutineDayMeta[]; supersets?: Record<string, string> },
 ): string {
+  const hasSupersets = Boolean(draft.supersets && Object.keys(draft.supersets).length > 0);
   const meta: RoutineMeta = {
     v: 1,
     text,
     mode: draft.mode,
     days: draft.days.map((d) => ({ id: d.id, order: d.order, weekday: d.weekday, label: d.label, kind: d.kind })),
+    ...(hasSupersets ? { supersets: draft.supersets } : {}),
   };
   if (!validateRoutineMeta(meta)) throw new Error("routine_meta_invalid");
   const json = JSON.stringify(meta);

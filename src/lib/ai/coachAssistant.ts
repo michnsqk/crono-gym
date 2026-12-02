@@ -19,6 +19,7 @@
 import { buildSystemContent } from "./coachPrompt";
 import {
   CoachRequestError,
+  MAX_USER_MESSAGE_CHARS,
   isCoachAction,
   type AssistantContext,
   type CoachRequest,
@@ -44,7 +45,7 @@ type CoachRequestWithTools = CoachRequest & {
 };
 
 /** Longest user message the Edge Function will accept. Mirrored, not discovered. */
-export const MAX_USER_MESSAGE_CHARS = 500;
+export { MAX_USER_MESSAGE_CHARS };
 
 /** Prior turns sent upstream. Keeps the prompt inside the model's attention. */
 export const MAX_HISTORY_TURNS = 6;

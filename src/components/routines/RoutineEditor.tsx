@@ -20,6 +20,11 @@ import {
   Copy,
   X,
   Activity,
+  Link2,
+  Unlink,
+  ArrowLeftRight,
+  AlertTriangle,
+  Zap,
 } from "lucide-react";
 import { recommendSmartRest } from "@/lib/workout/smartRestAdvisor";
 import { useOutletContext } from "react-router-dom";
@@ -27,13 +32,25 @@ import type { WorkspaceOutletContext } from "@/App";
 import type { RoutineWithExercises } from "@/hooks/useGymData";
 import type { Exercise } from "@/types/supabase";
 import type { RoutineDraftV2, RoutineDay, DraftExercise } from "@/lib/routines/routineDayModel";
-import { draftFromRoutine, validateDraft, normalizeDays } from "@/lib/routines/routineDayModel";
+import { draftFromRoutine, validateDraft, normalizeDays, swapDayContents } from "@/lib/routines/routineDayModel";
 import { saveRoutine, flushSave, subscribeSave, type SaveResult } from "@/lib/routines/saveRoutine";
 import {
   estimateMinutes,
   getExerciseName,
   getRepLabel,
 } from "@/lib/routines/routineDraftModel";
+import {
+  QUICK_ROUTINE_TEMPLATES,
+  REP_RANGE_PRESETS,
+  cleanupOrphanSupersets,
+  computeSupersetBadges,
+  computeVolumeAlerts,
+  formatRepRange,
+  pickQuickTemplateExercises,
+  primarySlugForExercise,
+  type QuickTemplateId,
+} from "@/lib/routines/routineEditorHelpers";
+import { setImmersiveEditorActive } from "@/components/shell/immersiveEditorStore";
 import { countMuscleSets } from "@/components/MuscleReadonlyMap";
 import { UnifiedExerciseSelectorSheet, type SelectorTab } from "@/components/UnifiedExerciseSelectorSheet";
 import { MuscleReadonlyMap } from "@/components/MuscleReadonlyMap";
@@ -289,9 +306,19 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [selectorInitialTab, setSelectorInitialTab] = useState<SelectorTab>("all");
   const [selectorInitialMuscle, setSelectorInitialMuscle] = useState<Slug | undefined>(undefined);
+  const [replacingTarget, setReplacingTarget] = useState<{ dayIndex: number; exerciseIndex: number } | null>(null);
   const [copyPickerOpen, setCopyPickerOpen] = useState(false);
+  const [dayActionMode, setDayActionMode] = useState<"copy" | "swap">("copy");
+  const [isDirty, setIsDirty] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "dirty" | "error">("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Activa modo inmersivo mientras el editor está abierto para ocultar Cronos IA y MobileNav
+  useEffect(() => {
+    setImmersiveEditorActive(true);
+    return () => setImmersiveEditorActive(false);
+  }, []);
 
   const [days, setDays] = useState<RoutineDay[]>(() => {
     if (routine) {
@@ -391,6 +418,11 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
     [activeTelemetry.counts],
   );
 
+  const supersetBadges = useMemo(
+    () => computeSupersetBadges(activeDayExercises),
+    [activeDayExercises],
+  );
+
   const weeklyStats = useMemo(() => {
     let activeDaysCount = 0;
     let totalWeeklySets = 0;
@@ -409,7 +441,21 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
 
   const isWeeklyMode = mode === "weekly";
 
+  const volumeAlerts = useMemo(
+    () => computeVolumeAlerts(activeTelemetry.counts, safeDays, isWeeklyMode, dayMuscleCounts),
+    [activeTelemetry.counts, safeDays, isWeeklyMode],
+  );
+
   const draftKeyRef = useRef<string>(crypto.randomUUID());
+
+  const handleRequestClose = useCallback(() => {
+    if (isDirty) {
+      hapticLight();
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    onClose();
+  }, [isDirty, onClose]);
 
   const handleSave = useCallback(async () => {
     if (!userId) return;
@@ -445,6 +491,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
         return;
       }
       await flushSave(draft.draftKey);
+      setIsDirty(false);
       setSaveStatus("idle");
       onSave?.(result);
       hapticSuccess();
@@ -475,12 +522,14 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   }, [days, mode]);
 
   const setDayLabel = useCallback((index: number, label: string) => {
+    setIsDirty(true);
     setDays((prev) =>
       prev.map((d, i) => (i === index ? { ...d, label } : d)),
     );
   }, []);
 
   const toggleRestDay = useCallback(() => {
+    setIsDirty(true);
     setDays((current) =>
       current.map((d, i) =>
         i === activeDayIndex ? { ...d, kind: d.kind === "rest" ? "training" : "rest" } : d,
@@ -495,6 +544,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   }, []);
 
   const addExercisesToDay = useCallback((exercises: Exercise[]) => {
+    if (exercises.length === 0) return;
     // Garantizar que `days` cubra al menos hasta activeDayIndex (crítico al alternar
     // de individual a semanal: el arreglo puede venir con 1 solo elemento).
     const nextDays = [...days];
@@ -502,7 +552,10 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       const i = nextDays.length;
       nextDays.push(emptyDay(i, mode === "weekly" ? i : null, "empty"));
     }
-    const next = exercises.map((ex) => {
+    const baseLen = Array.isArray(nextDays[activeDayIndex].exercises)
+      ? nextDays[activeDayIndex].exercises.length
+      : 0;
+    const next = exercises.map((ex, idx) => {
       const smartRest = recommendSmartRest({
         name: ex.name,
         name_es: ex.name_es,
@@ -514,10 +567,11 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
         rowId: crypto.randomUUID(),
         exercise: ex,
         target_sets: 3,
-        target_reps_min: null,
-        target_reps_max: null,
+        target_reps_min: 8,
+        target_reps_max: 12,
         rest_seconds: smartRest.betweenSetsSeconds,
-        order_index: nextDays[activeDayIndex].exercises.length,
+        order_index: baseLen + idx,
+        groupId: null,
       };
     });
     const dayExercises = [...(Array.isArray(nextDays[activeDayIndex].exercises) ? nextDays[activeDayIndex].exercises : []), ...next];
@@ -527,24 +581,45 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       exercises: dayExercises,
     };
     setDays(nextDays);
+    setIsDirty(true);
     setSelectorOpen(false);
     hapticSuccess();
   }, [activeDayIndex, days, mode]);
 
+  const applyQuickTemplate = useCallback(
+    (templateId: QuickTemplateId) => {
+      const spec = QUICK_ROUTINE_TEMPLATES.find((t) => t.id === templateId);
+      const picked = pickQuickTemplateExercises(templateId);
+      if (picked.length === 0) return;
+      addExercisesToDay(picked);
+      if (spec) {
+        if (isWeeklyMode) {
+          if (!activeDay.label.trim()) setDayLabel(activeDayIndex, spec.title);
+        } else if (title.trim() === "" || title.trim() === "Rutina Cronos") {
+          setTitle(spec.title);
+        }
+      }
+    },
+    [activeDay.label, activeDayIndex, addExercisesToDay, isWeeklyMode, setDayLabel, title],
+  );
+
   const removeExerciseFromDay = useCallback((dayIndex: number, exerciseIndex: number) => {
+    setIsDirty(true);
     setDays((prev) =>
       prev.map((d, i) => {
         if (i !== dayIndex) return d;
         const exercises = Array.isArray(d.exercises) ? [...d.exercises] : [];
         exercises.splice(exerciseIndex, 1);
-        const nextKind = exercises.length === 0 && d.kind === "training" ? "empty" : d.kind;
-        return { ...d, kind: nextKind, exercises: exercises.map((ex, idx) => ({ ...ex, order_index: idx })) };
+        const cleaned = cleanupOrphanSupersets(exercises).map((ex, idx) => ({ ...ex, order_index: idx }));
+        const nextKind = cleaned.length === 0 && d.kind === "training" ? "empty" : d.kind;
+        return { ...d, kind: nextKind, exercises: cleaned };
       }),
     );
     hapticLight();
   }, []);
 
   const changeSets = useCallback((dayIndex: number, exerciseIndex: number, delta: number) => {
+    setIsDirty(true);
     setDays((prev) =>
       prev.map((d, i) => {
         if (i !== dayIndex) return d;
@@ -560,6 +635,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
 
   const changeRest = useCallback((dayIndex: number, exerciseIndex: number, nextSeconds: number) => {
     const clamped = Math.max(10, Math.min(600, Math.round(nextSeconds)));
+    setIsDirty(true);
     setDays((prev) =>
       prev.map((d, i) => {
         if (i !== dayIndex) return d;
@@ -574,18 +650,22 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   }, []);
 
   const changeReps = useCallback((dayIndex: number, exerciseIndex: number, delta: number) => {
+    setIsDirty(true);
     setDays((prev) =>
       prev.map((d, i) => {
         if (i !== dayIndex) return d;
         const exercises = Array.isArray(d.exercises) ? [...d.exercises] : [];
         const ex = exercises[exerciseIndex];
         if (!ex) return d;
-        const currentReps = ex.target_reps_min ?? ex.target_reps_max ?? 8;
-        const newReps = Math.max(1, currentReps + delta);
+        const curMin = ex.target_reps_min ?? ex.target_reps_max ?? 8;
+        const curMax = ex.target_reps_max ?? ex.target_reps_min ?? 8;
+        const spread = Math.max(0, curMax - curMin);
+        const nextMin = Math.max(1, curMin + delta);
+        const nextMax = Math.max(nextMin, nextMin + spread);
         exercises[exerciseIndex] = {
           ...ex,
-          target_reps_min: newReps,
-          target_reps_max: newReps,
+          target_reps_min: nextMin,
+          target_reps_max: nextMax,
         };
         return { ...d, exercises };
       }),
@@ -593,7 +673,81 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
     hapticLight();
   }, []);
 
+  const setRepRange = useCallback((dayIndex: number, exerciseIndex: number, min: number, max: number) => {
+    setIsDirty(true);
+    setDays((prev) =>
+      prev.map((d, i) => {
+        if (i !== dayIndex) return d;
+        const exercises = Array.isArray(d.exercises) ? [...d.exercises] : [];
+        const ex = exercises[exerciseIndex];
+        if (!ex) return d;
+        exercises[exerciseIndex] = {
+          ...ex,
+          target_reps_min: min,
+          target_reps_max: max,
+        };
+        return { ...d, exercises };
+      }),
+    );
+    hapticLight();
+  }, []);
+
+  const toggleSupersetWithNext = useCallback((dayIndex: number, exerciseIndex: number) => {
+    setIsDirty(true);
+    setDays((prev) =>
+      prev.map((d, i) => {
+        if (i !== dayIndex) return d;
+        const exercises = Array.isArray(d.exercises) ? [...d.exercises] : [];
+        const current = exercises[exerciseIndex];
+        if (!current) return d;
+
+        // Si ya pertenece a una superserie, desenlazar este ejercicio
+        if (current.groupId) {
+          exercises[exerciseIndex] = { ...current, groupId: null };
+          return { ...d, exercises: cleanupOrphanSupersets(exercises) };
+        }
+
+        // Enlazar con el siguiente ejercicio (o con el anterior si es el último)
+        const partnerIdx = exerciseIndex + 1 < exercises.length ? exerciseIndex + 1 : exerciseIndex - 1;
+        const partner = exercises[partnerIdx];
+        if (!partner) return d;
+
+        const groupId = partner.groupId || `ss-${crypto.randomUUID().slice(0, 8)}`;
+        exercises[exerciseIndex] = { ...current, groupId };
+        exercises[partnerIdx] = { ...partner, groupId };
+        return { ...d, exercises: cleanupOrphanSupersets(exercises) };
+      }),
+    );
+    hapticLight();
+  }, []);
+
+  const replaceExerciseInDay = useCallback(
+    (replacement: Exercise) => {
+      if (!replacingTarget) return;
+      const { dayIndex, exerciseIndex } = replacingTarget;
+      setIsDirty(true);
+      setDays((prev) =>
+        prev.map((d, i) => {
+          if (i !== dayIndex) return d;
+          const exercises = Array.isArray(d.exercises) ? [...d.exercises] : [];
+          const current = exercises[exerciseIndex];
+          if (!current) return d;
+          exercises[exerciseIndex] = {
+            ...current,
+            exercise: replacement,
+          };
+          return { ...d, exercises };
+        }),
+      );
+      setReplacingTarget(null);
+      setSelectorOpen(false);
+      hapticSuccess();
+    },
+    [replacingTarget],
+  );
+
   const moveExerciseInDay = useCallback((dayIndex: number, exerciseIndex: number, delta: -1 | 1) => {
+    setIsDirty(true);
     setDays((prev) =>
       prev.map((d, i) => {
         if (i !== dayIndex) return d;
@@ -618,6 +772,8 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       const sourceExercises = Array.isArray(sourceDay?.exercises) ? sourceDay.exercises : [];
       if (sourceExercises.length === 0) return;
 
+      const groupMap = new Map<string, string>();
+      setIsDirty(true);
       setDays((prev) => {
         const nextDays = Array.from({ length: 7 }, (_, i) => {
           const existing = prev[i];
@@ -625,11 +781,19 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             ? { ...existing, weekday: i, exercises: [...existing.exercises] }
             : emptyDay(i, i, "empty");
         });
-        const clonedExercises = sourceExercises.map((ex, idx) => ({
-          ...ex,
-          rowId: crypto.randomUUID(),
-          order_index: idx,
-        }));
+        const clonedExercises = sourceExercises.map((ex, idx) => {
+          let clonedGroup: string | null = null;
+          if (ex.groupId) {
+            clonedGroup = groupMap.get(ex.groupId) ?? `ss-${crypto.randomUUID().slice(0, 8)}`;
+            groupMap.set(ex.groupId, clonedGroup);
+          }
+          return {
+            ...ex,
+            rowId: crypto.randomUUID(),
+            order_index: idx,
+            groupId: clonedGroup,
+          };
+        });
         const target = nextDays[targetDayIndex];
         nextDays[targetDayIndex] = {
           ...target,
@@ -643,6 +807,26 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       hapticSuccess();
     },
     [activeDayIndex, safeDays],
+  );
+
+  const swapActiveDayWith = useCallback(
+    (targetDayIndex: number) => {
+      if (targetDayIndex === activeDayIndex) return;
+      setIsDirty(true);
+      setDays((prev) => {
+        const normalized = Array.from({ length: 7 }, (_, i) => {
+          const existing = prev[i];
+          return existing && Array.isArray(existing.exercises)
+            ? { ...existing, order: i, weekday: i, exercises: [...existing.exercises] }
+            : emptyDay(i, i, "empty");
+        });
+        return swapDayContents(normalized, activeDayIndex, targetDayIndex);
+      });
+      setActiveDayIndex(targetDayIndex);
+      setCopyPickerOpen(false);
+      hapticSuccess();
+    },
+    [activeDayIndex],
   );
 
   const cardStyle = {
@@ -725,6 +909,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
+              touchAction: "manipulation",
             }}
           >
             <Copy size={12} aria-hidden="true" />
@@ -738,28 +923,80 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: 8,
-            padding: "10px 12px",
+            gap: 10,
+            padding: "11px 12px",
             borderRadius: "16px",
             background: "#1C1C1E",
             border: `1px solid ${ACCENT.border}`,
           }}
         >
-          <span style={{ fontSize: "11px", color: TEXT.secondary, fontWeight: 500 }}>
-            Copiar ejercicios de {WEEKDAYS_FULL[activeDayIndex]} a:
-          </span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ fontSize: "11px", color: TEXT.secondary, fontWeight: 500 }}>
+              {dayActionMode === "copy"
+                ? `Copiar ejercicios de ${WEEKDAYS_FULL[activeDayIndex]} a:`
+                : `Intercambiar ${WEEKDAYS_FULL[activeDayIndex]} con:`}
+            </span>
+            <div
+              style={{
+                display: "inline-flex",
+                padding: 2,
+                borderRadius: "9999px",
+                background: "rgba(255,255,255,0.05)",
+                border: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => { hapticLight(); setDayActionMode("copy"); }}
+                style={{
+                  padding: "3px 9px",
+                  borderRadius: "9999px",
+                  border: "none",
+                  background: dayActionMode === "copy" ? ACCENT.base : "transparent",
+                  color: dayActionMode === "copy" ? "#FFFFFF" : TEXT.tertiary,
+                  fontSize: "10px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  touchAction: "manipulation",
+                }}
+              >
+                Copiar
+              </button>
+              <button
+                type="button"
+                onClick={() => { hapticLight(); setDayActionMode("swap"); }}
+                style={{
+                  padding: "3px 9px",
+                  borderRadius: "9999px",
+                  border: "none",
+                  background: dayActionMode === "swap" ? ACCENT.base : "transparent",
+                  color: dayActionMode === "swap" ? "#FFFFFF" : TEXT.tertiary,
+                  fontSize: "10px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  touchAction: "manipulation",
+                }}
+              >
+                Intercambiar
+              </button>
+            </div>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
             {WEEKDAYS_SHORT.map((short, idx) => {
               const isSame = idx === activeDayIndex;
               return (
                 <button
-                  key={`copy-${short}`}
+                  key={`day-action-${short}`}
                   type="button"
                   disabled={isSame}
-                  aria-label={`Copiar a ${WEEKDAYS_FULL[idx]}`}
-                  onClick={() => copyActiveDayTo(idx)}
+                  aria-label={
+                    dayActionMode === "copy"
+                      ? `Copiar a ${WEEKDAYS_FULL[idx]}`
+                      : `Intercambiar con ${WEEKDAYS_FULL[idx]}`
+                  }
+                  onClick={() => (dayActionMode === "copy" ? copyActiveDayTo(idx) : swapActiveDayWith(idx))}
                   style={{
-                    minHeight: 34,
+                    minHeight: 36,
                     borderRadius: "10px",
                     border: `1px solid ${isSame ? "transparent" : GLASS.border}`,
                     background: isSame ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.06)",
@@ -768,6 +1005,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                     fontWeight: 700,
                     cursor: isSame ? "not-allowed" : "pointer",
                     opacity: isSame ? 0.4 : 1,
+                    touchAction: "manipulation",
                   }}
                 >
                   {short}
@@ -872,11 +1110,14 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           <input
             type="text"
             value={currentInputValue}
-            onChange={(e) =>
-              isWeeklyMode
-                ? setDayLabel(activeDayIndex, e.target.value)
-                : setTitle(e.target.value)
-            }
+            onChange={(e) => {
+              if (isWeeklyMode) {
+                setDayLabel(activeDayIndex, e.target.value);
+              } else {
+                setIsDirty(true);
+                setTitle(e.target.value);
+              }
+            }}
             placeholder={
               isWeeklyMode
                 ? "Escribe el enfoque del día (ej. Espalda)"
@@ -905,6 +1146,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 if (isWeeklyMode) {
                   setDayLabel(activeDayIndex, "");
                 } else {
+                  setIsDirty(true);
                   setTitle("");
                 }
               }}
@@ -1069,8 +1311,8 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 alignItems: "center",
                 justifyContent: "center",
                 textAlign: "center",
-                gap: 6,
-                padding: "18px 16px",
+                gap: 8,
+                padding: "18px 14px",
                 borderRadius: "18px",
                 background: "rgba(255,255,255,0.025)",
                 border: "1px dashed rgba(255,255,255,0.10)",
@@ -1087,7 +1329,6 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  marginBottom: 2,
                 }}
               >
                 <Activity size={17} aria-hidden="true" />
@@ -1098,6 +1339,65 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               <p style={{ margin: 0, fontSize: "11px", color: TEXT.tertiary, lineHeight: 1.4, maxWidth: 260 }}>
                 Agrega tu primer ejercicio para ver el mapa anatómico y volumen en vivo.
               </p>
+
+              {/* Arranque rápido de 1 toque con máquinas reales de Cronos Gym */}
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 6,
+                  width: "100%",
+                  marginTop: 6,
+                  paddingTop: 10,
+                  borderTop: "1px solid rgba(255,255,255,0.06)",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "10px",
+                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                    fontWeight: 600,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: TEXT.tertiary,
+                  }}
+                >
+                  O arranca en 1 toque con máquinas del gym
+                </span>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, width: "100%" }}>
+                  {QUICK_ROUTINE_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => applyQuickTemplate(tpl.id)}
+                      aria-label={`Cargar plantilla ${tpl.label}`}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 2,
+                        padding: "8px 6px",
+                        borderRadius: "12px",
+                        border: `1px solid ${GLASS.border}`,
+                        background: "rgba(255,255,255,0.04)",
+                        color: TEXT.primary,
+                        cursor: "pointer",
+                        touchAction: "manipulation",
+                      }}
+                    >
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: "12px", fontWeight: 700 }}>
+                        <Zap size={11} style={{ color: ACCENT.base }} aria-hidden="true" />
+                        {tpl.label}
+                      </span>
+                      <span style={{ fontSize: "9px", color: TEXT.tertiary, lineHeight: 1.2 }}>
+                        4 máquinas
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : (
             <>
@@ -1160,6 +1460,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   counts={activeTelemetry.counts}
                   onMusclePress={(slug) => {
                     hapticLight();
+                    setReplacingTarget(null);
                     setSelectorInitialMuscle(slug);
                     setSelectorInitialTab("all");
                     setSelectorOpen(true);
@@ -1199,6 +1500,34 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   ))}
                 </div>
               )}
+
+              {volumeAlerts.length > 0 && (
+                <div
+                  data-testid="volume-alerts"
+                  style={{ display: "flex", flexDirection: "column", gap: 6 }}
+                >
+                  {volumeAlerts.map((alert) => (
+                    <div
+                      key={`${alert.scope}-${alert.muscleLabel}`}
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: 7,
+                        padding: "8px 10px",
+                        borderRadius: "12px",
+                        background: "rgba(245, 158, 11, 0.10)",
+                        border: "1px solid rgba(245, 158, 11, 0.28)",
+                        color: "#FDE68A",
+                        fontSize: "11px",
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1, color: "#FBBF24" }} aria-hidden="true" />
+                      <span>{alert.message}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
@@ -1224,6 +1553,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   type="button"
                   onClick={() => {
                     hapticLight();
+                    setReplacingTarget(null);
                     setSelectorInitialMuscle(item.slug);
                     setSelectorInitialTab("all");
                     setSelectorOpen(true);
@@ -1240,6 +1570,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                     fontSize: "11px",
                     fontWeight: 600,
                     cursor: "pointer",
+                    touchAction: "manipulation",
                   }}
                 >
                   <span>{item.label}</span>
@@ -1282,22 +1613,52 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {activeDayExercises.map((ex, idx) => {
                 const exerciseId = ex.exercise.id;
+                const rowKey = ex.rowId ?? exerciseId;
                 const exerciseNameKey = ex.exercise.name.trim().toLowerCase().replace(/\s+/g, " ");
                 const gifUrl = exerciseMediaMap.get(exerciseId) || exerciseMediaMap.get(exerciseNameKey) || ex.exercise.gif_url;
                 const targetDayIdx = isWeeklyMode ? activeDayIndex : 0;
                 const isFirst = idx === 0;
                 const isLast = idx === activeDayExercises.length - 1;
+                const supersetBadge = supersetBadges.get(rowKey);
+                const repsDisplay = formatRepRange(ex);
                 return (
                   <div
-                    key={ex.rowId ?? ex.exercise.id}
+                    key={rowKey}
+                    data-testid={`exercise-card-${idx}`}
                     style={{
                       ...cardStyle,
+                      borderLeft: supersetBadge ? `3px solid ${ACCENT.base}` : cardStyle.border,
                       padding: "13px 14px",
                       display: "flex",
                       flexDirection: "column",
-                      gap: 12,
+                      gap: 11,
                     }}
                   >
+                    {supersetBadge && (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                        <span
+                          data-testid={`superset-badge-${idx}`}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "2px 8px",
+                            borderRadius: "9999px",
+                            background: ACCENT.subtle,
+                            border: `1px solid ${ACCENT.border}`,
+                            color: ACCENT.text,
+                            fontSize: "10px",
+                            fontWeight: 700,
+                            fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                            letterSpacing: "0.04em",
+                          }}
+                        >
+                          <Link2 size={10} aria-hidden="true" />
+                          <span>SUPERSERIE {supersetBadge.code}</span>
+                        </span>
+                      </div>
+                    )}
+
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
                         <span
@@ -1305,13 +1666,13 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                             fontFamily: "ui-monospace, SFMono-Regular, monospace",
                             fontSize: "11px",
                             fontWeight: 700,
-                            color: TEXT.tertiary,
-                            minWidth: 18,
+                            color: supersetBadge ? ACCENT.base : TEXT.tertiary,
+                            minWidth: 20,
                             textAlign: "center",
                             flexShrink: 0,
                           }}
                         >
-                          {String(idx + 1).padStart(2, "0")}
+                          {supersetBadge ? supersetBadge.code : String(idx + 1).padStart(2, "0")}
                         </span>
                         <div
                           style={{
@@ -1329,6 +1690,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                               src={gifUrl}
                               alt={ex.exercise.name}
                               loading="lazy"
+                              decoding="async"
                               style={{
                                 width: "100%",
                                 height: "100%",
@@ -1352,6 +1714,34 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                       </div>
 
                       <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            hapticLight();
+                            setReplacingTarget({ dayIndex: targetDayIdx, exerciseIndex: idx });
+                            setSelectorInitialMuscle(primarySlugForExercise(ex.exercise));
+                            setSelectorInitialTab("all");
+                            setSelectorOpen(true);
+                          }}
+                          aria-label="Cambiar ejercicio"
+                          title="Reemplazar por otra máquina conservando series y descanso"
+                          style={{
+                            width: 30,
+                            height: 30,
+                            padding: 0,
+                            borderRadius: "9999px",
+                            border: "none",
+                            background: "transparent",
+                            color: TEXT.secondary,
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            touchAction: "manipulation",
+                          }}
+                        >
+                          <ArrowLeftRight size={14} aria-hidden="true" />
+                        </button>
                         {activeDayExercises.length > 1 && (
                           <>
                             <button
@@ -1371,6 +1761,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
+                                touchAction: "manipulation",
                               }}
                             >
                               <ArrowUp size={14} aria-hidden="true" />
@@ -1392,6 +1783,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
+                                touchAction: "manipulation",
                               }}
                             >
                               <ArrowDown size={14} aria-hidden="true" />
@@ -1414,6 +1806,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
+                            touchAction: "manipulation",
                             transition: reducedMotion ? "none" : "background 150ms cubic-bezier(0.4, 0, 0.2, 1)",
                           }}
                         >
@@ -1422,9 +1815,9 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                       </div>
                     </div>
 
-                    {/* Controles ordenados en grilla: Series / Reps arriba y Descanso + sugerencia abajo */}
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                    {/* Controles ordenados en grilla: Series / Reps arriba, Presets de rango + Superserie en medio, Descanso abajo */}
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
                         <div
                           style={{
                             display: "flex",
@@ -1439,11 +1832,11 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                         >
                           <span style={{ fontSize: "11px", color: "#A1A1AA" }}>Series</span>
                           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                            <button type="button" onClick={() => changeSets(targetDayIdx, idx, -1)} aria-label="Quitar serie" style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>−</button>
+                            <button type="button" onClick={() => changeSets(targetDayIdx, idx, -1)} aria-label="Quitar serie" style={{ width: 32, height: 32, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "14px", fontWeight: 700, cursor: "pointer", touchAction: "manipulation" }}>−</button>
                             <span style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: "12px", fontWeight: 700, color: "#FFFFFF", minWidth: 20, textAlign: "center" }}>
                               {ex.target_sets}
                             </span>
-                            <button type="button" onClick={() => changeSets(targetDayIdx, idx, 1)} aria-label="Añadir serie" style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>+</button>
+                            <button type="button" onClick={() => changeSets(targetDayIdx, idx, 1)} aria-label="Añadir serie" style={{ width: 32, height: 32, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "14px", fontWeight: 700, cursor: "pointer", touchAction: "manipulation" }}>+</button>
                           </div>
                         </div>
 
@@ -1461,13 +1854,77 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                         >
                           <span style={{ fontSize: "11px", color: "#A1A1AA" }}>Reps</span>
                           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                            <button type="button" onClick={() => changeReps(targetDayIdx, idx, -1)} aria-label="Quitar repetición" style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>−</button>
-                            <span style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: "12px", fontWeight: 700, color: "#FFFFFF", minWidth: 20, textAlign: "center" }}>
-                              {ex.target_reps_min ?? ex.target_reps_max ?? 8}
+                            <button type="button" onClick={() => changeReps(targetDayIdx, idx, -1)} aria-label="Quitar repetición" style={{ width: 32, height: 32, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "14px", fontWeight: 700, cursor: "pointer", touchAction: "manipulation" }}>−</button>
+                            <span style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: "12px", fontWeight: 700, color: "#FFFFFF", minWidth: 34, textAlign: "center" }}>
+                              {repsDisplay}
                             </span>
-                            <button type="button" onClick={() => changeReps(targetDayIdx, idx, 1)} aria-label="Añadir repetición" style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>+</button>
+                            <button type="button" onClick={() => changeReps(targetDayIdx, idx, 1)} aria-label="Añadir repetición" style={{ width: 32, height: 32, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "14px", fontWeight: 700, cursor: "pointer", touchAction: "manipulation" }}>+</button>
                           </div>
                         </div>
+                      </div>
+
+                      {/* Presets de rango de reps + botón de superserie */}
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                          {REP_RANGE_PRESETS.map((preset) => {
+                            const isActivePreset =
+                              ex.target_reps_min === preset.min && ex.target_reps_max === preset.max;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() => setRepRange(targetDayIdx, idx, preset.min, preset.max)}
+                                style={{
+                                  padding: "3px 7px",
+                                  borderRadius: "9999px",
+                                  border: `1px solid ${isActivePreset ? ACCENT.border : "rgba(255,255,255,0.08)"}`,
+                                  background: isActivePreset ? ACCENT.subtle : "rgba(255,255,255,0.03)",
+                                  color: isActivePreset ? ACCENT.text : TEXT.tertiary,
+                                  fontSize: "10px",
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                  touchAction: "manipulation",
+                                }}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activeDayExercises.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleSupersetWithNext(targetDayIdx, idx)}
+                            aria-label={supersetBadge ? "Desenlazar superserie" : "Enlazar superserie"}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "3px 8px",
+                              borderRadius: "9999px",
+                              border: `1px solid ${supersetBadge ? ACCENT.border : "rgba(255,255,255,0.10)"}`,
+                              background: supersetBadge ? ACCENT.subtle : "rgba(255,255,255,0.04)",
+                              color: supersetBadge ? ACCENT.text : TEXT.secondary,
+                              fontSize: "10px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              touchAction: "manipulation",
+                            }}
+                          >
+                            {supersetBadge ? (
+                              <>
+                                <Unlink size={10} aria-hidden="true" />
+                                <span>Desenlazar</span>
+                              </>
+                            ) : (
+                              <>
+                                <Link2 size={10} aria-hidden="true" />
+                                <span>Superserie</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
 
                       {(() => {
@@ -1499,12 +1956,13 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                                 type="button"
                                 onClick={() => changeRest(targetDayIdx, idx, currentRest - 15)}
                                 aria-label="Restar 15 segundos de descanso"
-                                style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
+                                style={{ width: 32, height: 32, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "14px", fontWeight: 700, cursor: "pointer", touchAction: "manipulation" }}
                               >
                                 −
                               </button>
                               <input
                                 type="number"
+                                inputMode="numeric"
                                 min={10}
                                 max={600}
                                 step={5}
@@ -1518,7 +1976,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                                 aria-label="Segundos de descanso"
                                 style={{
                                   width: 48,
-                                  height: 30,
+                                  height: 32,
                                   padding: "0 4px",
                                   borderRadius: "8px",
                                   border: "1px solid rgba(255,255,255,0.12)",
@@ -1535,7 +1993,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                                 type="button"
                                 onClick={() => changeRest(targetDayIdx, idx, currentRest + 15)}
                                 aria-label="Sumar 15 segundos de descanso"
-                                style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
+                                style={{ width: 32, height: 32, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "14px", fontWeight: 700, cursor: "pointer", touchAction: "manipulation" }}
                               >
                                 +
                               </button>
@@ -1562,6 +2020,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                                 fontSize: "10px",
                                 fontWeight: 600,
                                 cursor: "pointer",
+                                touchAction: "manipulation",
                               }}
                             >
                               <Sparkles size={10} aria-hidden="true" />
@@ -1581,6 +2040,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           <button
             type="button"
             onClick={() => {
+              setReplacingTarget(null);
               setSelectorInitialMuscle(undefined);
               setSelectorInitialTab("all");
               setSelectorOpen(true);
@@ -1595,6 +2055,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               border: `1px dashed ${GLASS.borderStrong}`,
               background: GLASS.fill,
               cursor: "pointer",
+              touchAction: "manipulation",
               transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
             }}
           >
@@ -1625,6 +2086,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           <button
             type="button"
             onClick={() => {
+              setReplacingTarget(null);
               setSelectorInitialMuscle(undefined);
               setSelectorInitialTab("warmup");
               setSelectorOpen(true);
@@ -1639,6 +2101,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               border: `1px solid ${GLASS.border}`,
               background: SOLID.card,
               cursor: "pointer",
+              touchAction: "manipulation",
               transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
             }}
           >
@@ -1670,40 +2133,16 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           </button>
         </>
       )}
-
-      {canSave && (
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saveStatus === "saving"}
-          style={{
-            marginTop: 4,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            width: "100%",
-            minHeight: 48,
-            padding: "12px 20px",
-            borderRadius: "16px",
-            border: "none",
-            background: ACCENT.base,
-            color: "#FFFFFF",
-            fontSize: "14px",
-            fontWeight: 700,
-            cursor: saveStatus === "saving" ? "wait" : "pointer",
-            boxShadow: `0 4px 16px ${ACCENT.glow}`,
-          }}
-        >
-          <span>
-            {saveStatus === "saving"
-              ? "Guardando rutina…"
-              : `Guardar ${title.trim() || "Rutina Cronos"}`}
-          </span>
-        </button>
-      )}
     </div>
   );
+
+  const selectorDayContext = {
+    dayIndex: activeDayIndex,
+    dayLabel: isWeeklyMode ? (activeDay?.label ?? WEEKDAYS_FULL[activeDayIndex]) : title,
+    dayExercises: Array.isArray(activeDay?.exercises)
+      ? activeDay.exercises.map((ex) => ex.exercise as Exercise)
+      : [],
+  };
 
   return (
     <div
@@ -1711,10 +2150,9 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       style={{
         display: "flex",
         flexDirection: "column",
-        minHeight: "100vh",
+        minHeight: "100dvh",
         background: SURFACE.sunken,
         color: TEXT.primary,
-        paddingBottom: 128,
       }}
     >
       {saveError && (
@@ -1741,7 +2179,8 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           top: 0,
           zIndex: 30,
           height: 52,
-          background: "rgba(0, 0, 0, 0.86)",
+          paddingTop: "env(safe-area-inset-top, 0px)",
+          background: "rgba(0, 0, 0, 0.88)",
           backdropFilter: "blur(24px)",
           WebkitBackdropFilter: "blur(24px)",
           borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
@@ -1749,7 +2188,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       >
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleRequestClose}
           aria-label="Cancelar"
           className="inline-flex items-center gap-0.5 px-1.5 py-1.5 text-xs shrink-0 rounded-full"
           style={{
@@ -1759,6 +2198,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             fontWeight: 600,
             cursor: "pointer",
             whiteSpace: "nowrap",
+            touchAction: "manipulation",
             transition: reducedMotion ? "none" : `color ${MOTION.fast} ${MOTION.easeOut}`,
           }}
         >
@@ -1787,6 +2227,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               color: mode === "single" ? TEXT.primary : TEXT.tertiary,
               cursor: "pointer",
               whiteSpace: "nowrap",
+              touchAction: "manipulation",
               transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
             }}
           >
@@ -1804,6 +2245,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               color: mode === "weekly" ? TEXT.primary : TEXT.tertiary,
               cursor: "pointer",
               whiteSpace: "nowrap",
+              touchAction: "manipulation",
               transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
             }}
           >
@@ -1825,6 +2267,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             cursor: canSave ? "pointer" : "not-allowed",
             boxShadow: canSave ? `0 2px 10px ${ACCENT.glow}` : "none",
             whiteSpace: "nowrap",
+            touchAction: "manipulation",
             transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
           }}
         >
@@ -1839,28 +2282,177 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           gap: 18,
           padding: "14px 16px 32px",
           flex: 1,
-          overflowY: "auto",
+          width: "100%",
+          maxWidth: 680,
+          margin: "0 auto",
         }}
       >
         {weeklyStrip}
         {heroCard}
         {exerciseList}
 
-        <UnifiedExerciseSelectorSheet
-          isOpen={selectorOpen}
-          onClose={() => setSelectorOpen(false)}
-          mode="multiple"
-          onSelectMultiple={addExercisesToDay}
-          initialMuscle={selectorInitialMuscle}
-          initialTab={selectorInitialTab}
-          title={selectorInitialTab === "warmup" ? "Seleccionar calentamiento" : "Seleccionar ejercicios"}
-          dayContext={{
-            dayIndex: activeDayIndex,
-            dayLabel: isWeeklyMode ? (activeDay?.label ?? WEEKDAYS_FULL[activeDayIndex]) : title,
-            dayExercises: Array.isArray(activeDay?.exercises) ? (activeDay.exercises.map((ex) => ex.exercise as Exercise)) : [],
-          }}
-        />
+        {replacingTarget ? (
+          <UnifiedExerciseSelectorSheet
+            isOpen={selectorOpen}
+            onClose={() => {
+              setSelectorOpen(false);
+              setReplacingTarget(null);
+            }}
+            mode="single"
+            onSelectSingle={replaceExerciseInDay}
+            excludeIds={activeDayExercises.map((ex) => ex.exercise.id)}
+            initialMuscle={selectorInitialMuscle}
+            initialTab="all"
+            title="Cambiar ejercicio"
+            dayContext={selectorDayContext}
+          />
+        ) : (
+          <UnifiedExerciseSelectorSheet
+            isOpen={selectorOpen}
+            onClose={() => setSelectorOpen(false)}
+            mode="multiple"
+            onSelectMultiple={addExercisesToDay}
+            initialMuscle={selectorInitialMuscle}
+            initialTab={selectorInitialTab}
+            title={selectorInitialTab === "warmup" ? "Seleccionar calentamiento" : "Seleccionar ejercicios"}
+            dayContext={selectorDayContext}
+          />
+        )}
       </main>
+
+      {/* Sticky mobile bottom save dock — limpio, sin solaparse con MobileNav ni Cronos IA */}
+      {canSave && (
+        <div
+          style={{
+            position: "sticky",
+            bottom: 0,
+            zIndex: 25,
+            width: "100%",
+            padding: "10px 16px max(14px, env(safe-area-inset-bottom))",
+            background: "rgba(0, 0, 0, 0.88)",
+            backdropFilter: "blur(20px)",
+            WebkitBackdropFilter: "blur(20px)",
+            borderTop: "1px solid rgba(255,255,255,0.08)",
+          }}
+        >
+          <div style={{ maxWidth: 648, margin: "0 auto" }}>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saveStatus === "saving"}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                width: "100%",
+                minHeight: 48,
+                padding: "12px 20px",
+                borderRadius: "16px",
+                border: "none",
+                background: ACCENT.base,
+                color: "#FFFFFF",
+                fontSize: "14px",
+                fontWeight: 700,
+                cursor: saveStatus === "saving" ? "wait" : "pointer",
+                boxShadow: `0 4px 16px ${ACCENT.glow}`,
+                touchAction: "manipulation",
+              }}
+            >
+              <span>
+                {saveStatus === "saving"
+                  ? "Guardando rutina…"
+                  : `Guardar ${title.trim() || "Rutina Cronos"}`}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Diálogo de confirmación al salir con cambios sin guardar */}
+      {discardConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="discard-dialog-title"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 60,
+            background: "rgba(0, 0, 0, 0.72)",
+            backdropFilter: "blur(8px)",
+            WebkitBackdropFilter: "blur(8px)",
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "center",
+            padding: "16px 16px max(20px, env(safe-area-inset-bottom))",
+          }}
+          onClick={() => setDiscardConfirmOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 400,
+              borderRadius: "22px",
+              background: "#1C1C1E",
+              border: "1px solid rgba(255,255,255,0.10)",
+              padding: 18,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <div>
+              <h4 id="discard-dialog-title" style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#FFFFFF" }}>
+                ¿Descartar cambios?
+              </h4>
+              <p style={{ margin: "4px 0 0", fontSize: "13px", color: TEXT.secondary, lineHeight: 1.4 }}>
+                Tienes cambios sin guardar en esta rutina. Si sales ahora se perderán.
+              </p>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => setDiscardConfirmOpen(false)}
+                style={{
+                  minHeight: 44,
+                  borderRadius: "14px",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  background: "rgba(255,255,255,0.06)",
+                  color: "#FFFFFF",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  touchAction: "manipulation",
+                }}
+              >
+                Seguir editando
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDiscardConfirmOpen(false);
+                  onClose();
+                }}
+                style={{
+                  minHeight: 44,
+                  borderRadius: "14px",
+                  border: "none",
+                  background: ACCENT.base,
+                  color: "#FFFFFF",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  touchAction: "manipulation",
+                }}
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

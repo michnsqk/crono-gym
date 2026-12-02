@@ -240,6 +240,7 @@ export function draftFromRoutine(routine: RoutineWithExercises): RoutineDraftV2 
           target_reps_min: ex.target_reps_min,
           target_reps_max: ex.target_reps_max,
           rowId: ex.rowId,
+          groupId: metaToUse?.supersets?.[ex.rowId] ?? null,
         })),
       });
     }

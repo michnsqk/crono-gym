@@ -17,6 +17,8 @@ import type { CoachContext } from "@/lib/coach/types";
 import type { GeneratedRoutine } from "@/lib/ai/routineGenerator";
 import { BAR_WEIGHTS } from "@/lib/workout/weightUtils";
 
+export const MAX_USER_MESSAGE_CHARS = 500;
+
 // ------------------------------------------------------------------ actions
 
 /**

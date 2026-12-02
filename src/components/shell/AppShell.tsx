@@ -27,6 +27,7 @@ import { CoachFloatingButton } from "../coach/CoachFloatingButton";
 import { SideNav } from "../nav/SideNav";
 import { SIDE_NAV_COLLAPSED_WIDTH, SIDE_NAV_WIDTH } from "./navItems";
 import { useSideNavCollapsed } from "./useSideNavCollapsed";
+import { useImmersiveEditorActive } from "./immersiveEditorStore";
 
 /**
  * Content height of the bottom navigation, in px, excluding the safe-area inset.
@@ -71,9 +72,11 @@ export function AppShell() {
   */
   const { collapsed, toggle } = useSideNavCollapsed();
   const { updateReady, applySafeUpdate } = usePwaUpdateVault();
+  const isEditorImmersive = useImmersiveEditorActive();
 
-  // Immersive mode: hide chrome on /entrenar while active, and for guest QR machine scans.
+  // Immersive mode: hide chrome on /entrenar while active, full-screen editors, and guest QR machine scans.
   const isImmersive =
+    isEditorImmersive ||
     (pathname === "/entrenar" && isActive) ||
     ((pathname.startsWith("/maquina/") || pathname.startsWith("/rutina/")) && !user);
 
