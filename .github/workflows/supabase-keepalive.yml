@@ -1,0 +1,39 @@
+name: Supabase Keep-Alive
+
+on:
+  # Corre cada 3 días a las 12:00 UTC (06:00 CDMX) en la rama por defecto del repo.
+  schedule:
+    - cron: "0 12 */3 * *"
+  # Ejecutable manualmente desde CUALQUIER rama en Actions -> Run workflow.
+  workflow_dispatch:
+  # Permite que cualquier rama (no solo main) dispare el heartbeat al hacer push.
+  # El RPC tiene debounce de 10 minutos para evitar escrituras duplicadas.
+  push:
+    branches:
+      - "**"
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Ping Supabase project
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # En push, omitir limpiamente si aún no se configuran los secrets en GitHub
+          # para no marcar commits en rojo; en schedule y manual sí exigir secrets.
+          ALLOW_MISSING_SECRETS: ${{ github.event_name == 'push' && 'true' || 'false' }}
+        run: node scripts/supabase-keepalive.mjs
