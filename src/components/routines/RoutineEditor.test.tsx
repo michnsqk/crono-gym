@@ -28,6 +28,19 @@ const MOCK_EXERCISE: Exercise = {
   is_hidden: false,
 };
 
+const MOCK_EXERCISE_2: Exercise = {
+  id: "ex-2",
+  name: "Extensión de tríceps",
+  name_es: "Extensión de tríceps",
+  body_part: "upper arms",
+  target: "triceps",
+  equipment: "cable",
+  gif_url: "",
+  instructions: [],
+  is_active: true,
+  is_hidden: false,
+};
+
 vi.mock("@/lib/routines/saveRoutine", () => ({
   saveRoutine: vi.fn().mockResolvedValue({ ok: true, routineId: "routine-1" }),
   flushSave: vi.fn().mockResolvedValue(true),
@@ -40,9 +53,15 @@ vi.mock("@/lib/catalog/catalogLoader", () => ({
 
 vi.mock("@/components/UnifiedExerciseSelectorSheet", () => ({
   UnifiedExerciseSelectorSheet: vi.fn(({
+    isOpen,
     onSelectMultiple,
     onClose,
-  }: any) => {
+  }: {
+    isOpen: boolean;
+    onSelectMultiple: (exercises: Exercise[]) => void;
+    onClose: () => void;
+  }) => {
+    if (!isOpen) return null;
     return (
       <div data-testid="mock-selector">
         <button
@@ -53,6 +72,15 @@ vi.mock("@/components/UnifiedExerciseSelectorSheet", () => ({
           }}
         >
           Confirmar selección
+        </button>
+        <button
+          data-testid="selector-confirm-two"
+          onClick={() => {
+            onSelectMultiple([MOCK_EXERCISE, MOCK_EXERCISE_2]);
+            onClose();
+          }}
+        >
+          Confirmar dos
         </button>
         <button data-testid="selector-cancel" onClick={onClose}>
           Cancelar
@@ -74,33 +102,79 @@ function renderEditor() {
   );
 }
 
-describe("RoutineEditor — guardar", () => {
+describe("RoutineEditor", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
   });
 
-  it("guarda en modo individual con título corto ('ff') e invoca saveRoutine", async () => {
+  it("oculta el mapa muscular cuando hay 0 ejercicios y lo revela al agregar el primero", async () => {
     renderEditor();
 
-    // Título corto de 2 caracteres.
-    const titleInput = screen.getByPlaceholderText("Nombre de la rutina");
-    fireEvent.change(titleInput, { target: { value: "ff" } });
+    // Estado vacío: mensaje claro, sin siluetas FRONTAL/POSTERIOR
+    expect(screen.getByTestId("muscle-map-empty-state")).toBeTruthy();
+    expect(screen.getByText("Aquí se mostrarán los músculos a trabajar")).toBeTruthy();
+    expect(screen.queryByText("FRONTAL")).toBeNull();
+    expect(screen.queryByText("POSTERIOR")).toBeNull();
 
-    // Abrir selector y confirmar → agrega ejercicio al día 0.
+    // Agregar primer ejercicio
     fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
     await waitFor(() => screen.getByTestId("mock-selector"));
     fireEvent.click(screen.getByTestId("selector-confirm"));
 
-    // Espera a que el ejercicio se refleje en las métricas (canSave pasa a true).
+    // Se oculta el estado vacío y aparece el mapa anatómico + desglose + sugerencia de título
+    await waitFor(() => {
+      expect(screen.queryByTestId("muscle-map-empty-state")).toBeNull();
+      expect(screen.getByText("FRONTAL")).toBeTruthy();
+      expect(screen.getByText("POSTERIOR")).toBeTruthy();
+      expect(screen.getByTestId("muscle-breakdown")).toBeTruthy();
+      expect(screen.getByText(/Sugerencia: Pecho/)).toBeTruthy();
+    });
+
+    // Aplicar sugerencia de título en 1 toque
+    fireEvent.click(screen.getByText(/Sugerencia: Pecho/));
+    const titleInput = screen.getByLabelText("Nombre de la rutina") as HTMLInputElement;
+    expect(titleInput.value).toBe("Pecho");
+  });
+
+  it("permite reordenar ejercicios con los botones subir y bajar", async () => {
+    renderEditor();
+
+    fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
+    await waitFor(() => screen.getByTestId("mock-selector"));
+    fireEvent.click(screen.getByTestId("selector-confirm-two"));
+
+    await waitFor(() => {
+      expect(screen.getByText(/2 ejerc./)).toBeTruthy();
+    });
+
+    // Bajar el primer ejercicio (Press banca) -> ahora Extensión de tríceps queda primero
+    const downButtons = screen.getAllByRole("button", { name: "Bajar ejercicio" });
+    fireEvent.click(downButtons[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Guardar rutina/ }));
+    await waitFor(() => expect(saveRoutine).toHaveBeenCalledTimes(1));
+
+    const draft = vi.mocked(saveRoutine).mock.calls[0][1];
+    expect(draft.days[0].exercises.map((e) => e.exercise.id)).toEqual(["ex-2", "ex-1"]);
+  });
+
+  it("guarda en modo individual con título corto ('ff') e invoca saveRoutine", async () => {
+    renderEditor();
+
+    const titleInput = screen.getByLabelText("Nombre de la rutina");
+    fireEvent.change(titleInput, { target: { value: "ff" } });
+
+    fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
+    await waitFor(() => screen.getByTestId("mock-selector"));
+    fireEvent.click(screen.getByTestId("selector-confirm"));
+
     await waitFor(() => {
       expect(screen.getByText(/1 ejerc./)).toBeTruthy();
     });
 
-    // El selector solo agrega ejercicios; saveRoutine no se llama aún.
     expect(saveRoutine).not.toHaveBeenCalled();
 
-    // Guardar.
     fireEvent.click(screen.getByRole("button", { name: /Guardar rutina/ }));
     await waitFor(() => expect(saveRoutine).toHaveBeenCalledTimes(1));
 
@@ -113,54 +187,64 @@ describe("RoutineEditor — guardar", () => {
     expect(call[1].days[0].exercises).toHaveLength(1);
   });
 
-  it("guarda ejercicios del martes en modo semanal con kind training y 7 días", async () => {
+  it("guarda ejercicios del martes en modo semanal y permite copiar el día al jueves", async () => {
     renderEditor();
 
-    // Cambiar a modo semanal (es un tab, no un button).
     fireEvent.click(screen.getByRole("tab", { name: "Semanal" }));
 
-    // Espera a que se garanticen los 7 días del carrusel semanal (filtrar pestañas de día, no de modo).
     await waitFor(() => {
-      const dayTabs = screen.getAllByRole("tab").filter(t => t.getAttribute("aria-label"));
+      const dayTabs = screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-label"));
       expect(dayTabs).toHaveLength(7);
     });
 
-    // Seleccionar martes (índice 1 del carrusel de días, excluyendo pestañas de modo).
-    const dayTabs = screen.getAllByRole("tab").filter(t => t.getAttribute("aria-label"));
+    // Seleccionar martes (índice 1)
+    const dayTabs = screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-label"));
     fireEvent.click(dayTabs[1]);
     await waitFor(() => {
-      const updated = screen.getAllByRole("tab").filter(t => t.getAttribute("aria-label"));
+      const updated = screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-label"));
       expect(updated[1].getAttribute("aria-selected")).toBe("true");
     });
 
-    // Abrir selector y confirmar → agrega ejercicio al día martes.
+    // Agregar ejercicio al martes
     fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
     await waitFor(() => screen.getByTestId("mock-selector"));
     fireEvent.click(screen.getByTestId("selector-confirm"));
 
-    // Espera a que el botón guardar se habilite.
     await waitFor(() => {
-      const btn = screen.getByRole("button", { name: /Guardar rutina/ });
-      expect(btn.getAttribute("disabled")).toBeNull();
+      expect(screen.getByText("Copiar día")).toBeTruthy();
     });
 
-    expect(saveRoutine).not.toHaveBeenCalled();
+    // Copiar martes al jueves (índice 3)
+    fireEvent.click(screen.getByText("Copiar día"));
+    fireEvent.click(screen.getByRole("button", { name: "Copiar a Jueves" }));
 
-    // Guardar.
     fireEvent.click(screen.getByRole("button", { name: /Guardar rutina/ }));
     await waitFor(() => expect(saveRoutine).toHaveBeenCalledTimes(1));
 
     const call = vi.mocked(saveRoutine).mock.calls[0];
     const draft = call[1];
     expect(call[0]).toBe("user-1");
-    expect(draft.title).toBe("Plan Semanal"); // fallback por título vacío
+    expect(draft.title).toBe("Rutina Cronos");
     expect(draft.mode).toBe("weekly");
     expect(draft.days).toHaveLength(7);
+    expect(draft.days[1].kind).toBe("training");
+    expect(draft.days[1].exercises).toHaveLength(1);
+    expect(draft.days[3].kind).toBe("training");
+    expect(draft.days[3].exercises).toHaveLength(1);
+    expect(draft.days[3].exercises[0].exercise.id).toBe("ex-1");
+  });
 
-    const martes = draft.days[1];
-    expect(martes.weekday).toBe(1);
-    expect(martes.kind).toBe("training");
-    expect(martes.exercises).toHaveLength(1);
-    expect(martes.exercises[0].exercise.id).toBe("ex-1");
+  it("muestra vista calmada de descanso al activar el switch en modo semanal", async () => {
+    renderEditor();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Semanal" }));
+    const restCheckbox = screen.getByRole("checkbox");
+    fireEvent.click(restCheckbox);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("rest-day-card")).toBeTruthy();
+      expect(screen.getByText("Día de descanso y recuperación")).toBeTruthy();
+      expect(screen.queryByText("Añadir ejercicios a la sesión")).toBeNull();
+    });
   });
 });

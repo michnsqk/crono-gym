@@ -6,7 +6,21 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Trash2, Moon, ChevronLeft, ChevronRight, Dumbbell, Flame, Sparkles } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Moon,
+  ChevronLeft,
+  ChevronRight,
+  Dumbbell,
+  Flame,
+  Sparkles,
+  ArrowUp,
+  ArrowDown,
+  Copy,
+  X,
+  Activity,
+} from "lucide-react";
 import { recommendSmartRest } from "@/lib/workout/smartRestAdvisor";
 import { useOutletContext } from "react-router-dom";
 import type { WorkspaceOutletContext } from "@/App";
@@ -26,7 +40,7 @@ import { MuscleReadonlyMap } from "@/components/MuscleReadonlyMap";
 import type { Slug } from "react-muscle-highlighter";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { hapticLight, hapticSuccess } from "@/lib/haptics";
-import { translateBodyPart } from "@/lib/i18n";
+import { translateBodyPart, translateMuscle } from "@/lib/i18n";
 import { loadCatalog } from "@/lib/catalog/catalogLoader";
 import { CRONOS_MACHINERY_EXERCISES } from "@/lib/catalog/machinerySeedExercises";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
@@ -45,6 +59,37 @@ const QUICK_MUSCLE_PICKERS: readonly { label: string; slug: Slug }[] = [
 
 const WEEKDAYS_SHORT = ["L", "M", "X", "J", "V", "S", "D"];
 const WEEKDAYS_FULL = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+
+function shortMuscleLabel(slug: Slug): string {
+  if (slug === "upper-back") return "Espalda";
+  if (slug === "abs") return "Abdomen";
+  if (slug === "quadriceps") return "Pierna";
+  return translateMuscle(slug);
+}
+
+function getMuscleBreakdown(counts: Map<Slug, number>): { slug: Slug; label: string; sets: number }[] {
+  return Array.from(counts.entries())
+    .filter(([, sets]) => sets > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([slug, sets]) => ({
+      slug,
+      label: shortMuscleLabel(slug),
+      sets,
+    }));
+}
+
+export function buildSuggestedName(counts: Map<Slug, number>): string | null {
+  const breakdown = getMuscleBreakdown(counts);
+  if (breakdown.length === 0) return null;
+  const topLabels: string[] = [];
+  for (const item of breakdown) {
+    if (!topLabels.includes(item.label)) {
+      topLabels.push(item.label);
+    }
+    if (topLabels.length === 2) break;
+  }
+  return topLabels.join(" & ");
+}
 
 function emptyDay(order: number, weekday: number | null, kind: RoutineDay["kind"]): RoutineDay {
   return {
@@ -244,6 +289,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [selectorInitialTab, setSelectorInitialTab] = useState<SelectorTab>("all");
   const [selectorInitialMuscle, setSelectorInitialMuscle] = useState<Slug | undefined>(undefined);
+  const [copyPickerOpen, setCopyPickerOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "dirty" | "error">("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -334,6 +380,29 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       counts,
     };
   }, [activeDay, activeDayExercises]);
+
+  const muscleBreakdown = useMemo(
+    () => getMuscleBreakdown(activeTelemetry.counts),
+    [activeTelemetry.counts],
+  );
+
+  const suggestedName = useMemo(
+    () => buildSuggestedName(activeTelemetry.counts),
+    [activeTelemetry.counts],
+  );
+
+  const weeklyStats = useMemo(() => {
+    let activeDaysCount = 0;
+    let totalWeeklySets = 0;
+    for (const day of safeDays) {
+      const count = Array.isArray(day.exercises) ? day.exercises.length : 0;
+      if (count > 0 && day.kind !== "rest") {
+        activeDaysCount += 1;
+        totalWeeklySets += dayTotalSets(day);
+      }
+    }
+    return { activeDaysCount, totalWeeklySets };
+  }, [safeDays]);
 
   const hasAnyExercise = safeDays.some((d) => Array.isArray(d.exercises) && d.exercises.length > 0);
   const canSave = hasAnyExercise;
@@ -524,62 +593,244 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
     hapticLight();
   }, []);
 
+  const moveExerciseInDay = useCallback((dayIndex: number, exerciseIndex: number, delta: -1 | 1) => {
+    setDays((prev) =>
+      prev.map((d, i) => {
+        if (i !== dayIndex) return d;
+        const exercises = Array.isArray(d.exercises) ? [...d.exercises] : [];
+        const targetIndex = exerciseIndex + delta;
+        if (targetIndex < 0 || targetIndex >= exercises.length) return d;
+        const [moved] = exercises.splice(exerciseIndex, 1);
+        exercises.splice(targetIndex, 0, moved);
+        return {
+          ...d,
+          exercises: exercises.map((ex, idx) => ({ ...ex, order_index: idx })),
+        };
+      }),
+    );
+    hapticLight();
+  }, []);
+
+  const copyActiveDayTo = useCallback(
+    (targetDayIndex: number) => {
+      if (targetDayIndex === activeDayIndex) return;
+      const sourceDay = safeDays[activeDayIndex];
+      const sourceExercises = Array.isArray(sourceDay?.exercises) ? sourceDay.exercises : [];
+      if (sourceExercises.length === 0) return;
+
+      setDays((prev) => {
+        const nextDays = Array.from({ length: 7 }, (_, i) => {
+          const existing = prev[i];
+          return existing && Array.isArray(existing.exercises)
+            ? { ...existing, weekday: i, exercises: [...existing.exercises] }
+            : emptyDay(i, i, "empty");
+        });
+        const clonedExercises = sourceExercises.map((ex, idx) => ({
+          ...ex,
+          rowId: crypto.randomUUID(),
+          order_index: idx,
+        }));
+        const target = nextDays[targetDayIndex];
+        nextDays[targetDayIndex] = {
+          ...target,
+          kind: "training",
+          label: target.label.trim() ? target.label : sourceDay.label,
+          exercises: clonedExercises,
+        };
+        return nextDays;
+      });
+      setCopyPickerOpen(false);
+      hapticSuccess();
+    },
+    [activeDayIndex, safeDays],
+  );
+
   const cardStyle = {
     borderRadius: "20px",
     border: "1px solid rgba(255,255,255,0.08)",
     background: "#1C1C1E",
   } as const;
 
+  const showTitleSuggestion = Boolean(
+    suggestedName &&
+      (isWeeklyMode
+        ? activeDay.label.trim().length === 0
+        : title.trim().length === 0 || title.trim() === "Rutina Cronos"),
+  );
+
+  const currentInputValue = isWeeklyMode ? activeDay.label : title;
+
   const weeklyStrip = isWeeklyMode ? (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6, marginBottom: 16 }}>
-      {WEEKDAYS_SHORT.map((short, i) => {
-        const day = safeDays[i] ?? emptyDay(i, i, "training");
-        const hasExercises = Array.isArray(day?.exercises) ? day.exercises.length > 0 : false;
-        const isActive = i === activeDayIndex;
-        return (
-          <button
-            key={short}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            aria-label={`${WEEKDAYS_FULL[i]} ${hasExercises ? "con ejercicios" : day?.kind === "rest" ? "día de descanso" : "sin ejercicios"}`}
-            onClick={() => handleDayPress(i)}
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <span
             style={{
-              display: "flex",
-              flexDirection: "column",
+              display: "inline-flex",
               alignItems: "center",
-              justifyContent: "center",
-              minHeight: 40,
-              borderRadius: "12px",
-              background: isActive ? "#FF3B30" : "transparent",
-              color: isActive ? "#FFFFFF" : "#A3A3A3",
+              padding: "4px 9px",
+              borderRadius: "9999px",
+              background: SOLID.popover,
+              border: `1px solid ${GLASS.border}`,
+              fontFamily: "ui-monospace, SFMono-Regular, monospace",
               fontSize: "11px",
-              fontWeight: isActive ? 700 : 600,
-              textTransform: "uppercase",
-              cursor: "pointer",
-              transition: reducedMotion ? "none" : "all 150ms cubic-bezier(0.4, 0, 0.2, 1)",
-              border: "none",
+              fontWeight: 600,
+              color: TEXT.secondary,
             }}
           >
-            {short}
-            {hasExercises && (
-              <div
-                style={{
-                  width: 4,
-                  height: 4,
-                  borderRadius: "50%",
-                  background: isActive ? "#FFFFFF" : "#FF3B30",
-                  marginTop: 2,
-                }}
-                aria-hidden="true"
-              />
-            )}
-            {day?.kind === "rest" && !hasExercises && (
-              <Moon size={10} style={{ color: "#71717A", marginTop: 2 }} aria-hidden="true" />
-            )}
+            {weeklyStats.activeDaysCount} {weeklyStats.activeDaysCount === 1 ? "día activo" : "días activos"}
+          </span>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              padding: "4px 9px",
+              borderRadius: "9999px",
+              background: weeklyStats.totalWeeklySets > 0 ? ACCENT.subtle : SOLID.popover,
+              border: `1px solid ${weeklyStats.totalWeeklySets > 0 ? ACCENT.border : GLASS.border}`,
+              fontFamily: "ui-monospace, SFMono-Regular, monospace",
+              fontSize: "11px",
+              fontWeight: 700,
+              color: weeklyStats.totalWeeklySets > 0 ? ACCENT.base : TEXT.tertiary,
+            }}
+          >
+            {weeklyStats.totalWeeklySets} series/sem
+          </span>
+        </div>
+
+        {activeDayExercises.length > 0 && activeDay?.kind !== "rest" && (
+          <button
+            type="button"
+            onClick={() => {
+              hapticLight();
+              setCopyPickerOpen((prev) => !prev);
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "5px 10px",
+              borderRadius: "9999px",
+              border: `1px solid ${copyPickerOpen ? ACCENT.border : GLASS.border}`,
+              background: copyPickerOpen ? ACCENT.subtle : "rgba(255,255,255,0.04)",
+              color: copyPickerOpen ? ACCENT.text : TEXT.secondary,
+              fontSize: "11px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <Copy size={12} aria-hidden="true" />
+            <span>Copiar día</span>
           </button>
-        );
-      })}
+        )}
+      </div>
+
+      {copyPickerOpen && activeDayExercises.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            padding: "10px 12px",
+            borderRadius: "16px",
+            background: "#1C1C1E",
+            border: `1px solid ${ACCENT.border}`,
+          }}
+        >
+          <span style={{ fontSize: "11px", color: TEXT.secondary, fontWeight: 500 }}>
+            Copiar ejercicios de {WEEKDAYS_FULL[activeDayIndex]} a:
+          </span>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
+            {WEEKDAYS_SHORT.map((short, idx) => {
+              const isSame = idx === activeDayIndex;
+              return (
+                <button
+                  key={`copy-${short}`}
+                  type="button"
+                  disabled={isSame}
+                  aria-label={`Copiar a ${WEEKDAYS_FULL[idx]}`}
+                  onClick={() => copyActiveDayTo(idx)}
+                  style={{
+                    minHeight: 34,
+                    borderRadius: "10px",
+                    border: `1px solid ${isSame ? "transparent" : GLASS.border}`,
+                    background: isSame ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.06)",
+                    color: isSame ? TEXT.tertiary : TEXT.primary,
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    cursor: isSame ? "not-allowed" : "pointer",
+                    opacity: isSame ? 0.4 : 1,
+                  }}
+                >
+                  {short}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
+        {WEEKDAYS_SHORT.map((short, i) => {
+          const day = safeDays[i] ?? emptyDay(i, i, "training");
+          const hasExercises = Array.isArray(day?.exercises) ? day.exercises.length > 0 : false;
+          const isActive = i === activeDayIndex;
+          return (
+            <button
+              key={short}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              aria-label={`${WEEKDAYS_FULL[i]} ${hasExercises ? "con ejercicios" : day?.kind === "rest" ? "día de descanso" : "sin ejercicios"}`}
+              onClick={() => {
+                setCopyPickerOpen(false);
+                handleDayPress(i);
+              }}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 40,
+                borderRadius: "12px",
+                background: isActive ? "#FF3B30" : "transparent",
+                color: isActive ? "#FFFFFF" : "#A3A3A3",
+                fontSize: "11px",
+                fontWeight: isActive ? 700 : 600,
+                textTransform: "uppercase",
+                cursor: "pointer",
+                transition: reducedMotion ? "none" : "all 150ms cubic-bezier(0.4, 0, 0.2, 1)",
+                border: "none",
+              }}
+            >
+              {short}
+              {hasExercises && (
+                <div
+                  style={{
+                    width: 4,
+                    height: 4,
+                    borderRadius: "50%",
+                    background: isActive ? "#FFFFFF" : "#FF3B30",
+                    marginTop: 2,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              {day?.kind === "rest" && !hasExercises && (
+                <Moon size={10} style={{ color: "#71717A", marginTop: 2 }} aria-hidden="true" />
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   ) : null;
 
@@ -589,7 +840,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
         background: "#1C1C1E",
         border: "1px solid rgba(255,255,255,0.08)",
         borderRadius: "24px",
-        padding: 20,
+        padding: 18,
         overflow: "hidden",
       }}
     >
@@ -599,7 +850,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           display: "flex",
           flexDirection: "column",
           gap: 8,
-          marginBottom: activeDayExercises.length > 0 || isWeeklyMode ? 16 : 0,
+          marginBottom: 14,
         }}
       >
         <span
@@ -617,26 +868,99 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             : "TÍTULO DE LA RUTINA (Ej. Pierna, Push o Rutina Cronos)"}
         </span>
 
-        <input
-          type="text"
-          value={isWeeklyMode ? activeDay.label : title}
-          onChange={(e) => isWeeklyMode ? setDayLabel(activeDayIndex, e.target.value) : setTitle(e.target.value)}
-          placeholder={isWeeklyMode ? "Escribe el enfoque del día (ej. Espalda)" : "Escribe el nombre de tu rutina (por defecto: Rutina Cronos)"}
-          aria-label={isWeeklyMode ? "Enfoque del día" : "Nombre de la rutina"}
-          style={{
-            fontSize: "16px",
-            fontWeight: 700,
-            color: "#FFFFFF",
-            background: "rgba(255, 255, 255, 0.04)",
-            border: "1px solid rgba(255, 255, 255, 0.12)",
-            borderRadius: "12px",
-            outline: "none",
-            padding: "10px 12px",
-            width: "100%",
-            fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-            letterSpacing: "-0.02em",
-          }}
-        />
+        <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+          <input
+            type="text"
+            value={currentInputValue}
+            onChange={(e) =>
+              isWeeklyMode
+                ? setDayLabel(activeDayIndex, e.target.value)
+                : setTitle(e.target.value)
+            }
+            placeholder={
+              isWeeklyMode
+                ? "Escribe el enfoque del día (ej. Espalda)"
+                : "Escribe el nombre de tu rutina (por defecto: Rutina Cronos)"
+            }
+            aria-label={isWeeklyMode ? "Enfoque del día" : "Nombre de la rutina"}
+            style={{
+              fontSize: "16px",
+              fontWeight: 700,
+              color: "#FFFFFF",
+              background: "rgba(255, 255, 255, 0.04)",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              borderRadius: "12px",
+              outline: "none",
+              padding: currentInputValue ? "10px 36px 10px 12px" : "10px 12px",
+              width: "100%",
+              fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+              letterSpacing: "-0.02em",
+            }}
+          />
+          {currentInputValue.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                if (isWeeklyMode) {
+                  setDayLabel(activeDayIndex, "");
+                } else {
+                  setTitle("");
+                }
+              }}
+              aria-label={isWeeklyMode ? "Limpiar enfoque del día" : "Limpiar título"}
+              style={{
+                position: "absolute",
+                right: 8,
+                width: 24,
+                height: 24,
+                borderRadius: "9999px",
+                border: "none",
+                background: "rgba(255,255,255,0.08)",
+                color: TEXT.secondary,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {showTitleSuggestion && suggestedName && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                if (isWeeklyMode) {
+                  setDayLabel(activeDayIndex, suggestedName);
+                } else {
+                  setTitle(suggestedName);
+                }
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "4px 10px",
+                borderRadius: "9999px",
+                border: `1px solid ${ACCENT.border}`,
+                background: ACCENT.subtle,
+                color: ACCENT.text,
+                fontSize: "11px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              <span>Sugerencia: {suggestedName}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Weekly Toggle: Día de descanso */}
@@ -645,13 +969,20 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           style={{
             display: "flex",
             alignItems: "center",
+            justifyContent: "space-between",
             gap: 10,
             cursor: "pointer",
             userSelect: "none",
-            marginBottom: activeDayExercises.length > 0 ? 12 : 0,
+            marginBottom: 14,
+            padding: "8px 12px",
+            borderRadius: "12px",
+            background: "rgba(255,255,255,0.03)",
+            border: "1px solid rgba(255,255,255,0.06)",
           }}
         >
-          <span style={{ fontSize: "13px", fontWeight: 500, color: TEXT.secondary }}>Día de descanso</span>
+          <span style={{ fontSize: "13px", fontWeight: 500, color: TEXT.secondary }}>
+            Marcar como día de descanso
+          </span>
           <div style={{ position: "relative", width: 44, height: 26, flexShrink: 0 }}>
             <input
               type="checkbox"
@@ -674,7 +1005,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               style={{
                 position: "absolute",
                 top: 2,
-                left: activeDay?.kind === "rest" ? 24 : 2,
+                left: activeDay?.kind === "rest" ? 20 : 2,
                 width: 22,
                 height: 22,
                 borderRadius: "50%",
@@ -688,79 +1019,193 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
         </label>
       )}
 
-      {/* Mapa Muscular Interactivo + Selector Rápido por Músculo (siempre visible en días de entreno) */}
-      {activeDay?.kind !== "rest" && (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 12, marginTop: 12 }}>
-          {activeDayExercises.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <span
+      {/* Vista calmada de descanso cuando el día está marcado como descanso */}
+      {activeDay?.kind === "rest" ? (
+        <div
+          data-testid="rest-day-card"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            gap: 8,
+            padding: "22px 16px",
+            borderRadius: "18px",
+            background: "rgba(255,255,255,0.03)",
+            border: "1px solid rgba(255,255,255,0.06)",
+          }}
+        >
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: "9999px",
+              background: "rgba(255,255,255,0.06)",
+              color: TEXT.secondary,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Moon size={18} aria-hidden="true" />
+          </div>
+          <p style={{ margin: 0, fontSize: "14px", fontWeight: 600, color: TEXT.primary }}>
+            Día de descanso y recuperación
+          </p>
+          <p style={{ margin: 0, fontSize: "12px", color: TEXT.tertiary, maxWidth: 260, lineHeight: 1.45 }}>
+            Sin carga programada hoy. Aprovecha para movilidad suave, hidratación y sueño reparador.
+          </p>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 12 }}>
+          {activeDayExercises.length === 0 ? (
+            /* Estado vacío limpio: oculta las siluetas oscuras hasta agregar el primer ejercicio */
+            <div
+              data-testid="muscle-map-empty-state"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+                gap: 6,
+                padding: "18px 16px",
+                borderRadius: "18px",
+                background: "rgba(255,255,255,0.025)",
+                border: "1px dashed rgba(255,255,255,0.10)",
+              }}
+            >
+              <div
                 style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  padding: "4px 8px",
-                  borderRadius: "10px",
-                  background: SOLID.popover,
-                  border: `1px solid ${GLASS.border}`,
-                  fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  color: TEXT.secondary,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                ~{activeTelemetry.minutes} min
-              </span>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  padding: "4px 8px",
-                  borderRadius: "10px",
-                  background: SOLID.popover,
-                  border: `1px solid ${GLASS.border}`,
-                  fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  color: TEXT.secondary,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {activeDayExercises.length} ejerc.
-              </span>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  padding: "4px 8px",
-                  borderRadius: "10px",
+                  width: 34,
+                  height: 34,
+                  borderRadius: "12px",
                   background: ACCENT.subtle,
                   border: `1px solid ${ACCENT.border}`,
-                  fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                  fontSize: "11px",
-                  fontWeight: 700,
                   color: ACCENT.base,
-                  whiteSpace: "nowrap",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginBottom: 2,
                 }}
               >
-                {dayTotalSets(activeDay)} series
-              </span>
+                <Activity size={17} aria-hidden="true" />
+              </div>
+              <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: TEXT.primary }}>
+                Aquí se mostrarán los músculos a trabajar
+              </p>
+              <p style={{ margin: 0, fontSize: "11px", color: TEXT.tertiary, lineHeight: 1.4, maxWidth: 260 }}>
+                Agrega tu primer ejercicio para ver el mapa anatómico y volumen en vivo.
+              </p>
             </div>
+          ) : (
+            <>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    padding: "4px 8px",
+                    borderRadius: "10px",
+                    background: SOLID.popover,
+                    border: `1px solid ${GLASS.border}`,
+                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    color: TEXT.secondary,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  ~{activeTelemetry.minutes} min
+                </span>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    padding: "4px 8px",
+                    borderRadius: "10px",
+                    background: SOLID.popover,
+                    border: `1px solid ${GLASS.border}`,
+                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    color: TEXT.secondary,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {activeDayExercises.length} ejerc.
+                </span>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    padding: "4px 8px",
+                    borderRadius: "10px",
+                    background: ACCENT.subtle,
+                    border: `1px solid ${ACCENT.border}`,
+                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    color: ACCENT.base,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {dayTotalSets(activeDay)} series
+                </span>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <DualMiniMuscleMap
+                  counts={activeTelemetry.counts}
+                  onMusclePress={(slug) => {
+                    hapticLight();
+                    setSelectorInitialMuscle(slug);
+                    setSelectorInitialTab("all");
+                    setSelectorOpen(true);
+                  }}
+                />
+              </div>
+
+              {muscleBreakdown.length > 0 && (
+                <div
+                  data-testid="muscle-breakdown"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    justifyContent: "center",
+                  }}
+                >
+                  {muscleBreakdown.map((item) => (
+                    <span
+                      key={item.slug}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        padding: "3px 9px",
+                        borderRadius: "9999px",
+                        background: "rgba(255,59,48,0.12)",
+                        border: "1px solid rgba(255,59,48,0.28)",
+                        color: "#FCA5A5",
+                        fontSize: "11px",
+                        fontWeight: 600,
+                        fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                      }}
+                    >
+                      {item.label} {item.sets}s
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
           )}
 
-          <div style={{ display: "flex", justifyContent: "center" }}>
-            <DualMiniMuscleMap
-              counts={activeTelemetry.counts}
-              onMusclePress={(slug) => {
-                hapticLight();
-                setSelectorInitialMuscle(slug);
-                setSelectorInitialTab("all");
-                setSelectorOpen(true);
-              }}
-            />
-          </div>
-
           <p style={{ margin: 0, fontSize: "11px", color: TEXT.tertiary, textAlign: "center" }}>
-            Toca un músculo en el mapa o elige un grupo rápido para agregar ejercicios:
+            {activeDayExercises.length > 0
+              ? "Toca un músculo en el mapa o elige un grupo rápido para agregar más:"
+              : "Elige un grupo rápido para agregar ejercicios:"}
           </p>
 
           <div
@@ -819,290 +1264,412 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   );
 
   const exerciseList = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {/* Section Header - NO "+ Añadir" button here anymore */}
-      <h3 style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: "#D4D4D4", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-        {isWeeklyMode ? `Ejercicios de ${WEEKDAYS_FULL[activeDayIndex]}` : "Ejercicios"}
-      </h3>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {activeDay?.kind !== "rest" && (
+        <>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <h3 style={{ margin: 0, fontSize: "12px", fontWeight: 700, color: "#D4D4D4", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+              {isWeeklyMode ? `Ejercicios de ${WEEKDAYS_FULL[activeDayIndex]}` : "Ejercicios"}
+            </h3>
+            {activeDayExercises.length > 0 && (
+              <span style={{ fontSize: "11px", color: TEXT.tertiary, fontFamily: "ui-monospace, SFMono-Regular, monospace" }}>
+                {activeDayExercises.length} en orden
+              </span>
+            )}
+          </div>
 
-      {activeDayExercises.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {activeDayExercises.map((ex, idx) => {
-            const exerciseId = ex.exercise.id;
-            const exerciseNameKey = ex.exercise.name.trim().toLowerCase().replace(/\s+/g, " ");
-            const gifUrl = exerciseMediaMap.get(exerciseId) || exerciseMediaMap.get(exerciseNameKey) || ex.exercise.gif_url;
-            return (
-              <div
-                key={ex.rowId ?? ex.exercise.id}
-                style={{
-                  ...cardStyle,
-                  padding: "12px 16px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: "10px",
-                        overflow: "hidden",
-                        background: "#000000",
-                        flexShrink: 0,
-                        border: "1px solid rgba(255,255,255,0.08)",
-                      }}
-                    >
-                      {gifUrl ? (
-                        <img
-                          src={gifUrl}
-                          alt={ex.exercise.name}
-                          loading="lazy"
+          {activeDayExercises.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {activeDayExercises.map((ex, idx) => {
+                const exerciseId = ex.exercise.id;
+                const exerciseNameKey = ex.exercise.name.trim().toLowerCase().replace(/\s+/g, " ");
+                const gifUrl = exerciseMediaMap.get(exerciseId) || exerciseMediaMap.get(exerciseNameKey) || ex.exercise.gif_url;
+                const targetDayIdx = isWeeklyMode ? activeDayIndex : 0;
+                const isFirst = idx === 0;
+                const isLast = idx === activeDayExercises.length - 1;
+                return (
+                  <div
+                    key={ex.rowId ?? ex.exercise.id}
+                    style={{
+                      ...cardStyle,
+                      padding: "13px 14px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
+                        <span
                           style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                            display: "block",
+                            fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            color: TEXT.tertiary,
+                            minWidth: 18,
+                            textAlign: "center",
+                            flexShrink: 0,
                           }}
-                          onError={(e) => { e.currentTarget.style.display = "none"; }}
-                        />
-                      ) : (
-                        <Dumbbell size={18} style={{ color: "#FFFFFF", margin: "auto", display: "block" }} aria-hidden="true" />
-                      )}
+                        >
+                          {String(idx + 1).padStart(2, "0")}
+                        </span>
+                        <div
+                          style={{
+                            width: 38,
+                            height: 38,
+                            borderRadius: "10px",
+                            overflow: "hidden",
+                            background: "#000000",
+                            flexShrink: 0,
+                            border: "1px solid rgba(255,255,255,0.08)",
+                          }}
+                        >
+                          {gifUrl ? (
+                            <img
+                              src={gifUrl}
+                              alt={ex.exercise.name}
+                              loading="lazy"
+                              style={{
+                                width: "100%",
+                                height: "100%",
+                                objectFit: "cover",
+                                display: "block",
+                              }}
+                              onError={(e) => { e.currentTarget.style.display = "none"; }}
+                            />
+                          ) : (
+                            <Dumbbell size={18} style={{ color: "#FFFFFF", margin: "auto", display: "block" }} aria-hidden="true" />
+                          )}
+                        </div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <p style={{ margin: 0, fontSize: "14px", fontWeight: 600, color: "#FFFFFF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {getExerciseName(ex.exercise as Exercise)}
+                          </p>
+                          <p style={{ margin: "2px 0 0", fontSize: "11px", color: "#71717A" }}>
+                            {translateBodyPart(ex.exercise.body_part)} • {getRepLabel(ex as unknown as DraftExercise)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                        {activeDayExercises.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isFirst}
+                              onClick={() => moveExerciseInDay(targetDayIdx, idx, -1)}
+                              aria-label="Subir ejercicio"
+                              style={{
+                                width: 28,
+                                height: 28,
+                                padding: 0,
+                                borderRadius: "9999px",
+                                border: "none",
+                                background: "transparent",
+                                color: isFirst ? "rgba(255,255,255,0.2)" : TEXT.secondary,
+                                cursor: isFirst ? "not-allowed" : "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              <ArrowUp size={14} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isLast}
+                              onClick={() => moveExerciseInDay(targetDayIdx, idx, 1)}
+                              aria-label="Bajar ejercicio"
+                              style={{
+                                width: 28,
+                                height: 28,
+                                padding: 0,
+                                borderRadius: "9999px",
+                                border: "none",
+                                background: "transparent",
+                                color: isLast ? "rgba(255,255,255,0.2)" : TEXT.secondary,
+                                cursor: isLast ? "not-allowed" : "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              <ArrowDown size={14} aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeExerciseFromDay(targetDayIdx, idx)}
+                          aria-label="Eliminar ejercicio"
+                          style={{
+                            width: 30,
+                            height: 30,
+                            padding: 0,
+                            borderRadius: "9999px",
+                            border: "none",
+                            background: "transparent",
+                            color: "#FF3B30",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            transition: reducedMotion ? "none" : "background 150ms cubic-bezier(0.4, 0, 0.2, 1)",
+                          }}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <p style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#FFFFFF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {getExerciseName(ex.exercise as Exercise)}
-                      </p>
-                      <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#71717A" }}>
-                        {translateBodyPart(ex.exercise.body_part)} • {getRepLabel(ex as unknown as DraftExercise)}
-                      </p>
+
+                    {/* Controles ordenados en grilla: Series / Reps arriba y Descanso + sugerencia abajo */}
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 4,
+                            padding: "6px 8px",
+                            borderRadius: "12px",
+                            background: "rgba(255,255,255,0.03)",
+                            border: "1px solid rgba(255,255,255,0.06)",
+                          }}
+                        >
+                          <span style={{ fontSize: "11px", color: "#A1A1AA" }}>Series</span>
+                          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            <button type="button" onClick={() => changeSets(targetDayIdx, idx, -1)} aria-label="Quitar serie" style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>−</button>
+                            <span style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: "12px", fontWeight: 700, color: "#FFFFFF", minWidth: 20, textAlign: "center" }}>
+                              {ex.target_sets}
+                            </span>
+                            <button type="button" onClick={() => changeSets(targetDayIdx, idx, 1)} aria-label="Añadir serie" style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>+</button>
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 4,
+                            padding: "6px 8px",
+                            borderRadius: "12px",
+                            background: "rgba(255,255,255,0.03)",
+                            border: "1px solid rgba(255,255,255,0.06)",
+                          }}
+                        >
+                          <span style={{ fontSize: "11px", color: "#A1A1AA" }}>Reps</span>
+                          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            <button type="button" onClick={() => changeReps(targetDayIdx, idx, -1)} aria-label="Quitar repetición" style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>−</button>
+                            <span style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: "12px", fontWeight: 700, color: "#FFFFFF", minWidth: 20, textAlign: "center" }}>
+                              {ex.target_reps_min ?? ex.target_reps_max ?? 8}
+                            </span>
+                            <button type="button" onClick={() => changeReps(targetDayIdx, idx, 1)} aria-label="Añadir repetición" style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>+</button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const smart = recommendSmartRest({
+                          name: ex.exercise?.name,
+                          name_es: ex.exercise?.name_es,
+                          target: ex.exercise?.target,
+                          bodyPart: ex.exercise?.body_part,
+                          equipment: ex.exercise?.equipment,
+                        });
+                        const currentRest = ex.rest_seconds ?? smart.betweenSetsSeconds;
+                        return (
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 8,
+                              flexWrap: "wrap",
+                              padding: "6px 8px",
+                              borderRadius: "12px",
+                              background: "rgba(255,255,255,0.03)",
+                              border: "1px solid rgba(255,255,255,0.06)",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span style={{ fontSize: "11px", color: "#A1A1AA" }}>Descanso</span>
+                              <button
+                                type="button"
+                                onClick={() => changeRest(targetDayIdx, idx, currentRest - 15)}
+                                aria-label="Restar 15 segundos de descanso"
+                                style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
+                              >
+                                −
+                              </button>
+                              <input
+                                type="number"
+                                min={10}
+                                max={600}
+                                step={5}
+                                value={currentRest}
+                                onChange={(e) => {
+                                  const parsed = Number.parseInt(e.target.value, 10);
+                                  if (Number.isFinite(parsed)) {
+                                    changeRest(targetDayIdx, idx, parsed);
+                                  }
+                                }}
+                                aria-label="Segundos de descanso"
+                                style={{
+                                  width: 48,
+                                  height: 30,
+                                  padding: "0 4px",
+                                  borderRadius: "8px",
+                                  border: "1px solid rgba(255,255,255,0.12)",
+                                  background: "rgba(255,255,255,0.04)",
+                                  color: "#FFFFFF",
+                                  fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                                  fontSize: "12px",
+                                  fontWeight: 600,
+                                  textAlign: "center",
+                                }}
+                              />
+                              <span style={{ fontSize: "11px", color: "#71717A" }}>s</span>
+                              <button
+                                type="button"
+                                onClick={() => changeRest(targetDayIdx, idx, currentRest + 15)}
+                                aria-label="Sumar 15 segundos de descanso"
+                                style={{ width: 30, height: 30, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.04)", color: "#D4D4D8", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
+                              >
+                                +
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                changeRest(
+                                  targetDayIdx,
+                                  idx,
+                                  smart.betweenSetsSeconds,
+                                )
+                              }
+                              title={smart.detail}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                padding: "4px 8px",
+                                borderRadius: "9999px",
+                                border: "1px solid rgba(215, 0, 21, 0.35)",
+                                background: "rgba(215, 0, 21, 0.12)",
+                                color: "#FCA5A5",
+                                fontSize: "10px",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Sparkles size={10} aria-hidden="true" />
+                              <span>{smart.shortBadge}</span>
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
-                <button
-                  type="button"
-                  onClick={() => removeExerciseFromDay(isWeeklyMode ? activeDayIndex : 0, idx)}
-                  aria-label="Eliminar ejercicio"
-                  style={{
-                    width: 32,
-                    height: 32,
-                    padding: 0,
-                    borderRadius: "9999px",
-                    border: "none",
-                    background: "transparent",
-                    color: "#FF3B30",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    transition: reducedMotion ? "none" : "background 150ms cubic-bezier(0.4, 0, 0.2, 1)",
-                  }}
-                >
-                  <Trash2 size={16} aria-hidden="true" />
-                </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* "Añadir ejercicios a la sesión" action card */}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectorInitialMuscle(undefined);
+              setSelectorInitialTab("all");
+              setSelectorOpen(true);
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              width: "100%",
+              padding: 15,
+              borderRadius: "20px",
+              border: `1px dashed ${GLASS.borderStrong}`,
+              background: GLASS.fill,
+              cursor: "pointer",
+              transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 40,
+                  height: 40,
+                  borderRadius: "12px",
+                  background: ACCENT.subtle,
+                  color: ACCENT.base,
+                }}
+              >
+                <Plus size={20} aria-hidden="true" />
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: "11px", color: "#71717A", minWidth: 40 }}>Series</span>
-                  <button type="button" onClick={() => changeSets(isWeeklyMode ? activeDayIndex : 0, idx, -1)} aria-label="Quitar serie" style={{ width: 36, height: 36, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.03)", color: "#A3A3A3", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>−</button>
-                  <span style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: "12px", fontWeight: 600, color: "#FFFFFF", minWidth: 28, textAlign: "center" }}>
-                    {ex.target_sets}
-                  </span>
-                  <button type="button" onClick={() => changeSets(isWeeklyMode ? activeDayIndex : 0, idx, 1)} aria-label="Añadir serie" style={{ width: 36, height: 36, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.03)", color: "#A3A3A3", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>+</button>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: "11px", color: "#71717A", minWidth: 40 }}>Reps</span>
-                  <button type="button" onClick={() => changeReps(isWeeklyMode ? activeDayIndex : 0, idx, -1)} aria-label="Quitar repetición" style={{ width: 36, height: 36, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.03)", color: "#A3A3A3", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>−</button>
-                  <span style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: "12px", fontWeight: 600, color: "#FFFFFF", minWidth: 28, textAlign: "center" }}>
-                    {ex.target_reps_min ?? ex.target_reps_max ?? 8}
-                  </span>
-                  <button type="button" onClick={() => changeReps(isWeeklyMode ? activeDayIndex : 0, idx, 1)} aria-label="Añadir repetición" style={{ width: 36, height: 36, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.03)", color: "#A3A3A3", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>+</button>
-                </div>
-                {(() => {
-                  const smart = recommendSmartRest({
-                    name: ex.exercise?.name,
-                    name_es: ex.exercise?.name_es,
-                    target: ex.exercise?.target,
-                    bodyPart: ex.exercise?.body_part,
-                    equipment: ex.exercise?.equipment,
-                  });
-                  const currentRest = ex.rest_seconds ?? smart.betweenSetsSeconds;
-                  return (
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <span style={{ fontSize: "11px", color: "#71717A" }}>Descanso</span>
-                      <button
-                        type="button"
-                        onClick={() => changeRest(isWeeklyMode ? activeDayIndex : 0, idx, currentRest - 15)}
-                        aria-label="Restar 15 segundos de descanso"
-                        style={{ width: 36, height: 36, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.03)", color: "#A3A3A3", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
-                      >
-                        −
-                      </button>
-                      <input
-                        type="number"
-                        min={10}
-                        max={600}
-                        step={5}
-                        value={currentRest}
-                        onChange={(e) => {
-                          const parsed = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(parsed)) {
-                            changeRest(isWeeklyMode ? activeDayIndex : 0, idx, parsed);
-                          }
-                        }}
-                        aria-label="Segundos de descanso"
-                        style={{
-                          width: 52,
-                          height: 36,
-                          padding: "0 4px",
-                          borderRadius: "10px",
-                          border: "1px solid rgba(255,255,255,0.12)",
-                          background: "rgba(255,255,255,0.04)",
-                          color: "#FFFFFF",
-                          fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          textAlign: "center",
-                        }}
-                      />
-                      <span style={{ fontSize: "11px", color: "#71717A" }}>s</span>
-                      <button
-                        type="button"
-                        onClick={() => changeRest(isWeeklyMode ? activeDayIndex : 0, idx, currentRest + 15)}
-                        aria-label="Sumar 15 segundos de descanso"
-                        style={{ width: 36, height: 36, padding: 0, borderRadius: "9999px", border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.03)", color: "#A3A3A3", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}
-                      >
-                        +
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          changeRest(
-                            isWeeklyMode ? activeDayIndex : 0,
-                            idx,
-                            smart.betweenSetsSeconds,
-                          )
-                        }
-                        title={smart.detail}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          padding: "4px 8px",
-                          borderRadius: "9999px",
-                          border: "1px solid rgba(215, 0, 21, 0.35)",
-                          background: "rgba(215, 0, 21, 0.12)",
-                          color: "#FCA5A5",
-                          fontSize: "10px",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <Sparkles size={10} aria-hidden="true" />
-                        <span>{smart.shortBadge}</span>
-                      </button>
-                    </div>
-                  );
-                })()}
+              <div style={{ textAlign: "left", flex: 1 }}>
+                <p style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: TEXT.primary }}>Añadir ejercicios a la sesión</p>
+                <p style={{ margin: "2px 0 0", fontSize: "12px", color: TEXT.tertiary }}>Toca para abrir el catálogo y seleccionar</p>
               </div>
             </div>
-          );})}
-        </div>
+            <ChevronRight size={20} style={{ color: TEXT.tertiary, flexShrink: 0 }} aria-hidden="true" />
+          </button>
+
+          {/* Quick Warmup Button for this Day */}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectorInitialMuscle(undefined);
+              setSelectorInitialTab("warmup");
+              setSelectorOpen(true);
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              width: "100%",
+              padding: "12px 15px",
+              borderRadius: "16px",
+              border: `1px solid ${GLASS.border}`,
+              background: SOLID.card,
+              cursor: "pointer",
+              transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 34,
+                  height: 34,
+                  borderRadius: "10px",
+                  background: ACCENT.subtle,
+                  color: ACCENT.base,
+                }}
+              >
+                <Flame size={17} aria-hidden="true" />
+              </div>
+              <div style={{ textAlign: "left", flex: 1 }}>
+                <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: TEXT.primary }}>
+                  + Añadir calentamiento para este día
+                </p>
+                <p style={{ margin: "1px 0 0", fontSize: "11px", color: TEXT.tertiary }}>
+                  Movilidad articular y activación para los músculos del día
+                </p>
+              </div>
+            </div>
+            <ChevronRight size={18} style={{ color: TEXT.tertiary, flexShrink: 0 }} aria-hidden="true" />
+          </button>
+        </>
       )}
-
-      {/* "Añadir ejercicios a la sesión" action card - ALWAYS VISIBLE at the end */}
-      <button
-        type="button"
-        onClick={() => {
-          setSelectorInitialMuscle(undefined);
-          setSelectorInitialTab("all");
-          setSelectorOpen(true);
-        }}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          width: "100%",
-          padding: 16,
-          borderRadius: "20px",
-          border: `1px dashed ${GLASS.borderStrong}`,
-          background: GLASS.fill,
-          cursor: "pointer",
-          transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 40,
-              height: 40,
-              borderRadius: "12px",
-              background: ACCENT.subtle,
-              color: ACCENT.base,
-            }}
-          >
-            <Plus size={20} aria-hidden="true" />
-          </div>
-          <div style={{ textAlign: "left", flex: 1 }}>
-            <p style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: TEXT.primary }}>Añadir ejercicios a la sesión</p>
-            <p style={{ margin: "2px 0 0", fontSize: "12px", color: TEXT.tertiary }}>Toca para abrir el catálogo y seleccionar</p>
-          </div>
-        </div>
-        <ChevronRight size={20} style={{ color: TEXT.tertiary, flexShrink: 0 }} aria-hidden="true" />
-      </button>
-
-      {/* Quick Warmup Button for this Day */}
-      <button
-        type="button"
-        onClick={() => {
-          setSelectorInitialMuscle(undefined);
-          setSelectorInitialTab("warmup");
-          setSelectorOpen(true);
-        }}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          width: "100%",
-          padding: "12px 16px",
-          borderRadius: "16px",
-          border: `1px solid ${GLASS.border}`,
-          background: SOLID.card,
-          cursor: "pointer",
-          transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 34,
-              height: 34,
-              borderRadius: "10px",
-              background: ACCENT.subtle,
-              color: ACCENT.base,
-            }}
-          >
-            <Flame size={17} aria-hidden="true" />
-          </div>
-          <div style={{ textAlign: "left", flex: 1 }}>
-            <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: TEXT.primary }}>
-              + Añadir calentamiento para este día
-            </p>
-            <p style={{ margin: "1px 0 0", fontSize: "11px", color: TEXT.tertiary }}>
-              Movilidad articular y activación para los músculos del día
-            </p>
-          </div>
-        </div>
-        <ChevronRight size={18} style={{ color: TEXT.tertiary, flexShrink: 0 }} aria-hidden="true" />
-      </button>
 
       {canSave && (
         <button
@@ -1110,7 +1677,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           onClick={handleSave}
           disabled={saveStatus === "saving"}
           style={{
-            marginTop: 8,
+            marginTop: 4,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -1140,6 +1707,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
 
   return (
     <div
+      className="-mx-6 -mt-8 md:mx-0 md:mt-0"
       style={{
         display: "flex",
         flexDirection: "column",
@@ -1167,13 +1735,13 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
         </div>
       )}
       <header
-        className="flex items-center justify-between gap-1 w-full max-w-full overflow-hidden px-2 sm:px-3"
+        className="flex items-center justify-between gap-1.5 w-full max-w-full overflow-hidden px-3 sm:px-4"
         style={{
           position: "sticky",
           top: 0,
           zIndex: 30,
-          height: 50,
-          background: "rgba(0, 0, 0, 0.82)",
+          height: 52,
+          background: "rgba(0, 0, 0, 0.86)",
           backdropFilter: "blur(24px)",
           WebkitBackdropFilter: "blur(24px)",
           borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
@@ -1211,7 +1779,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             type="button"
             role="tab"
             aria-selected={mode === "single"}
-            onClick={() => { hapticLight(); setMode("single"); }}
+            onClick={() => { hapticLight(); setCopyPickerOpen(false); setMode("single"); }}
             className="px-2.5 py-1 text-[11px] font-semibold rounded-full shrink-0"
             style={{
               border: "none",
@@ -1264,7 +1832,16 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
         </button>
       </header>
 
-      <main style={{ padding: "12px 16px 32px", flex: 1, overflowY: "auto" }}>
+      <main
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 18,
+          padding: "14px 16px 32px",
+          flex: 1,
+          overflowY: "auto",
+        }}
+      >
         {weeklyStrip}
         {heroCard}
         {exerciseList}
