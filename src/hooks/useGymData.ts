@@ -54,6 +54,8 @@ export interface PlannedExercise {
 
 export interface RoutineWithExercises extends Routine {
   exercises: PlannedExercise[];
+  /** Sobre JSON crudo de `routines.description` en BD para el snapshot de RoutineEditor. */
+  rawDescription?: string | null;
 }
 
 /** Returned by a write: false means the server refused and local state was rolled back. */
@@ -229,6 +231,7 @@ export function useRoutines(userId: string | null) {
             return {
               ...r,
               description: text,
+              rawDescription: r.description ?? null,
               exercises: hydratedExercises,
               routineMode,
             } as RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" };

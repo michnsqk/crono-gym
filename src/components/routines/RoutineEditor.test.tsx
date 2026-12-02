@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import type { WorkspaceOutletContext } from "@/App";
@@ -137,6 +137,10 @@ function renderEditor(onClose = vi.fn()) {
 }
 
 describe("RoutineEditor", () => {
+  beforeEach(() => {
+    vi.mocked(saveRoutine).mockResolvedValue({ ok: true, routineId: "routine-1" });
+  });
+
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
@@ -411,6 +415,54 @@ describe("RoutineEditor", () => {
     await waitFor(() => {
       expect(screen.getByRole("navigation", { name: "Navegación principal" })).toBeTruthy();
       expect(screen.getByTestId("coach-fab")).toBeTruthy();
+    });
+  });
+
+  it("muestra un único botón de guardado en el dock inferior (sin duplicado en la cabecera) y guarda plantilla Pull", async () => {
+    const { flushSave } = await import("@/lib/routines/saveRoutine");
+    const { container } = renderEditor();
+
+    // No existe botón Guardar en la cabecera
+    const header = container.querySelector("header");
+    expect(header?.textContent).not.toMatch(/Guardar/i);
+
+    // Cargar plantilla rápida Jalón (Pull)
+    fireEvent.click(screen.getByRole("button", { name: "Cargar plantilla Pull" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/4 ejerc./)).toBeTruthy();
+    });
+
+    // Solo existe 1 botón de guardado en todo el editor (el dock inferior)
+    const saveButtons = screen.getAllByRole("button", { name: /Guardar rutina/i });
+    expect(saveButtons).toHaveLength(1);
+    expect(saveButtons[0].textContent).toContain("Guardar Jalón (Pull)");
+
+    fireEvent.click(saveButtons[0]);
+    await waitFor(() => expect(saveRoutine).toHaveBeenCalledTimes(1));
+    expect(flushSave).toHaveBeenCalledTimes(1);
+
+    const draft = vi.mocked(saveRoutine).mock.calls[0][1];
+    expect(draft.title).toBe("Jalón (Pull)");
+    expect(draft.days[0].exercises).toHaveLength(4);
+  });
+
+  it("muestra el motivo real cuando saveRoutine devuelve error con detail", async () => {
+    vi.mocked(saveRoutine).mockResolvedValueOnce({
+      ok: false,
+      error: "save_failed",
+      detail: "23503: clave foránea de ejercicio no encontrada",
+    });
+
+    renderEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Cargar plantilla Pull" }));
+    await waitFor(() => expect(screen.getByText(/4 ejerc./)).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: /Guardar rutina/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("alert").textContent,
+      ).toContain("23503: clave foránea de ejercicio no encontrada");
     });
   });
 });

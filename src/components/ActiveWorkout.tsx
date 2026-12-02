@@ -24,7 +24,6 @@ import {
   Sparkles,
   Moon,
   FastForward,
-  Minus,
   StickyNote,
 } from "lucide-react";
 import { GlassButton } from "@/components/ui/GlassButton";
@@ -1701,7 +1700,7 @@ export function ActiveWorkout({
           />
 
           {!todayCheckin && !checkinDismissed && (
-            <div style={{ padding: `${SPACE.sm}px ${SPACE.md}px 0` }}>
+            <div className="mx-auto w-full max-w-md px-3.5 pt-2">
               <PreWorkoutCheckinCard
                 onSave={logCheckin}
                 onDismiss={() => setCheckinDismissed(true)}
@@ -2047,14 +2046,14 @@ export function ActiveWorkout({
                       controls never do.
                     */}
                     <div
-                      className="grid grid-cols-[30px_1fr_1fr_44px] items-center gap-2.5 px-2 pb-1.5"
+                      className="grid grid-cols-[34px_1fr_1fr_44px] items-center gap-2.5 px-2 pb-1.5"
                       style={{
                         borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
                         marginBottom: 6,
                       }}
                     >
                       <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>#</div>
-                      <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>KG/LB</div>
+                      <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>{gym.weightUnit === "lb" ? "LB" : "KG"}</div>
                       <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>REPS</div>
                       <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>✓</div>
                     </div>
@@ -2067,7 +2066,6 @@ export function ActiveWorkout({
                           index={index}
                           entry={entry}
                           isActiveSet={index === activeSetIdx}
-                          hideRepeatedPrevious={Boolean(lastSessionShort) || index > 0}
                           previousKg={performance[selected.exercise.id]?.bestSet?.weight ?? null}
                           previousReps={performance[selected.exercise.id]?.bestSet?.reps ?? null}
                           formatWeight={displayKg}
@@ -2082,10 +2080,6 @@ export function ActiveWorkout({
                           }
                           onChange={(i, e) => updateSet(selected.key, i, e)}
                           onRemove={(i) => removeSet(selected.key, i)}
-                          onOpenPlates={(setIdx, weightStr) => {
-                            const w = toNumber(weightStr) ?? smartLoad?.weightKg ?? 60;
-                            setPlateCalc({ open: true, setIndex: setIdx, initialWeightKg: w });
-                          }}
                           onFillFromPrevious={(i: number) => {
                             const prev = performance[selected.exercise.id]?.bestSet;
                             if (prev?.weight != null && prev?.reps != null) {
@@ -2113,95 +2107,41 @@ export function ActiveWorkout({
                           : pendingEntry && prevBest?.weight != null && prevBest?.reps != null
                             ? { weight: String(prevBest.weight), reps: String(prevBest.reps) }
                             : null;
-                      const nudgePendingWeight = (delta: number) => {
-                        if (!pendingEntry || pendingIdx < 0) return;
-                        const base = toNumber(pendingEntry.weight) ?? 0;
-                        const nextWeight = Math.max(0, Math.round((base + delta) * 10) / 10);
-                        updateSet(selected.key, pendingIdx, { ...pendingEntry, weight: String(nextWeight) });
-                      };
-                      const nudgePendingReps = (delta: number) => {
-                        if (!pendingEntry || pendingIdx < 0) return;
-                        const base = toNumber(pendingEntry.reps) ?? 0;
-                        const nextReps = Math.max(1, Math.round(base + delta));
-                        updateSet(selected.key, pendingIdx, { ...pendingEntry, reps: String(nextReps) });
-                      };
                       return (
-                        <div className="mt-3 space-y-2.5">
-                          {pendingEntry && (
-                            <div
-                              className="grid w-full grid-cols-4 gap-1.5"
-                              role="group"
-                              aria-label="Ajuste rápido a una mano"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => nudgePendingWeight(-2.5)}
-                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
-                              >
-                                <Minus size={11} aria-hidden="true" />
-                                2.5 kg
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => nudgePendingWeight(2.5)}
-                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
-                              >
-                                <Plus size={11} aria-hidden="true" />
-                                2.5 kg
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => nudgePendingReps(-1)}
-                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
-                              >
-                                <Minus size={11} aria-hidden="true" />
-                                1 rep
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => nudgePendingReps(1)}
-                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
-                              >
-                                <Plus size={11} aria-hidden="true" />
-                                1 rep
-                              </button>
-                            </div>
-                          )}
-                          <div className="flex items-center gap-2.5">
-                            {matchSource && pendingEntry && pendingIdx >= 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateSet(selected.key, pendingIdx, {
-                                    ...pendingEntry,
-                                    weight: matchSource.weight,
-                                    reps: matchSource.reps,
-                                  })
-                                }
-                                className="inline-flex h-11 flex-1 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
-                              >
-                                Igualar anterior
-                              </button>
-                            )}
+                        <div className="mt-3 flex flex-col items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => addSet(selected.key)}
+                            aria-label="+ Agregar serie"
+                            className="flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
+                            style={{
+                              background: SOLID.popover,
+                              borderColor: GLASS.border,
+                            }}
+                          >
+                            <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                            Agregar serie
+                          </button>
+                          {matchSource && pendingEntry && pendingIdx >= 0 && (
                             <button
                               type="button"
-                              onClick={() => addSet(selected.key)}
-                              aria-label="+ Agregar serie"
-                              className="flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
+                              onClick={() =>
+                                updateSet(selected.key, pendingIdx, {
+                                  ...pendingEntry,
+                                  weight: matchSource.weight,
+                                  reps: matchSource.reps,
+                                })
+                              }
+                              className="py-1 text-xs font-medium text-neutral-400 transition-opacity active:opacity-70"
                               style={{
-                                background: SOLID.popover,
-                                borderColor: GLASS.border,
+                                background: "transparent",
+                                border: "none",
+                                cursor: "pointer",
                               }}
                             >
-                              <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                              Agregar serie
+                              Igualar anterior
                             </button>
-                          </div>
+                          )}
                         </div>
                       );
                     })()}

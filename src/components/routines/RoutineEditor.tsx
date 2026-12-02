@@ -302,7 +302,15 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   const { userId } = useOutletContext<WorkspaceOutletContext>();
   const reducedMotion = useReducedMotion();
 
-  const [mode, setMode] = useState<EditorMode>("single");
+  const initialDraftRef = useRef<RoutineDraftV2 | null>(null);
+  if (routine && initialDraftRef.current === null) {
+    initialDraftRef.current = draftFromRoutine(routine as unknown as never);
+  }
+  const initialDraft = initialDraftRef.current;
+
+  const [mode, setMode] = useState<EditorMode>(() =>
+    initialDraft?.mode === "weekly" ? "weekly" : "single",
+  );
   const [title, setTitle] = useState(routine?.title ?? "Rutina Cronos");
   const [activeDayIndex, setActiveDayIndex] = useState(0);
   const [selectorOpen, setSelectorOpen] = useState(false);
@@ -315,6 +323,8 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   const [isDirty, setIsDirty] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "dirty" | "error">("idle");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSavingRef = useRef(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Activa modo inmersivo antes del primer pintado para ocultar por completo MobileNav y Cronos IA
@@ -324,10 +334,9 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   }, []);
 
   const [days, setDays] = useState<RoutineDay[]>(() => {
-    if (routine) {
-      const draft = draftFromRoutine(routine as unknown as never);
-      const draftDays = Array.isArray(draft.days) ? draft.days : [];
-      if (draft.mode === "weekly" || draftDays.length === 7) {
+    if (initialDraft) {
+      const draftDays = Array.isArray(initialDraft.days) ? initialDraft.days : [];
+      if (initialDraft.mode === "weekly" || draftDays.length === 7) {
         return Array.from({ length: 7 }, (_, i) => {
           const day = draftDays[i] ?? draftDays.find((d) => d.weekday === i);
           return day && Array.isArray(day.exercises)
@@ -461,19 +470,22 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   }, [isDirty, onClose]);
 
   const handleSave = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || !canSave || isSavingRef.current) return;
     // Normalizar título: vacío → fallback por modo.
     const finalTitle = title.trim() || (mode === "weekly" ? "Rutina Cronos Semanal" : "Rutina Cronos");
-    // Normalizar días: garantir kind consistente con exercises.length.
+    // Normalizar días: garantizar kind consistente con exercises.length.
     const normalizedDays = normalizeDays(safeDays);
     const draft: RoutineDraftV2 = {
       draftKey: draftKeyRef.current,
       id: routine?.id ?? null,
       title: finalTitle,
-      description: "",
+      description: initialDraft?.description ?? "",
       mode: mode === "weekly" ? "weekly" : "single",
-      days: normalizedDays.map((d) => ({ ...d, exercises: Array.isArray(d.exercises) ? d.exercises.map((e) => ({ ...e })) : [] })),
-      snapshot: null,
+      days: normalizedDays.map((d) => ({
+        ...d,
+        exercises: Array.isArray(d.exercises) ? d.exercises.map((e) => ({ ...e })) : [],
+      })),
+      snapshot: routine?.id ? (initialDraft?.snapshot ?? null) : null,
     };
     const problems = validateDraft(draft);
     if (problems.length > 0) {
@@ -482,29 +494,38 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
       console.warn("[RoutineEditor] handleSave validation failed", problems);
       return;
     }
+    isSavingRef.current = true;
+    setIsSubmitting(true);
     setSaveError(null);
     setSaveStatus("saving");
     try {
-      const result = await saveRoutine(userId, draft, "editor");
+      const savePromise = saveRoutine(userId, draft, "editor");
+      // Ejecutar de inmediato al confirmar con botón (sin esperar los 800 ms de debounce)
+      void flushSave(draft.draftKey);
+      const result = await savePromise;
       if (!result.ok) {
-        const msg = "Error al guardar: " + result.error;
+        const reason = result.detail?.trim() || result.error;
+        const msg = `Error al guardar: ${reason}`;
         setSaveError(msg);
-        console.warn("[RoutineEditor] handleSave saveRoutine failed", result.error);
+        console.warn("[RoutineEditor] handleSave saveRoutine failed", result);
         setSaveStatus("error");
         return;
       }
-      await flushSave(draft.draftKey);
       setIsDirty(false);
       setSaveStatus("idle");
       onSave?.(result);
       hapticSuccess();
-    } catch {
-      const msg = "Error inesperado al guardar la rutina.";
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
+      const msg = `Error inesperado al guardar la rutina${detail}.`;
       setSaveError(msg);
-      console.warn("[RoutineEditor] handleSave threw an exception");
+      console.warn("[RoutineEditor] handleSave threw an exception", err);
       setSaveStatus("error");
+    } finally {
+      isSavingRef.current = false;
+      setIsSubmitting(false);
     }
-  }, [userId, canSave, title, mode, safeDays, routine?.id, onSave]);
+  }, [userId, canSave, title, mode, safeDays, routine?.id, initialDraft, onSave]);
 
   useEffect(() => {
     const unsub = subscribeSave(draftKeyRef.current, setSaveStatus);
@@ -2362,26 +2383,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={!canSave || saveStatus === "saving"}
-          aria-label={canSave ? "Guardar rutina" : "Guardar rutina (requiere al menos un ejercicio)"}
-          className="inline-flex items-center justify-center px-3 py-1.5 text-[11px] font-bold shrink-0 rounded-full uppercase"
-          style={{
-            border: "none",
-            background: canSave ? ACCENT.base : "#1C1C1E",
-            color: canSave ? TEXT.primary : TEXT.tertiary,
-            letterSpacing: "0.4px",
-            cursor: canSave ? "pointer" : "not-allowed",
-            boxShadow: canSave ? `0 2px 10px ${ACCENT.glow}` : "none",
-            whiteSpace: "nowrap",
-            touchAction: "manipulation",
-            transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.easeOut}`,
-          }}
-        >
-          {saveStatus === "saving" ? "Guardando…" : "Guardar"}
-        </button>
+        <div className="w-[74px] shrink-0" aria-hidden="true" />
       </header>
 
       <main
@@ -2429,7 +2431,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
         )}
       </main>
 
-      {/* Sticky mobile bottom save dock — limpio, sin solaparse con MobileNav ni Cronos IA */}
+      {/* Único botón de guardado en el dock inferior fijo — sin duplicados en la cabecera */}
       {canSave && (
         <div
           style={{
@@ -2448,7 +2450,8 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             <button
               type="button"
               onClick={handleSave}
-              disabled={saveStatus === "saving"}
+              disabled={!canSave || isSubmitting || saveStatus === "saving"}
+              aria-label={canSave ? "Guardar rutina" : "Guardar rutina (requiere al menos un ejercicio)"}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -2463,13 +2466,14 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 color: "#FFFFFF",
                 fontSize: "14px",
                 fontWeight: 700,
-                cursor: saveStatus === "saving" ? "wait" : "pointer",
+                cursor: isSubmitting || saveStatus === "saving" ? "wait" : "pointer",
+                opacity: isSubmitting || saveStatus === "saving" ? 0.78 : 1,
                 boxShadow: `0 4px 16px ${ACCENT.glow}`,
                 touchAction: "manipulation",
               }}
             >
               <span>
-                {saveStatus === "saving"
+                {isSubmitting || saveStatus === "saving"
                   ? "Guardando rutina…"
                   : `Guardar ${title.trim() || "Rutina Cronos"}`}
               </span>

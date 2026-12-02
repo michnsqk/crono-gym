@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @vitest-environment jsdom
  *
  * `ActiveWorkout` is the container where the logger's promises are kept: that a
@@ -227,7 +227,9 @@ function kindChip(n: number, _label: string): HTMLElement {
 }
 
 function removeButton(n: number): HTMLElement {
-  return within(setRow(n)).getByLabelText(`Eliminar serie ${n}`);
+  fireEvent.click(kindChip(n, SET_TYPE_LABELS.normal));
+  const dialog = screen.getByRole("dialog", { name: "Selector de tipo de serie" });
+  return within(dialog).getByLabelText(`Eliminar serie ${n}`);
 }
 
 function completeButton(n: number): HTMLElement {
@@ -796,11 +798,13 @@ describe("ActiveWorkout previous session", () => {
     expect(screen.getByText(/^Ant: 220.5×5/)).toBeTruthy();
   });
 
-  it("can fill a set from the previous values", () => {
+  it("can fill a set from the previous values via the set contextual menu", () => {
     globalThis.__cronosPerformance = trained;
     renderWorkout();
+    fireEvent.click(kindChip(1, SET_TYPE_LABELS.normal));
+    const dialog = screen.getByRole("dialog", { name: "Selector de tipo de serie" });
     fireEvent.click(
-      within(setRow(1)).getByRole("button", {
+      within(dialog).getByRole("button", {
         name: /Rellenar con valores anteriores:/,
       }),
     );
@@ -845,15 +849,15 @@ describe("ActiveWorkout gym settings entry point", () => {
  *
  * The order is the point: the demonstration and the load recommendation are what
  * the athlete needs before touching a set, so they come before the table and the
- * actions live in one dock instead of three stacked blocks.
+ * primary actions live in one compact 3-button dock while secondary tools open
+ * cleanly in an iOS bottom sheet.
  */
 describe("ActiveWorkout layout", () => {
   it("shows the demonstration, then the recommendation, then the set table", () => {
     renderWorkout();
 
-    // The stage is the block that owns the dock; the demo itself may have no
-    // image in jsdom, but the dock is always there.
-    const stage = screen.getByRole("button", { name: "Demo" }).closest("section");
+    const dock = screen.getByRole("toolbar", { name: "Acciones del ejercicio" });
+    const stage = dock.closest("section");
     expect(stage).not.toBeNull();
     expect(stage?.querySelector("h2")?.textContent).toMatch(/Sentadilla/i);
 
@@ -869,27 +873,87 @@ describe("ActiveWorkout layout", () => {
     ).toBeTruthy();
   });
 
-  it("keeps the exercise actions in one dock, together with the progress", () => {
+  it("keeps the exercise dock compact with 3 primary actions and opens secondary tools in an iOS sheet", () => {
     renderWorkout();
 
-    const demo = screen.getByRole("button", { name: "Demo" });
-    const change = screen.getByRole("button", { name: "Cambiar" });
-    const dock = demo.parentElement;
+    const dock = screen.getByRole("toolbar", { name: "Acciones del ejercicio" });
+    const dockButtons = within(dock).getAllByRole("button");
+    expect(dockButtons).toHaveLength(3);
+    expect(dock.textContent).toContain("/ 3 series");
+    expect(dock.className).toContain("rounded-full");
+    expect(within(dock).getByRole("button", { name: /Ajustar descanso/ })).toBeTruthy();
+    expect(within(dock).getByRole("button", { name: "Calculadora de discos" })).toBeTruthy();
+    const moreBtn = within(dock).getByRole("button", { name: "Más herramientas" });
+    expect(moreBtn).toBeTruthy();
 
-    expect(dock).not.toBeNull();
-    expect(dock).toBe(change.parentElement);
-    expect(dock?.textContent).toContain("/ 3 series");
-    expect(dock?.className).toContain("rounded-full");
-    // The guide is one more control of the dock, not a bar of its own.
-    expect(within(dock as HTMLElement).getByRole("button", { name: SET_LOGGER_LABELS.guideAriaLabel })).toBeTruthy();
+    // Secondary actions live inside the Más bottom sheet, not cluttering the dock
+    expect(screen.queryByRole("dialog", { name: "Herramientas del ejercicio" })).toBeNull();
+    fireEvent.click(moreBtn);
+    const toolsSheet = screen.getByRole("dialog", { name: "Herramientas del ejercicio" });
+    expect(within(toolsSheet).getByRole("button", { name: "Demo" })).toBeTruthy();
+    expect(within(toolsSheet).getByRole("button", { name: "Avance" })).toBeTruthy();
+    expect(within(toolsSheet).getByRole("button", { name: "Cambiar" })).toBeTruthy();
+    expect(within(toolsSheet).getByRole("button", { name: "+ Calentamiento (W)" })).toBeTruthy();
+    expect(within(toolsSheet).getByRole("button", { name: "Postura / Agarre" })).toBeTruthy();
+    expect(
+      within(toolsSheet).getByRole("button", { name: SET_LOGGER_LABELS.guideAriaLabel }),
+    ).toBeTruthy();
+    expect(
+      within(toolsSheet).getByRole("button", { name: "Pedir Spot o ayuda al coach en piso" }),
+    ).toBeTruthy();
+    expect(
+      within(toolsSheet).getByRole("button", { name: "Reportar falla en esta máquina" }),
+    ).toBeTruthy();
   });
 
-  it("opens the set-type guide from the dock", () => {
+  it("opens the set-type guide from the Más tools sheet", () => {
     renderWorkout();
 
-    fireEvent.click(screen.getByRole("button", { name: SET_LOGGER_LABELS.guideAriaLabel }));
+    fireEvent.click(screen.getByRole("button", { name: "Más herramientas" }));
+    const toolsSheet = screen.getByRole("dialog", { name: "Herramientas del ejercicio" });
+    fireEvent.click(
+      within(toolsSheet).getByRole("button", { name: SET_LOGGER_LABELS.guideAriaLabel }),
+    );
 
     expect(screen.getByText(SET_TYPE_GUIDES.warmup)).toBeTruthy();
+  });
+
+  it("keeps each set row on 1 clean line and places RPE + delete inside the # contextual sheet", () => {
+    renderWorkout();
+
+    // No repeated per-set Discos, RPE or delete buttons inline on each row
+    const row1 = setRow(1);
+    expect(within(row1).queryByRole("button", { name: /Calcular discos/i })).toBeNull();
+    expect(within(row1).queryByRole("button", { name: /Eliminar serie/i })).toBeNull();
+    expect(within(row1).getAllByRole("button")).toHaveLength(2); // # badge + ✓ check
+
+    // Tapping # opens contextual menu with RPE options and Eliminar serie
+    fireEvent.click(kindChip(1, SET_TYPE_LABELS.normal));
+    const dialog = screen.getByRole("dialog", { name: "Selector de tipo de serie" });
+    const rpe8 = within(dialog).getByRole("button", { name: "RPE 8 serie 1" });
+    fireEvent.click(rpe8);
+    expect(rpe8.getAttribute("aria-pressed")).toBe("true");
+    expect(within(dialog).getByRole("button", { name: "Eliminar serie 1" })).toBeTruthy();
+  });
+
+  it("renders PreWorkoutCheckinCard as a collapsed 1-line banner and opens the sheet on demand", () => {
+    renderWorkout();
+
+    // Collapsed 1-line banner instead of the giant expanded form
+    expect(screen.getByLabelText("Banner de check-in rápido")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Check-in rápido pre-entreno" })).toBeNull();
+    expect(screen.queryByText("Energía (1–5)")).toBeNull();
+
+    // Tapping opens the quick check-in iOS sheet
+    fireEvent.click(screen.getByRole("button", { name: "Abrir check-in rápido de 5 segundos" }));
+    const sheet = screen.getByRole("dialog", { name: "Check-in rápido pre-entreno" });
+    expect(within(sheet).getByText("Energía (1–5)")).toBeTruthy();
+
+    // Closing returns to the banner and Omitir hides it completely
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cerrar check-in" }));
+    expect(screen.queryByRole("dialog", { name: "Check-in rápido pre-entreno" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Omitir check-in previo" }));
+    expect(screen.queryByLabelText("Banner de check-in rápido")).toBeNull();
   });
 
   it("collapses the recommendation to one line once the load is applied", () => {
@@ -913,15 +977,25 @@ describe("ActiveWorkout colour hygiene", () => {
       .join(" ");
   }
 
-  it("carries no raw colour literal in any class attribute", () => {
+  it("carries no raw colour literal in any class attribute (including bottom sheets)", () => {
     // `text-[#f5a524]` is the usual way a hue sneaks back in without anyone
     // touching the token table, so the literal is checked for directly.
     const { container } = renderWorkout();
+    expect(classNames(container)).not.toMatch(/(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i);
+
+    // Open Más tools sheet and re-check
+    fireEvent.click(screen.getByRole("button", { name: "Más herramientas" }));
+    expect(classNames(container)).not.toMatch(/(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i);
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar herramientas" }));
+
+    // Open Check-in sheet and re-check
+    fireEvent.click(screen.getByRole("button", { name: "Abrir check-in rápido de 5 segundos" }));
     expect(classNames(container)).not.toMatch(/(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i);
   });
 
   it("leaves only the neutral ramp as a colour utility", () => {
     const { container } = renderWorkout();
+    fireEvent.click(screen.getByRole("button", { name: "Más herramientas" }));
     const families = [
       ...new Set((classNames(container).match(TAILWIND_COLOR_UTILITIES) ?? []).map((u) => u.split("-")[0])),
     ];
@@ -1047,18 +1121,19 @@ describe("ActiveWorkout supersets", () => {
   });
 });
 
-describe("1-hand quick-adjust bar and live PR pill", () => {
-  it("nudges pending set weight and reps with 1-hand quick buttons and shows Nuevo PR badge", () => {
+describe("compact set footer and live PR pill", () => {
+  it("omits the 4-button quick-adjust bar, keeps + Agregar serie + subtle Igualar anterior, and shows Nuevo PR badge", () => {
+    globalThis.__cronosPerformance = {
+      squat: { ...EMPTY_PERFORMANCE, bestSet: { weight: 80, reps: 6, rpe: 8, is_warmup: false } },
+    };
     renderWorkout(planned(null, 2));
 
-    const quickBar = screen.getByRole("group", { name: "Ajuste rápido a una mano" });
-    const buttons = within(quickBar).getAllByRole("button");
-    // [0]: -2.5 kg, [1]: +2.5 kg, [2]: -1 rep, [3]: +1 rep
-    fireEvent.click(buttons[1]);
-    fireEvent.click(buttons[3]);
+    expect(screen.queryByRole("group", { name: "Ajuste rápido a una mano" })).toBeNull();
+    expect(addSetButton()).toBeTruthy();
 
-    expect((weightField(1) as HTMLInputElement).value).toBe("2.5");
-    expect(Number((repsField(1) as HTMLInputElement).value)).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByRole("button", { name: "Igualar anterior" }));
+    expect((weightField(1) as HTMLInputElement).value).toBe("80");
+    expect((repsField(1) as HTMLInputElement).value).toBe("6");
 
     fireEvent.change(weightField(1), { target: { value: "100" } });
     fireEvent.change(repsField(1), { target: { value: "8" } });

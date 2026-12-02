@@ -89,6 +89,7 @@ let fixture: {
   routineData?: { id: string } | null;
   verifyTitle?: string | null;
   ownershipRoutineId?: string | null;
+  existingExerciseIds?: string[] | null;
 } = {};
 let writes: Write[] = [];
 
@@ -133,9 +134,9 @@ vi.mock("@lib/supabase", () => ({
 
       builder.then = (resolve: (value: unknown) => void) => {
         // Granular failure control
-        const failTable = fixture.failOn ? fixture.failOn === table : false;
-        const failOp = fixture.failOp ? op === fixture.failOp : false;
-        if ((failTable || failOp) && (fixture.failOp ? failOp : failTable)) {
+        const matchesTable = fixture.failOn ? fixture.failOn === table : true;
+        const matchesOp = fixture.failOp ? op === fixture.failOp : true;
+        if ((fixture.failOn || fixture.failOp) && matchesTable && matchesOp) {
           return resolve({ data: null, error: { message: "rechazado" } });
         }
 
@@ -144,6 +145,36 @@ vi.mock("@lib/supabase", () => ({
           const v = values as Record<string, unknown>;
           if (v.user_id !== fixture.userId) {
             return resolve({ data: null, error: { message: "invalid user_id" } });
+          }
+        }
+
+        // FK simulation against public.exercises when configured by a test
+        if (table === "exercises" && op === "select" && Array.isArray(fixture.existingExerciseIds)) {
+          const inFilter = filters.find((f) => f[0] === "in");
+          const requested = Array.isArray(inFilter?.[2]) ? (inFilter[2] as string[]) : [];
+          const existing = new Set(fixture.existingExerciseIds);
+          const matched = requested.filter((id) => existing.has(id)).map((id) => ({ id }));
+          return resolve({ data: matched, error: null });
+        }
+
+        if (
+          table === "routine_exercises" &&
+          op === "upsert" &&
+          Array.isArray(fixture.existingExerciseIds)
+        ) {
+          const existing = new Set(fixture.existingExerciseIds);
+          const rows = Array.isArray(values) ? (values as Array<{ exercise_id?: string }>) : [];
+          const invalid = rows.find((r) => r.exercise_id && !existing.has(r.exercise_id));
+          if (invalid) {
+            return resolve({
+              data: null,
+              error: {
+                code: "23503",
+                message:
+                  'insert or update on table "routine_exercises" violates foreign key constraint "routine_exercises_exercise_id_fkey"',
+                details: `Key (exercise_id)=(${invalid.exercise_id}) is not present in table "exercises".`,
+              },
+            });
           }
         }
 
@@ -192,16 +223,13 @@ vi.mock("@lib/supabase", () => ({
           });
         }
 
-        // routine_exercises select for verify save (return upserted rows)
+        // routine_exercises select for verify save (return last upserted rows)
         if (table === "routine_exercises" && op === "select") {
-          const lastUpsert = writes.find((w) => w.table === "routine_exercises" && w.op === "upsert");
+          const lastUpsert = writes
+            .filter((w) => w.table === "routine_exercises" && w.op === "upsert")
+            .at(-1);
           const rows = lastUpsert ? (lastUpsert.values as Record<string, unknown>[]) : [];
           return resolve({ data: rows, error: null });
-        }
-
-        // routine_exercises select for cleanup
-        if (table === "routine_exercises" && op === "select") {
-          return resolve({ data: [], error: null });
         }
 
         // Delete for cleanup
@@ -236,7 +264,9 @@ function routineUpdateValues() {
 }
 
 function exerciseRows() {
-  const w = writes.find((w) => w.table === "routine_exercises" && w.op === "upsert");
+  const w = writes
+    .filter((item) => item.table === "routine_exercises" && item.op === "upsert")
+    .at(-1);
   return (w?.values as Record<string, unknown>[]) ?? [];
 }
 
@@ -251,6 +281,7 @@ async function runSave(
     routineData?: { id: string } | null;
     verifyTitle?: string | null;
     ownershipRoutineId?: string | null;
+    existingExerciseIds?: string[] | null;
   } = {},
 ): Promise<ReturnType<typeof saveRoutine>> {
   Object.assign(fixture, { userId, ...fix });
@@ -291,7 +322,7 @@ describe("saveRoutine · camino feliz", () => {
       { userId: "otro-usuario", existingDescription: "desc" },
     );
 
-    expect(result).toEqual({ ok: false, error: "save_failed" });
+    expect(result).toMatchObject({ ok: false, error: "save_failed", detail: "invalid user_id" });
   });
 
   it("escribe ejercicios con day_index = day.order", async () => {
@@ -373,7 +404,7 @@ describe("saveRoutine · camino feliz", () => {
       { existingDescription: "desc" },
     );
 
-    expect(result).toEqual({ ok: false, error: "validation" });
+    expect(result).toMatchObject({ ok: false, error: "validation", detail: "missingRowId" });
   });
 
   it("verifySave pasa aunque los días del draft no vengan ordenados por day_index (compara por rowId)", async () => {
@@ -620,7 +651,7 @@ describe("saveRoutine · rutina existente", () => {
       { existingDescription: '{"v":1,"text":"desc-v1","mode":"single","days":[]}' },
     );
 
-    expect(result).toEqual({ ok: false, error: "validation" });
+    expect(result).toMatchObject({ ok: false, error: "validation", detail: "missingSnapshot" });
   });
 
   it("edita una rutina existente con sobre JSON: snapshot igual al sobre de BD → ok", async () => {
@@ -767,10 +798,10 @@ describe("saveRoutine · fallos", () => {
       { failOn: "routines", routineData: null },
     );
 
-    expect(result).toEqual({ ok: false, error: "not_found" });
+    expect(result).toMatchObject({ ok: false, error: "not_found", detail: "rechazado" });
   });
 
-  it("retorna save_failed si el upsert de la rutina falla", async () => {
+  it("retorna save_failed con detalle real si el upsert de la rutina falla", async () => {
     const result = await runSave(
       "user-1",
       makeDraft({
@@ -782,10 +813,10 @@ describe("saveRoutine · fallos", () => {
       { failOp: "upsert", existingDescription: "desc" },
     );
 
-    expect(result).toEqual({ ok: false, error: "save_failed" });
+    expect(result).toMatchObject({ ok: false, error: "save_failed", detail: "rechazado" });
   });
 
-  it("retorna verify_failed si el título al verificar no coincide", async () => {
+  it("retorna verify_failed con detalle si el título al verificar no coincide", async () => {
     const result = await runSave(
       "user-1",
       makeDraft({
@@ -797,7 +828,11 @@ describe("saveRoutine · fallos", () => {
       { existingDescription: "", verifyTitle: "Fuerza" },
     );
 
-    expect(result).toEqual({ ok: false, error: "verify_failed" });
+    expect(result).toMatchObject({
+      ok: false,
+      error: "verify_failed",
+      detail: expect.stringContaining("título"),
+    });
   });
 
   it("nunca lanza aunque supabase falle", async () => {
@@ -812,7 +847,80 @@ describe("saveRoutine · fallos", () => {
         }),
         { failOp: "upsert", existingDescription: "desc" },
       ),
-    ).resolves.toEqual({ ok: false, error: "save_failed" });
+    ).resolves.toMatchObject({ ok: false, error: "save_failed", detail: "rechazado" });
+  });
+
+  it("resuelve automáticamente ejercicios cg-mach-* (ej. Jalón Pull) ante error FK 23503 hacia IDs canónicos en public.exercises", async () => {
+    const dayId = uid();
+    const pullDraft = makeDraft({
+      id: null,
+      title: "Jalón (Pull)",
+      description: "",
+      days: [
+        {
+          id: dayId,
+          order: 0,
+          weekday: null,
+          label: "",
+          kind: "training",
+          exercises: [
+            {
+              exercise: {
+                ...ex("cg-mach-0023"),
+                gif_url: "videos/2330-LEprlgG.gif",
+                body_part: "back",
+                target: "lats",
+              },
+              rowId: uid(),
+              target_sets: 3,
+              rest_seconds: 90,
+              order_index: 0,
+              target_reps_min: 8,
+              target_reps_max: 12,
+            },
+            {
+              exercise: {
+                ...ex("cg-mach-0014"),
+                gif_url: "videos/0571-w2oRpuH.gif",
+                body_part: "back",
+                target: "upper back",
+              },
+              rowId: uid(),
+              target_sets: 3,
+              rest_seconds: 90,
+              order_index: 1,
+              target_reps_min: 8,
+              target_reps_max: 12,
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = await runSave("user-1", pullDraft, {
+      verifyTitle: "Jalón (Pull)",
+      existingExerciseIds: ["2330", "0571"],
+    });
+
+    expect(result).toEqual({ ok: true, routineId: expect.any(String) });
+    const rows = exerciseRows();
+    expect(rows.map((r) => r.exercise_id)).toEqual(["2330", "0571"]);
+  });
+
+  it("limpia la rutina recién creada y expone el detalle real si routine_exercises falla sin fallback", async () => {
+    const result = await runSave(
+      "user-1",
+      makeDraft({
+        id: null,
+        title: "Fuerza",
+        description: "",
+        days: [trainingDay("Lunes", 0, 1)],
+      }),
+      { failOn: "routine_exercises", failOp: "upsert" },
+    );
+
+    expect(result).toMatchObject({ ok: false, error: "save_failed", detail: "rechazado" });
+    expect(writes.some((w) => w.table === "routines" && w.op === "delete")).toBe(true);
   });
 
   it("dos guardados rápidos de un draft nuevo crean una sola rutina y ambas promesas se resuelven", async () => {
@@ -880,7 +988,7 @@ describe("saveRoutine · fallos", () => {
     // Primer intento: fallo de red en el upsert de rutina
     Object.assign(fixture, { failOp: "upsert", existingDescription: "desc" });
     const r1 = await saveRoutine("user-1", draft);
-    expect(r1).toEqual({ ok: false, error: "save_failed" });
+    expect(r1).toMatchObject({ ok: false, error: "save_failed", detail: "rechazado" });
 
     // El primer intento asignó draft.id aunque falló; resetear para reintentar como creación
     draft.id = null;

@@ -182,11 +182,12 @@ export function newDraftKey(): string {
  * Captura siempre un snapshot con todas las filas tal como llegaron.
  */
 export function draftFromRoutine(routine: RoutineWithExercises): RoutineDraftV2 {
-  const { text, meta } = parseRoutineMeta(routine.description ?? "");
+  const rawDescription = routine.rawDescription ?? routine.description ?? "";
+  const { text, meta } = parseRoutineMeta(rawDescription);
 
   const snapshot: LoadedRoutineSnapshot = {
     title: routine.title,
-    description: routine.description ?? "",
+    description: rawDescription,
     rows: routine.exercises.map((ex) => ({
       rowId: ex.rowId,
       exerciseId: ex.exercise.id,
