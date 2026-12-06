@@ -120,6 +120,12 @@ const LazyReceptionCheckinPage = lazy(() =>
   })),
 );
 
+const LazyInstallPwaPage = lazy(() =>
+  import("@/components/pwa/InstallPwaPage").then((mod) => ({
+    default: mod.InstallPwaPage,
+  })),
+);
+
 /**
  * The dev-only component catalog and the coach-portal preview.
  *
@@ -202,6 +208,14 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<LoadingSpinner label="Cargando rutina compartida…" />}>
             <LazySharedRoutinePage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "/instalar",
+        element: (
+          <Suspense fallback={<LoadingSpinner label="Preparando instalación…" />}>
+            <LazyInstallPwaPage />
           </Suspense>
         ),
       },

@@ -29,8 +29,9 @@ const SHELL = [
   "/",
   "/index.html",
   "/manifest.json",
+  "/logo.jpg",
   "/icons/icon-192.png",
-  "/icons/apple-touch-icon.png",
+  "/icons/icon-512.png",
   "/fonts/inter-latin.woff2",
   "/fonts/jetbrains-mono-latin.woff2",
 ];

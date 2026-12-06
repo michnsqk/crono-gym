@@ -15,6 +15,9 @@ import QRCode from "qrcode";
 import { supabase } from "@lib/supabase";
 import { equipmentMap } from "@/data/equipmentMap";
 import { MACHINE_GUIDE_CATALOG } from "@/data/machineGuideCatalog";
+import { getMachineExerciseCount } from "@/lib/catalog/machineExercisesResolver";
+import { resolveMediaUrl } from "@/lib/media/mediaResolver";
+import { CRONOS_ATTACHMENTS_GUIDE } from "@/lib/workout/biomechanicalGripStance";
 import { downloadCsvFile, escapeCsvCell } from "@/utils/workoutCsvCodec";
 
 export type GymServiceMode = "active" | "warning_day5" | "paused_day7";
@@ -539,19 +542,38 @@ export function openPrintableMachineQrSheet(baseOrigin?: string): void {
   const w = window.open("", "_blank");
   if (!w) return;
 
+  const stations = Object.values(equipmentMap)
+    .filter((entry) => entry.id !== "CG-EQP-0058" && entry.views.length > 0)
+    .sort((a, b) => a.id.localeCompare(b.id));
+
   w.document.write(
-    "<!doctype html><html lang='es'><head><meta charset='utf-8'/><title>Generando QRs Cronos Gym...</title></head><body style='font-family:system-ui,sans-serif;padding:24px;'>Generando códigos QR oficiales de las 31 máquinas de Cronos Gym...</body></html>",
+    `<!doctype html><html lang='es'><head><meta charset='utf-8'/><title>Generando QRs Cronos Gym...</title></head><body style='font-family:system-ui,sans-serif;padding:24px;'>Generando códigos QR oficiales de las ${stations.length} máquinas y estaciones de Cronos Gym...</body></html>`,
+  );
+
+  const guideById = new Map(MACHINE_GUIDE_CATALOG.map((m) => [m.equipmentId.toUpperCase(), m]));
+  const attachmentById = new Map(
+    CRONOS_ATTACHMENTS_GUIDE.map((a) => [a.equipmentId.toUpperCase(), a]),
   );
 
   void (async () => {
     const cards = await Promise.all(
-      MACHINE_GUIDE_CATALOG.map(async (m) => {
-        const url = `${origin}/maquina/${encodeURIComponent(m.equipmentId)}`;
+      stations.map(async (entry) => {
+        const idUpper = entry.id.toUpperCase();
+        const url = `${origin}/maquina/${encodeURIComponent(entry.id)}`;
+        const guide = guideById.get(idUpper);
+        const attachment = attachmentById.get(idUpper);
+        const name = guide?.name ?? attachment?.name ?? entry.name;
+        const group = guide?.group ?? (attachment ? "Maneral / Accesorio" : "Estación Cronos Gym");
+        const count = getMachineExerciseCount(entry.id);
+        const photoPath = resolveMediaUrl(entry.views[0]?.src ?? "");
+        const photoUrl = photoPath.startsWith("http") ? photoPath : `${origin}${photoPath}`;
+
         let qrDataUrl = "";
         try {
           qrDataUrl = await QRCode.toDataURL(url, {
-            width: 220,
+            width: 240,
             margin: 1,
+            errorCorrectionLevel: "H",
             color: { dark: "#000000", light: "#FFFFFF" },
           });
         } catch {
@@ -559,10 +581,13 @@ export function openPrintableMachineQrSheet(baseOrigin?: string): void {
         }
         return `
       <div class="card">
-        <div class="brand">CRONOS GYM · ESCANEA PARA VER EJERCICIOS Y GIFS</div>
-        ${qrDataUrl ? `<img class="qr" src="${qrDataUrl}" alt="QR ${m.equipmentId}" />` : ""}
-        <div class="name">${m.name}</div>
-        <div class="group">${m.group} · ${m.equipmentId}</div>
+        <div class="brand">CRONOS GYM · ESCANEA PARA VER FOTO Y ${count} EJERCICIOS</div>
+        <div class="media-row">
+          ${photoUrl ? `<img class="photo" src="${photoUrl}" alt="${name}" />` : ""}
+          ${qrDataUrl ? `<img class="qr" src="${qrDataUrl}" alt="QR ${entry.id}" />` : ""}
+        </div>
+        <div class="name">${name}</div>
+        <div class="group">${group} · ${entry.id}</div>
         <div class="url">${url}</div>
       </div>`;
       }),
@@ -572,19 +597,21 @@ export function openPrintableMachineQrSheet(baseOrigin?: string): void {
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <title>Cronos Gym · QRs Maquinaria (${MACHINE_GUIDE_CATALOG.length} máquinas)</title>
+  <title>Cronos Gym · QRs Maquinaria (${stations.length} estaciones)</title>
   <style>
     body { font-family: system-ui, sans-serif; margin: 20px; color: #111; }
     .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 2px solid #e11d48; }
     .toolbar h1 { font-size: 18px; margin: 0; }
     .print-btn { background: #e11d48; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-weight: 700; cursor: pointer; }
-    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-    .card { border: 2px solid #111; border-radius: 14px; padding: 12px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
-    .brand { font-size: 9px; font-weight: 800; letter-spacing: 0.08em; color: #e11d48; margin-bottom: 6px; }
-    .qr { width: 150px; height: 150px; display: block; margin: 0 auto 6px; }
-    .name { font-size: 13px; font-weight: 800; margin-bottom: 2px; }
-    .group { font-size: 10px; font-weight: 600; color: #444; margin-bottom: 4px; }
-    .url { font-size: 8px; color: #666; word-break: break-all; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .card { border: 2px solid #111; border-radius: 14px; padding: 10px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+    .brand { font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em; color: #e11d48; margin-bottom: 6px; }
+    .media-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; }
+    .photo { width: 68px; height: 68px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd; background: #000; }
+    .qr { width: 122px; height: 122px; display: block; }
+    .name { font-size: 12px; font-weight: 800; margin-bottom: 2px; }
+    .group { font-size: 10px; font-weight: 600; color: #444; margin-bottom: 3px; }
+    .url { font-size: 7.5px; color: #666; word-break: break-all; }
     @media print {
       .toolbar { display: none; }
       body { margin: 8px; }
@@ -593,7 +620,7 @@ export function openPrintableMachineQrSheet(baseOrigin?: string): void {
 </head>
 <body>
   <div class="toolbar">
-    <h1>Cronos Gym · Plantilla de Códigos QR (${MACHINE_GUIDE_CATALOG.length} máquinas)</h1>
+    <h1>Cronos Gym · Plantilla de Códigos QR (${stations.length} máquinas y estaciones)</h1>
     <button class="print-btn" onclick="window.print()">Imprimir / Guardar PDF</button>
   </div>
   <div class="grid">${cards.join("")}</div>

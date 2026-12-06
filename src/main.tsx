@@ -12,6 +12,7 @@ import "./design/installDesignTokens";
 import "./index.css";
 import "./styles/text-scale.css";
 import { registerServiceWorker } from "./lib/pwa/registerServiceWorker";
+import { initPwaInstallCapture } from "./lib/pwa/installPrompt";
 
 // The shell that starts without a connection. Not in development: a cached
 // module is a module that does not hot-reload.
@@ -31,6 +32,7 @@ if (import.meta.env.DEV && typeof navigator !== "undefined" && "serviceWorker" i
   });
 }
 registerServiceWorker({ enabled: !import.meta.env.DEV });
+initPwaInstallCapture();
 
 // Browser extensions (and some embedded webviews) reject with this message when
 // their content script cannot reach a background page. It is external noise the

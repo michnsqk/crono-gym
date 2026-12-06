@@ -5,15 +5,24 @@ import {
   ArrowLeft,
   Camera,
   Check,
+  Download,
   Dumbbell,
   Flame,
+  Smartphone,
   Sparkles,
 } from "lucide-react";
 import { MACHINE_GUIDE_CATALOG } from "@/data/machineGuideCatalog";
 import { CRONOS_ATTACHMENTS_GUIDE } from "@/lib/workout/biomechanicalGripStance";
 import { equipmentMap } from "@/data/equipmentMap";
-import { CRONOS_MACHINERY_EXERCISES } from "@/lib/catalog/machinerySeedExercises";
+import { getExercisesForMachine } from "@/lib/catalog/machineExercisesResolver";
+import type { CatalogExercise } from "@/lib/catalog/types";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
+import {
+  getPwaInstallState,
+  initPwaInstallCapture,
+  promptPwaInstall,
+  subscribePwaInstall,
+} from "@/lib/pwa/installPrompt";
 import { supabase } from "@lib/supabase";
 import { submitMachineReport } from "@/services/gymOperationsService";
 import { ACCENT, GLASS, STATUS, SURFACE, TEXT } from "@/design/tokens";
@@ -25,19 +34,74 @@ const REPORT_REASONS = [
   "Ruido mecánico o desgaste",
 ] as const;
 
+const MUSCLE_GROUP_LABELS: Record<string, string> = {
+  chest: "Pecho",
+  "upper-back": "Espalda",
+  "lower-back": "Lumbar",
+  deltoids: "Hombro",
+  biceps: "Bíceps",
+  triceps: "Tríceps",
+  forearm: "Antebrazo",
+  trapezius: "Trapecio",
+  quadriceps: "Cuádriceps",
+  hamstring: "Femoral",
+  gluteal: "Glúteo",
+  calves: "Pantorrilla",
+  adductors: "Aductores",
+  abs: "Abdomen",
+  obliques: "Oblicuos",
+  neck: "Cuello",
+  cardio: "Cardio",
+};
+
+function formatMuscleFilterLabel(ex: CatalogExercise): string {
+  const key = (ex.muscle_group || "").toLowerCase();
+  return MUSCLE_GROUP_LABELS[key] || (ex.target ? ex.target : "General");
+}
+
+function extractExerciseSteps(ex: CatalogExercise, fallbackTip: string): string[] {
+  const stepList = ex.instruction_steps?.es ?? ex.instruction_steps?.en;
+  if (Array.isArray(stepList) && stepList.length > 0) {
+    return stepList.filter((s) => typeof s === "string" && s.trim().length > 0);
+  }
+  const summaryText = ex.instructions?.es ?? ex.instructions?.en;
+  if (typeof summaryText === "string" && summaryText.trim().length > 0) {
+    return [summaryText.trim()];
+  }
+  return fallbackTip ? [fallbackTip] : [];
+}
+
 export function PublicMachinePage() {
   const { equipmentId } = useParams<{ equipmentId: string }>();
   const navigate = useNavigate();
   const normalizedId = (equipmentId ?? "").trim().toUpperCase();
 
   const [userId, setUserId] = useState<string | null>(null);
+  const [lazyCatalog, setLazyCatalog] = useState<readonly CatalogExercise[] | undefined>(
+    undefined,
+  );
   const [activeViewIdx, setActiveViewIdx] = useState(0);
+  const [failedViews, setFailedViews] = useState<Record<string, boolean>>({});
+  const [failedGifIds, setFailedGifIds] = useState<Record<string, boolean>>({});
+  const [muscleFilter, setMuscleFilter] = useState<string>("ALL");
   const [expandedExId, setExpandedExId] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[0]);
   const [customReason, setCustomReason] = useState("");
   const [reportSent, setReportSent] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [canDirectInstall, setCanDirectInstall] = useState<boolean>(
+    () => getPwaInstallState().canPrompt,
+  );
+  const [isInstalledPwa, setIsInstalledPwa] = useState<boolean>(
+    () => getPwaInstallState().isInstalled,
+  );
+
+  useEffect(() => {
+    setActiveViewIdx(0);
+    setMuscleFilter("ALL");
+    setExpandedExId(null);
+  }, [normalizedId]);
 
   useEffect(() => {
     let alive = true;
@@ -47,8 +111,25 @@ export function PublicMachinePage() {
         if (alive) setUserId(data.session?.user.id ?? null);
       })
       .catch(() => undefined);
+
+    initPwaInstallCapture();
+    const unsub = subscribePwaInstall((state) => {
+      if (!alive) return;
+      setCanDirectInstall(state.canPrompt);
+      setIsInstalledPwa(state.isInstalled);
+    });
+
+    import("@/data/exercisesCatalog.json")
+      .then((mod) => {
+        if (!alive) return;
+        const rows = (mod.default ?? mod) as unknown as CatalogExercise[];
+        if (Array.isArray(rows)) setLazyCatalog(rows);
+      })
+      .catch(() => undefined);
+
     return () => {
       alive = false;
+      unsub();
     };
   }, []);
 
@@ -74,12 +155,28 @@ export function PublicMachinePage() {
   }, [attachment, equipmentEntry]);
 
   const matchingExercises = useMemo(
-    () =>
-      CRONOS_MACHINERY_EXERCISES.filter(
-        (ex) => (ex.equipment_id ?? "").toUpperCase() === normalizedId,
-      ),
-    [normalizedId],
+    () => getExercisesForMachine(normalizedId, lazyCatalog),
+    [normalizedId, lazyCatalog],
   );
+
+  const muscleFilterOptions = useMemo(() => {
+    if (matchingExercises.length <= 6) return [];
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const ex of matchingExercises) {
+      const label = formatMuscleFilterLabel(ex);
+      if (!seen.has(label)) {
+        seen.add(label);
+        options.push(label);
+      }
+    }
+    return options.length > 1 ? options : [];
+  }, [matchingExercises]);
+
+  const visibleExercises = useMemo(() => {
+    if (muscleFilter === "ALL") return matchingExercises;
+    return matchingExercises.filter((ex) => formatMuscleFilterLabel(ex) === muscleFilter);
+  }, [matchingExercises, muscleFilter]);
 
   const displayName =
     machine?.name ?? attachment?.name ?? equipmentEntry?.name ?? null;
@@ -129,6 +226,9 @@ export function PublicMachinePage() {
     );
   }
 
+  const activePhotoSrc = views[activeViewIdx] ?? views[0] ?? "";
+  const activePhotoFailed = !activePhotoSrc || Boolean(failedViews[activePhotoSrc]);
+
   const handleSubmitReport = async () => {
     const finalReason = customReason.trim() || reportReason;
     if (!finalReason || reporting) return;
@@ -148,18 +248,26 @@ export function PublicMachinePage() {
     }
   };
 
+  const handleInstallAction = async () => {
+    if (canDirectInstall) {
+      await promptPwaInstall();
+      return;
+    }
+    navigate("/instalar");
+  };
+
   return (
     <main
-      className="min-h-screen w-full px-4 pb-28 pt-4 text-white"
+      className="min-h-screen w-full max-w-full overflow-x-hidden px-4 pb-28 pt-4 text-white"
       style={{ backgroundColor: SURFACE.base }}
     >
       <div className="mx-auto max-w-2xl space-y-4">
         {/* Top bar */}
-        <header className="flex items-center justify-between gap-3">
+        <header className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => navigate(userId ? "/rutinas" : "/inicio")}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-white"
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
             style={{ backgroundColor: GLASS.fillRaised, border: `1px solid ${GLASS.border}` }}
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -167,7 +275,7 @@ export function PublicMachinePage() {
           </button>
 
           <span
-            className="rounded-full px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wider"
+            className="truncate rounded-full px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wider"
             style={{
               backgroundColor: ACCENT.subtle,
               border: `1px solid ${ACCENT.border}`,
@@ -189,120 +297,199 @@ export function PublicMachinePage() {
         </div>
 
         {/* Real Gym Equipment Gallery */}
-        {views.length > 0 && (
-          <div className="space-y-2">
-            <div
-              className="relative aspect-video w-full overflow-hidden rounded-3xl"
-              style={{ backgroundColor: SURFACE.l1, border: `1px solid ${GLASS.border}` }}
-            >
+        <div className="space-y-2">
+          <div
+            className="relative aspect-video w-full overflow-hidden rounded-3xl"
+            style={{ backgroundColor: SURFACE.l1, border: `1px solid ${GLASS.border}` }}
+          >
+            {!activePhotoFailed ? (
               <img
-                src={resolveMediaUrl(views[activeViewIdx] ?? views[0])}
+                src={resolveMediaUrl(activePhotoSrc)}
                 alt={`${displayName} vista ${activeViewIdx + 1}`}
+                onError={() =>
+                  setFailedViews((prev) => ({ ...prev, [activePhotoSrc]: true }))
+                }
                 className="h-full w-full object-contain"
               />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center">
+                <Dumbbell className="h-10 w-10" style={{ color: ACCENT.base }} aria-hidden="true" />
+                <p className="text-xs font-semibold text-white">{displayName}</p>
+                <p className="font-mono text-[11px]" style={{ color: TEXT.secondary }}>
+                  {normalizedId} · Estación Cronos Gym
+                </p>
+              </div>
+            )}
+
+            {views.length > 0 && (
               <span
-                className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold text-white"
+                className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold text-white"
                 style={{ backgroundColor: SURFACE.overlay, border: `1px solid ${GLASS.border}` }}
               >
                 <Camera className="h-3 w-3" />
                 Vista {activeViewIdx + 1} / {views.length}
               </span>
-            </div>
-
-            {views.length > 1 && (
-              <div className="flex gap-2 overflow-x-auto pb-1">
-                {views.map((src, idx) => (
-                  <button
-                    key={src}
-                    type="button"
-                    onClick={() => setActiveViewIdx(idx)}
-                    className="h-14 w-20 shrink-0 overflow-hidden rounded-xl"
-                    style={{
-                      border: idx === activeViewIdx ? `2px solid ${ACCENT.base}` : `1px solid ${GLASS.border}`,
-                      opacity: idx === activeViewIdx ? 1 : 0.65,
-                    }}
-                  >
-                    <img
-                      src={resolveMediaUrl(src)}
-                      alt={`Miniatura ${idx + 1}`}
-                      className="h-full w-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
             )}
           </div>
-        )}
 
-        {/* Target muscles & Biomechanical tip */}
-        <section
-          className="space-y-2.5 rounded-2xl p-4"
-          style={{ backgroundColor: SURFACE.l1, border: `1px solid ${GLASS.border}` }}
-        >
-          {displayMuscles.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {displayMuscles.map((muscle) => (
-                <span
-                  key={muscle}
-                  className="rounded-lg px-2.5 py-1 text-[11px] font-semibold text-white"
-                  style={{ backgroundColor: ACCENT.subtle, border: `1px solid ${ACCENT.border}` }}
+          {views.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {views.map((src, idx) => (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => setActiveViewIdx(idx)}
+                  className="h-14 w-20 shrink-0 overflow-hidden rounded-xl transition-transform duration-150 active:scale-[0.98]"
+                  style={{
+                    border:
+                      idx === activeViewIdx
+                        ? `2px solid ${ACCENT.base}`
+                        : `1px solid ${GLASS.border}`,
+                    opacity: idx === activeViewIdx ? 1 : 0.65,
+                  }}
                 >
-                  {muscle}
-                </span>
+                  <img
+                    src={resolveMediaUrl(src)}
+                    alt={`Miniatura ${idx + 1}`}
+                    onError={() =>
+                      setFailedViews((prev) => ({ ...prev, [src]: true }))
+                    }
+                    className="h-full w-full object-cover"
+                  />
+                </button>
               ))}
             </div>
           )}
-          {displayTip && (
-            <p className="text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
-              <strong className="text-white">Tip del Coach Cronos: </strong>
-              {displayTip}
-            </p>
+        </div>
+
+        {/* Target muscles & Biomechanical tip */}
+        {(displayMuscles.length > 0 || displayTip) && (
+          <section
+            className="space-y-2.5 rounded-2xl p-4"
+            style={{ backgroundColor: SURFACE.l1, border: `1px solid ${GLASS.border}` }}
+          >
+            {displayMuscles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {displayMuscles.map((muscle) => (
+                  <span
+                    key={muscle}
+                    className="rounded-lg px-2.5 py-1 text-[11px] font-semibold text-white"
+                    style={{ backgroundColor: ACCENT.subtle, border: `1px solid ${ACCENT.border}` }}
+                  >
+                    {muscle}
+                  </span>
+                ))}
+              </div>
+            )}
+            {displayTip && (
+              <p className="text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
+                <strong className="text-white">Tip del Coach Cronos: </strong>
+                {displayTip}
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* Primary CTA + Quick Install Banner for Guests */}
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                userId
+                  ? `/rutinas?machine=${encodeURIComponent(normalizedId)}`
+                  : "/inicio",
+              )
+            }
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+            style={{ backgroundColor: ACCENT.base, boxShadow: `0 4px 18px ${ACCENT.glow}` }}
+          >
+            {userId ? <Flame className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+            <span>
+              {userId
+                ? "Entrenar / Armar rutina en esta máquina"
+                : "Abrir Cronos Gym y registrar tus pesos"}
+            </span>
+          </button>
+
+          {!userId && !isInstalledPwa && (
+            <button
+              type="button"
+              onClick={() => void handleInstallAction()}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-white/10 px-4 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
+              style={{ backgroundColor: SURFACE.l2 }}
+            >
+              {canDirectInstall ? (
+                <Download className="h-3.5 w-3.5" style={{ color: ACCENT.text }} />
+              ) : (
+                <Smartphone className="h-3.5 w-3.5" style={{ color: ACCENT.text }} />
+              )}
+              <span>
+                {canDirectInstall
+                  ? "Instalar App Cronos Gym en un toque"
+                  : "Descargar / Instalar App Cronos Gym"}
+              </span>
+            </button>
           )}
-        </section>
+        </div>
 
-        {/* Primary CTA */}
-        <button
-          type="button"
-          onClick={() =>
-            navigate(
-              userId
-                ? `/rutinas?machine=${encodeURIComponent(normalizedId)}`
-                : "/inicio",
-            )
-          }
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold text-white active:scale-[0.99]"
-          style={{ backgroundColor: ACCENT.base, boxShadow: `0 4px 18px ${ACCENT.glow}` }}
-        >
-          {userId ? <Flame className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
-          <span>
-            {userId
-              ? "Entrenar / Armar rutina en esta máquina"
-              : "Únete gratis a Cronos Gym y registra tus pesos"}
-          </span>
-        </button>
+        {/* Exercises & Animated GIFs (guaranteed 5-20 per station) */}
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: TEXT.secondary }}>
+              Ejercicios disponibles (
+              <span className="font-mono tabular-nums text-white">{visibleExercises.length}</span>
+              )
+            </h2>
+          </div>
 
-        {/* Exercises & Animated GIFs */}
-        <section className="space-y-2.5">
-          <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: TEXT.secondary }}>
-            Ejercicios disponibles ({matchingExercises.length || machine?.exercises.length || attachment?.recommendedExercises.length || 0})
-          </h2>
+          {muscleFilterOptions.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Filtrar ejercicios por grupo">
+              <button
+                type="button"
+                onClick={() => setMuscleFilter("ALL")}
+                className="h-8 shrink-0 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-transform duration-150 active:scale-[0.98]"
+                style={{
+                  backgroundColor: muscleFilter === "ALL" ? ACCENT.base : SURFACE.l2,
+                  color: muscleFilter === "ALL" ? TEXT.primary : TEXT.secondary,
+                }}
+              >
+                Todos
+              </button>
+              {muscleFilterOptions.map((opt) => {
+                const active = muscleFilter === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setMuscleFilter(opt)}
+                    className="h-8 shrink-0 rounded-full px-3 text-xs font-medium whitespace-nowrap transition-transform duration-150 active:scale-[0.98]"
+                    style={{
+                      backgroundColor: active ? ACCENT.base : SURFACE.l2,
+                      color: active ? TEXT.primary : TEXT.secondary,
+                    }}
+                  >
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-          {matchingExercises.length > 0 ? (
+          {visibleExercises.length > 0 ? (
             <div className="grid gap-2.5 sm:grid-cols-2">
-              {matchingExercises.map((ex) => {
-                const gifSrc = resolveMediaUrl(ex.gif_url ?? ex.image ?? "");
+              {visibleExercises.map((ex) => {
+                const gifSrc = resolveMediaUrl(ex.gif_url || ex.image || "");
                 const expanded = expandedExId === ex.id;
-                const steps = Array.isArray(ex.instructions) && ex.instructions.length > 0
-                  ? ex.instructions
-                  : displayTip
-                    ? [displayTip]
-                    : [];
+                const steps = extractExerciseSteps(ex, displayTip);
+                const gifBroken = !gifSrc || Boolean(failedGifIds[ex.id]);
+
                 return (
                   <button
                     key={ex.id}
                     type="button"
                     onClick={() => setExpandedExId((prev) => (prev === ex.id ? null : ex.id))}
-                    className="flex flex-col gap-2.5 rounded-2xl p-3 text-left"
+                    className="flex flex-col gap-2.5 rounded-2xl p-3 text-left transition-transform duration-150 active:scale-[0.99]"
                     style={{
                       backgroundColor: SURFACE.l1,
                       border: `1px solid ${expanded ? ACCENT.border : GLASS.border}`,
@@ -310,10 +497,13 @@ export function PublicMachinePage() {
                   >
                     <div className="flex w-full items-center gap-3">
                       <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-black">
-                        {gifSrc ? (
+                        {!gifBroken ? (
                           <img
                             src={gifSrc}
                             alt={ex.name_es ?? ex.name}
+                            onError={() =>
+                              setFailedGifIds((prev) => ({ ...prev, [ex.id]: true }))
+                            }
                             className="h-full w-full object-cover"
                             loading="lazy"
                           />
@@ -343,7 +533,7 @@ export function PublicMachinePage() {
                         className="w-full space-y-2 rounded-xl p-2.5"
                         style={{ backgroundColor: GLASS.fillFaint, border: `1px solid ${GLASS.border}` }}
                       >
-                        {gifSrc && (
+                        {!gifBroken && (
                           <div className="mx-auto aspect-square w-44 overflow-hidden rounded-xl bg-black">
                             <img
                               src={gifSrc}
@@ -352,11 +542,13 @@ export function PublicMachinePage() {
                             />
                           </div>
                         )}
-                        <ol className="list-decimal space-y-1 pl-4 text-[11px] text-neutral-200">
-                          {steps.map((s, idx) => (
-                            <li key={idx}>{s}</li>
-                          ))}
-                        </ol>
+                        {steps.length > 0 && (
+                          <ol className="list-decimal space-y-1 pl-4 text-[11px] text-neutral-200">
+                            {steps.map((s, idx) => (
+                              <li key={idx}>{s}</li>
+                            ))}
+                          </ol>
+                        )}
                       </div>
                     )}
                   </button>

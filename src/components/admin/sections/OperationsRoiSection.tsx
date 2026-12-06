@@ -438,7 +438,7 @@ export function OperationsRoiSection() {
           <div className="flex items-center gap-2">
             <AlertTriangle size={18} color={ACCENT.base} />
             <h2 className="text-sm font-bold text-white">
-              4. Maquinaria, Fallas &amp; {Object.keys(equipmentMap).length} QRs Imprimibles
+              4. Maquinaria, Fallas &amp; {Object.keys(equipmentMap).filter((id) => id !== "CG-EQP-0058").length} QRs Imprimibles
             </h2>
           </div>
           <button
@@ -447,7 +447,7 @@ export function OperationsRoiSection() {
             className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-[#09090B] px-3 text-xs font-semibold text-white active:scale-[0.98]"
           >
             <Printer size={15} />
-            <span>Imprimir QRs ({Object.keys(equipmentMap).length} máquinas)</span>
+            <span>Imprimir QRs ({Object.keys(equipmentMap).filter((id) => id !== "CG-EQP-0058").length} estaciones)</span>
           </button>
         </div>
 

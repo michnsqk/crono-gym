@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { MACHINE_GUIDE_CATALOG, type MachineGuideEntry } from "@/data/machineGuideCatalog";
 import { equipmentMap } from "@/data/equipmentMap";
-import { CRONOS_MACHINERY_EXERCISES } from "@/lib/catalog/machinerySeedExercises";
+import { getExercisesForMachine, getMachineExerciseCount } from "@/lib/catalog/machineExercisesResolver";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
 import {
   openPrintableMachineQrSheet,
@@ -69,9 +69,7 @@ export function GymMachinesAtlasModal({
 
   const selectedMachineExercises = useMemo(() => {
     if (!selectedMachine) return [];
-    return CRONOS_MACHINERY_EXERCISES.filter(
-      (ex) => ex.equipment_id === selectedMachine.equipmentId,
-    );
+    return getExercisesForMachine(selectedMachine.equipmentId);
   }, [selectedMachine]);
 
   const machineQrUrl = useMemo(() => {
@@ -552,10 +550,7 @@ export function GymMachinesAtlasModal({
               {filteredMachines.map((machine) => {
                 const views = equipmentMap[machine.equipmentId]?.views ?? [];
                 const thumbSrc = views[0] ? resolveMediaUrl(views[0].src) : null;
-                const exCount =
-                  CRONOS_MACHINERY_EXERCISES.filter(
-                    (ex) => ex.equipment_id === machine.equipmentId,
-                  ).length || machine.exercises.length;
+                const exCount = getMachineExerciseCount(machine.equipmentId);
 
                 return (
                   <button

@@ -3,7 +3,7 @@ import QRCode from "qrcode";
 import { Download, FileText, QrCode, Smartphone } from "lucide-react";
 import { ACCENT, GLASS, SURFACE, TEXT } from "@/design/tokens";
 
-const DEFAULT_PWA_URL = "https://cronogym.vercel.app/";
+const DEFAULT_PWA_URL = "https://cronogym.vercel.app/instalar";
 const DEFAULT_CHECKIN_URL = "https://cronogym.vercel.app/checkin?gate=cronos-main";
 
 /** Builds a valid 1-page A4/Letter-proportioned PDF embedding a JPEG image buffer. */
@@ -136,8 +136,8 @@ async function renderPosterCanvas(url: string): Promise<HTMLCanvasElement> {
   // Instructions footer
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "600 30px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
-  ctx.fillText("iOS (Safari): Compartir -> Agregar a inicio", width / 2, 1086);
-  ctx.fillText("Android (Chrome): Toca 'Instalar aplicación'", width / 2, 1136);
+  ctx.fillText("Android (Chrome): Toca 'Instalar App ahora'", width / 2, 1086);
+  ctx.fillText("iOS (Safari): Compartir -> Agregar a inicio", width / 2, 1136);
 
   ctx.fillStyle = "#71717A";
   ctx.font = "500 24px monospace";
@@ -230,7 +230,7 @@ export function PwaQrShareCard() {
             </h2>
             <p className="text-xs" style={{ color: TEXT.secondary }}>
               {qrMode === "pwa"
-                ? "Imprime o comparte este código en el gimnasio para que los atletas instalen la app al escanear."
+                ? "Imprime o comparte este QR para que al escanear abra la descarga directa (/instalar) en Android e iOS sin pedir login."
                 : "Coloca este QR en la entrada del gym para registrar asistencias y rachas diarias."}
             </p>
           </div>
