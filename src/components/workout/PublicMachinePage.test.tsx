@@ -17,6 +17,10 @@ vi.mock("@/services/gymOperationsService", () => ({
   submitMachineReport: async () => undefined,
 }));
 
+vi.mock("@/lib/catalog/catalogLoader", () => ({
+  loadCatalog: async () => [],
+}));
+
 import { PublicMachinePage } from "./PublicMachinePage";
 
 function renderPublicMachine(equipmentId: string) {

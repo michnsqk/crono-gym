@@ -24,9 +24,12 @@
  * over.
  */
 
-const CACHE = "cronos-shell-v3";
+const CACHE = "cronos-shell-v4";
+const MEDIA_CACHE = "cronos-media-v1";
 const SHELL = [
   "/",
+  "/inicio",
+  "/instalar",
   "/index.html",
   "/manifest.json",
   "/logo.jpg",
@@ -72,7 +75,11 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))),
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE && key !== MEDIA_CACHE)
+            .map((key) => caches.delete(key)),
+        ),
       )
       .then(() => self.clients.claim()),
   );
@@ -81,6 +88,22 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
+  }
+  if (event.data && event.data.type === "WARM_OFFLINE_URLS" && Array.isArray(event.data.urls)) {
+    const urls = event.data.urls.filter((u) => typeof u === "string" && u.startsWith("/"));
+    event.waitUntil(
+      caches.open(MEDIA_CACHE).then(async (cache) => {
+        for (let i = 0; i < urls.length; i += 8) {
+          const slice = urls.slice(i, i + 8);
+          await Promise.allSettled(
+            slice.map(async (u) => {
+              const existing = await cache.match(u);
+              if (!existing) await cache.add(u);
+            }),
+          );
+        }
+      }),
+    );
   }
   if (event.ports && event.ports[0]) {
     try {
@@ -123,6 +146,26 @@ self.addEventListener("fetch", (event) => {
           return caches.match("/index.html");
         })
         .catch(() => caches.match("/index.html").then((res) => res || caches.match("/"))),
+    );
+    return;
+  }
+
+  // Machine equipment photos & app icons: cache-first in MEDIA_CACHE with SWR refresh.
+  if (url.pathname.startsWith("/images/") || url.pathname.startsWith("/icons/")) {
+    event.respondWith(
+      caches.open(MEDIA_CACHE).then((cache) =>
+        cache.match(request).then((cached) => {
+          const networkFetch = fetch(request)
+            .then((response) => {
+              if (response.ok && response.type === "basic") {
+                cache.put(request, response.clone());
+              }
+              return response;
+            })
+            .catch(() => cached);
+          return cached || networkFetch;
+        }),
+      ),
     );
     return;
   }

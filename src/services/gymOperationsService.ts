@@ -15,7 +15,6 @@ import QRCode from "qrcode";
 import { supabase } from "@lib/supabase";
 import { equipmentMap } from "@/data/equipmentMap";
 import { MACHINE_GUIDE_CATALOG } from "@/data/machineGuideCatalog";
-import { getMachineExerciseCount } from "@/lib/catalog/machineExercisesResolver";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
 import { CRONOS_ATTACHMENTS_GUIDE } from "@/lib/workout/biomechanicalGripStance";
 import { downloadCsvFile, escapeCsvCell } from "@/utils/workoutCsvCodec";
@@ -556,6 +555,7 @@ export function openPrintableMachineQrSheet(baseOrigin?: string): void {
   );
 
   void (async () => {
+    const { getMachineExerciseCount } = await import("@/lib/catalog/machineExercisesResolver");
     const cards = await Promise.all(
       stations.map(async (entry) => {
         const idUpper = entry.id.toUpperCase();

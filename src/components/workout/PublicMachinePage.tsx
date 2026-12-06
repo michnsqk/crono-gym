@@ -14,6 +14,7 @@ import {
 import { MACHINE_GUIDE_CATALOG } from "@/data/machineGuideCatalog";
 import { CRONOS_ATTACHMENTS_GUIDE } from "@/lib/workout/biomechanicalGripStance";
 import { equipmentMap } from "@/data/equipmentMap";
+import { loadCatalog } from "@/lib/catalog/catalogLoader";
 import { getExercisesForMachine } from "@/lib/catalog/machineExercisesResolver";
 import type { CatalogExercise } from "@/lib/catalog/types";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
@@ -119,10 +120,9 @@ export function PublicMachinePage() {
       setIsInstalledPwa(state.isInstalled);
     });
 
-    import("@/data/exercisesCatalog.json")
-      .then((mod) => {
+    loadCatalog()
+      .then((rows) => {
         if (!alive) return;
-        const rows = (mod.default ?? mod) as unknown as CatalogExercise[];
         if (Array.isArray(rows)) setLazyCatalog(rows);
       })
       .catch(() => undefined);

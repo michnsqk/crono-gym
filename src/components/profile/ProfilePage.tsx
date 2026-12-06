@@ -48,6 +48,7 @@ import { ImportWizard } from "@/components/import/ImportWizard";
 import { DeveloperGate } from "@/components/profile/DeveloperGate";
 import { FeatureFlagSwitch } from "@/components/profile/FeatureFlagSwitch";
 import { WorkoutDataTransferCard } from "@/components/profile/WorkoutDataTransferCard";
+import { OfflinePackCard } from "@/components/pwa/OfflinePackCard";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { useProfile, useBodyMetrics } from "@/hooks/useProfile";
 import { useGymSettings } from "@/context/GymSettingsContext";
@@ -1152,6 +1153,10 @@ function PreferencesTabContent({
 
       <GroupedSection title={PROFILE_LABELS.premiumLabel}>
         <PremiumCoachCard onCoachPress={() => void navigate(COACH_PATH)} />
+      </GroupedSection>
+
+      <GroupedSection title="Modo Sin Señal">
+        <OfflinePackCard />
       </GroupedSection>
 
       <GroupedSection title={PROFILE_LABELS.exportTitle}>
