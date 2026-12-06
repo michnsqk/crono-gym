@@ -152,9 +152,12 @@ export interface MeasurementInput {
 
 export interface SessionCheckinInput {
   checkedOn?: string;
+  phase?: "pre" | "post";
   energy: number;
   sleepHours: number;
   soreness: number;
+  availableMinutes?: number | null;
+  jointDiscomfort?: string[];
   motivation?: number | null;
   stress?: number | null;
   notes?: string | null;
@@ -327,27 +330,66 @@ export function useBodyMetrics(userId: string | null): BodyMetricsState {
     async (input: SessionCheckinInput) => {
       if (!userId) return false;
       setError(null);
-      const { error: err } = await supabase.from("session_checkins").upsert(
-        {
-          user_id: userId,
-          checked_on: input.checkedOn ?? new Date().toISOString().slice(0, 10),
-          energy: input.energy,
-          sleep_hours: input.sleepHours,
-          soreness: input.soreness,
-          motivation: input.motivation ?? null,
-          stress: input.stress ?? null,
-          notes: input.notes?.trim() || null,
-          workout_log_id: input.workoutLogId ?? null,
-        },
-        { onConflict: "user_id,checked_on" },
-      );
-      if (err) {
-        setError(err.message);
-        return false;
+      const checkedOn = input.checkedOn ?? new Date().toISOString().slice(0, 10);
+      const localRecord = {
+        id: `local-${userId}-${checkedOn}`,
+        user_id: userId,
+        checked_on: checkedOn,
+        created_at: new Date().toISOString(),
+        phase: input.phase ?? "pre",
+        energy: input.energy,
+        sleep_hours: input.sleepHours,
+        soreness: input.soreness,
+        available_minutes: input.availableMinutes ?? null,
+        joint_discomfort: input.jointDiscomfort ?? [],
+        motivation: input.motivation ?? null,
+        stress: input.stress ?? null,
+        notes: input.notes?.trim() || null,
+        workout_log_id: input.workoutLogId ?? null,
+      };
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            `cronos:last_checkin_v1:${userId}`,
+            JSON.stringify(localRecord),
+          );
+        } catch {
+          // Ignore storage quota failure.
+        }
       }
-      metricsCache.delete(`${userId}:checkins`);
-      await refresh();
-      return true;
+      setCheckins((prev) => [
+        localRecord as SessionCheckin,
+        ...prev.filter((c) => c.checked_on !== checkedOn),
+      ]);
+
+      try {
+        const { error: err } = await supabase.from("session_checkins").upsert(
+          {
+            user_id: userId,
+            checked_on: checkedOn,
+            phase: input.phase ?? "pre",
+            energy: input.energy,
+            sleep_hours: input.sleepHours,
+            soreness: input.soreness,
+            available_minutes: input.availableMinutes ?? null,
+            joint_discomfort: input.jointDiscomfort ?? [],
+            motivation: input.motivation ?? null,
+            stress: input.stress ?? null,
+            notes: input.notes?.trim() || null,
+            workout_log_id: input.workoutLogId ?? null,
+          },
+          { onConflict: "user_id,checked_on" },
+        );
+        if (err) {
+          setError(err.message);
+          return true;
+        }
+        metricsCache.delete(`${userId}:checkins`);
+        await refresh();
+        return true;
+      } catch {
+        return true;
+      }
     },
     [userId, refresh],
   );

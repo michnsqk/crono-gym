@@ -1,4 +1,5 @@
 import type { CatalogExercise, StationKey } from "@/lib/catalog/types";
+import { nearestLoadable, type PlateInventory } from "@/lib/workout/weightUtils";
 
 export type SmartLoadMode = "overload" | "cross_transfer" | "biometric_day_0" | "bodyweight";
 export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
@@ -1762,5 +1763,120 @@ export function generateMobilityWarmupProtocol(
       completed: false,
       label: "W0 · Activación articular",
     },
+  };
+}
+
+export type DoubleProgressionAction = "increase_weight" | "add_rep" | "consolidate";
+
+export interface DoubleProgressionInput {
+  previousSets: readonly {
+    weightKg: number;
+    reps: number;
+    rpe?: number | null;
+    setKind?: string | null;
+    isWarmup?: boolean;
+  }[];
+  targetRepsMin?: number;
+  targetRepsMax?: number;
+  category: EquipmentCategory;
+  barKg?: number;
+  plateInventory?: PlateInventory;
+}
+
+export interface DoubleProgressionProposal {
+  action: DoubleProgressionAction;
+  suggestedWeightKg: number;
+  suggestedReps: number;
+  previousWeightKg: number;
+  previousReps: number;
+  previousRpe: number | null;
+  headline: string;
+  rationale: string;
+}
+
+function hasUsablePlates(inventory: PlateInventory | undefined): inventory is PlateInventory {
+  if (!inventory) return false;
+  return Object.values(inventory).some((count) => typeof count === "number" && count > 0);
+}
+
+/**
+ * Real Double Progression + RPE engine:
+ *  - Filters out warmups (`setKind === "warmup"` / `isWarmup === true`).
+ *  - If athlete reached `targetRepsMax` with `RPE <= 8` (or RPE unlogged, RIR >= 2),
+ *    increases load using category increment snapped to real plate inventory via `nearestLoadable`,
+ *    resetting target reps back to `targetRepsMin`.
+ *  - If RPE >= 9, maintains weight to consolidate technique.
+ *  - Otherwise keeps weight and prescribes `+1 rep` toward `targetRepsMax`.
+ */
+export function computeDoubleProgressionProposal(
+  input: DoubleProgressionInput,
+): DoubleProgressionProposal | null {
+  const workingSets = input.previousSets.filter(
+    (set) => !set.isWarmup && set.setKind !== "warmup" && set.weightKg > 0 && set.reps > 0,
+  );
+  if (workingSets.length === 0) return null;
+
+  const repMin = Math.max(1, Math.round(input.targetRepsMin ?? 8));
+  const repMax = Math.max(repMin, Math.round(input.targetRepsMax ?? 12));
+
+  const best = [...workingSets].sort((a, b) => {
+    const e1rmDiff = epley(b.weightKg, b.reps) - epley(a.weightKg, a.reps);
+    if (Math.abs(e1rmDiff) > 0.25) return e1rmDiff;
+    return b.reps - a.reps;
+  })[0];
+
+  const prevWeight = best.weightKg;
+  const prevReps = Math.round(best.reps);
+  const prevRpe = best.rpe != null && Number.isFinite(best.rpe) ? best.rpe : null;
+  const isBodyweight = input.category === "bodyweight";
+
+  if (prevReps >= repMax && (prevRpe === null || prevRpe <= 8)) {
+    const step = incrementForCategory(input.category);
+    const rawTarget = roundLoad(prevWeight + step);
+    let snapped = rawTarget;
+
+    if (!isBodyweight && input.barKg !== undefined && hasUsablePlates(input.plateInventory)) {
+      const candidate = nearestLoadable(rawTarget, input.barKg, input.plateInventory);
+      snapped = candidate > prevWeight ? candidate : rawTarget;
+    }
+
+    return {
+      action: "increase_weight",
+      suggestedWeightKg: snapped,
+      suggestedReps: repMin,
+      previousWeightKg: prevWeight,
+      previousReps: prevReps,
+      previousRpe: prevRpe,
+      headline: `Subir carga · ${snapped} kg × ${repMin}`,
+      rationale:
+        prevRpe !== null
+          ? `Alcanzaste ${prevReps} reps con RPE ${prevRpe} (RIR ≥ 2). Sube peso ajustado a tu rack.`
+          : `Completaste el tope (${prevReps} reps). Sube a ${snapped} kg y busca ${repMin} reps.`,
+    };
+  }
+
+  if (prevRpe !== null && prevRpe >= 9) {
+    return {
+      action: "consolidate",
+      suggestedWeightKg: prevWeight,
+      suggestedReps: prevReps,
+      previousWeightKg: prevWeight,
+      previousReps: prevReps,
+      previousRpe: prevRpe,
+      headline: `Consolidar · ${prevWeight} kg × ${prevReps}`,
+      rationale: `Tu última marca fue RPE ${prevRpe} (al límite). Mantén ${prevWeight} kg para consolidar técnica antes de subir.`,
+    };
+  }
+
+  const nextReps = Math.min(repMax, prevReps + 1);
+  return {
+    action: "add_rep",
+    suggestedWeightKg: prevWeight,
+    suggestedReps: nextReps,
+    previousWeightKg: prevWeight,
+    previousReps: prevReps,
+    previousRpe: prevRpe,
+    headline: `+1 rep · ${prevWeight} kg × ${nextReps}`,
+    rationale: `Mantén ${prevWeight} kg y busca ${nextReps} reps (${repMin}–${repMax}) antes de subir carga.`,
   };
 }

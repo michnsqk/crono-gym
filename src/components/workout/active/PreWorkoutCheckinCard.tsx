@@ -1,51 +1,103 @@
-import { useEffect, useState } from "react";
-import { ChevronRight, Sparkles, X, Zap } from "lucide-react";
-import { ACCENT, GLASS, SCRIM, STATUS, SURFACE, TEXT, Z_INDEX } from "@/design/tokens";
+import { useMemo, useState } from "react";
+import { Activity, Clock, ShieldAlert, Sparkles, X } from "lucide-react";
+import { ACCENT, GLASS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import type { SessionCheckinInput } from "@/hooks/useProfile";
+import { hapticLight, hapticMedium } from "@/lib/pwa/haptics";
+import {
+  JOINT_DISCOMFORT_LABELS,
+  type AdaptiveSessionPlan,
+  type JointDiscomfortArea,
+} from "@/lib/workout/adaptiveSessionEngine";
 
 const SLEEP_CHOICES = [5, 6, 7, 8, 9] as const;
-const JOINT_TAGS = ["Ninguna", "Hombro", "Rodilla", "Lumbar"] as const;
+const TIME_CHOICES: Array<{ value: number; label: string }> = [
+  { value: 30, label: "30 min" },
+  { value: 45, label: "45 min" },
+  { value: 60, label: "60+ min" },
+];
+const JOINT_CHOICES: readonly JointDiscomfortArea[] = [
+  "shoulder",
+  "knee",
+  "lower_back",
+  "wrist",
+  "elbow",
+];
 
 export interface PreWorkoutCheckinCardProps {
   onSave: (input: SessionCheckinInput) => Promise<boolean>;
   onDismiss: () => void;
   onApplyRecoveryLoad: () => void;
+  previewAdaptation?: (input: {
+    availableMinutes: number | null;
+    jointDiscomfort: readonly JointDiscomfortArea[];
+  }) => AdaptiveSessionPlan;
+  onApplyAdaptivePlan?: (plan: AdaptiveSessionPlan) => void;
 }
 
 export function PreWorkoutCheckinCard({
   onSave,
   onDismiss,
   onApplyRecoveryLoad,
+  previewAdaptation,
+  onApplyAdaptivePlan,
 }: PreWorkoutCheckinCardProps) {
-  const [sheetOpen, setSheetOpen] = useState(false);
   const [energy, setEnergy] = useState(4);
   const [sleepHours, setSleepHours] = useState(7);
   const [soreness, setSoreness] = useState(2);
-  const [discomfort, setDiscomfort] = useState<string>("Ninguna");
+  const [availableMinutes, setAvailableMinutes] = useState<number>(60);
+  const [jointDiscomfort, setJointDiscomfort] = useState<JointDiscomfortArea[]>([]);
   const [saving, setSaving] = useState(false);
   const [savedRecoveryMode, setSavedRecoveryMode] = useState(false);
+  const [savedPlan, setSavedPlan] = useState<AdaptiveSessionPlan | null>(null);
 
   const isLowReadiness = energy <= 2 || sleepHours < 6 || soreness >= 4;
+  const needsAdaptation = availableMinutes <= 45 || jointDiscomfort.length > 0;
 
-  useEffect(() => {
-    if (!sheetOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSheetOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sheetOpen]);
+  const livePreview = useMemo(() => {
+    if (!previewAdaptation || !needsAdaptation) return null;
+    return previewAdaptation({ availableMinutes, jointDiscomfort });
+  }, [previewAdaptation, needsAdaptation, availableMinutes, jointDiscomfort]);
+
+  const toggleJoint = (joint: JointDiscomfortArea) => {
+    hapticLight();
+    setJointDiscomfort((prev) =>
+      prev.includes(joint) ? prev.filter((item) => item !== joint) : [...prev, joint],
+    );
+  };
 
   const handleSave = async () => {
     if (saving) return;
+    hapticLight();
     setSaving(true);
     try {
-      const notes = discomfort !== "Ninguna" ? `Molestia: ${discomfort}` : null;
-      await onSave({ energy, sleepHours, soreness, notes });
-      if (isLowReadiness) {
+      const notes =
+        jointDiscomfort.length > 0
+          ? `Molestia: ${jointDiscomfort.map((j) => JOINT_DISCOMFORT_LABELS[j]).join(", ")}`
+          : null;
+      await onSave({
+        phase: "pre",
+        energy,
+        sleepHours,
+        soreness,
+        availableMinutes,
+        jointDiscomfort,
+        notes,
+      });
+
+      const computedPlan =
+        needsAdaptation && previewAdaptation
+          ? previewAdaptation({ availableMinutes, jointDiscomfort })
+          : null;
+      const hasChanges =
+        computedPlan !== null &&
+        (computedPlan.swaps.length > 0 ||
+          computedPlan.trimmedSetsCount > 0 ||
+          computedPlan.droppedExercisesCount > 0);
+
+      if (isLowReadiness || hasChanges) {
+        setSavedPlan(hasChanges ? computedPlan : null);
         setSavedRecoveryMode(true);
       } else {
-        setSheetOpen(false);
         onDismiss();
       }
     } finally {
@@ -53,297 +105,285 @@ export function PreWorkoutCheckinCard({
     }
   };
 
-  return (
-    <>
-      {/* Collapsed 1-line non-invasive banner so exercise & sets appear first */}
-      <div
-        aria-label="Banner de check-in rápido"
-        className="flex h-10 w-full items-center gap-2 rounded-2xl border border-white/10 px-3"
-        style={{ backgroundColor: "#141416" }}
+  if (savedRecoveryMode) {
+    return (
+      <section
+        aria-label="Ajuste automático por check-in"
+        className="mx-auto mb-3 w-full max-w-[560px] rounded-2xl border p-4"
+        style={{ backgroundColor: SURFACE.l1, borderColor: ACCENT.border }}
       >
-        <button
-          type="button"
-          onClick={() => setSheetOpen(true)}
-          aria-label="Abrir check-in rápido de 5 segundos"
-          className="flex min-w-0 flex-1 items-center gap-2 text-left transition-opacity duration-150 active:opacity-75"
-          style={{
-            background: "transparent",
-            border: "none",
-            padding: 0,
-            cursor: "pointer",
-          }}
-        >
-          <Zap
-            size={13}
-            strokeWidth={2.2}
-            aria-hidden="true"
-            style={{ color: ACCENT.base, flexShrink: 0 }}
-          />
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-white">
-            {savedRecoveryMode ? "Ajuste de descarga disponible (-10%)" : "Check-in rápido (5s)"}
-          </span>
-          <ChevronRight size={14} className="shrink-0 text-neutral-400" aria-hidden="true" />
-        </button>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <Sparkles size={16} style={{ color: ACCENT.text, flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <p className="text-xs font-bold text-white">
+                Check-in guardado · Sesión adaptable lista
+              </p>
+              <p className="mt-0.5 text-xs" style={{ color: TEXT.secondary }}>
+                {savedPlan
+                  ? `Ajuste solo para hoy (tu rutina base queda intacta): ${
+                      savedPlan.swaps.length > 0
+                        ? `${savedPlan.swaps.length} reemplazo(s) articular(es)`
+                        : ""
+                    }${
+                      savedPlan.swaps.length > 0 && savedPlan.trimmedSetsCount > 0 ? " · " : ""
+                    }${
+                      savedPlan.trimmedSetsCount > 0 || savedPlan.droppedExercisesCount > 0
+                        ? `~${savedPlan.estimatedMinutes} min estimados`
+                        : ""
+                    }.`
+                  : "Reportaste energía baja, poco sueño o fatiga alta. Si quieres, bajamos 10% tus cargas de hoy."}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar recomendación de recuperación"
+            onClick={onDismiss}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-neutral-400"
+          >
+            <X size={16} />
+          </button>
+        </div>
 
-        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-white/10" />
+        {savedPlan && savedPlan.swaps.length > 0 && (
+          <ul className="mt-2 space-y-1 rounded-xl border px-3 py-2 text-[11px]" style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.secondary }}>
+            {savedPlan.swaps.map((sw) => (
+              <li key={sw.itemKey} className="truncate">
+                • {sw.originalName} → <strong className="text-white">{sw.replacementExercise.name_es ?? sw.replacementExercise.name}</strong>
+              </li>
+            ))}
+          </ul>
+        )}
 
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          {savedPlan && onApplyAdaptivePlan && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticMedium();
+                onApplyAdaptivePlan(savedPlan);
+                onDismiss();
+              }}
+              className="flex h-11 flex-1 items-center justify-center rounded-xl px-3 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+              style={{ backgroundColor: ACCENT.base }}
+            >
+              Aplicar ajuste solo hoy
+            </button>
+          )}
+          {isLowReadiness && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticMedium();
+                onApplyRecoveryLoad();
+                onDismiss();
+              }}
+              className="flex h-11 flex-1 items-center justify-center rounded-xl border px-3 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+              style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.borderStrong }}
+            >
+              Bajar cargas -10%
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="flex h-11 items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-transform duration-150 active:scale-[0.98]"
+            style={{ backgroundColor: SURFACE.sunken, borderColor: GLASS.border, color: TEXT.secondary }}
+          >
+            Mantener original
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-label="Check-in rápido pre-entreno"
+      className="mx-auto mb-3 w-full max-w-[560px] space-y-3 rounded-2xl border p-4"
+      style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Activity size={15} style={{ color: ACCENT.text }} aria-hidden="true" />
+          <span className="text-xs font-bold text-white">Check-in 5s · ¿Cómo llegaste hoy?</span>
+        </div>
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Omitir check-in previo"
-          className="shrink-0 rounded-lg px-1.5 py-1 text-[11px] font-medium text-neutral-400 transition-colors active:text-white"
-          style={{
-            background: "transparent",
-            border: "none",
-            cursor: "pointer",
-          }}
+          className="flex min-h-[44px] items-center rounded-lg px-2 text-xs text-neutral-400"
         >
           Omitir
         </button>
       </div>
 
-      {/* Quick iOS bottom sheet when tapped */}
-      {sheetOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={
-            savedRecoveryMode ? "Ajuste automático por check-in" : "Check-in rápido pre-entreno"
-          }
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: Z_INDEX.modal,
-            display: "flex",
-            alignItems: "flex-end",
-            justifyContent: "center",
-            background: SCRIM.modal,
-            backdropFilter: "blur(10px)",
-            WebkitBackdropFilter: "blur(10px)",
-            padding: "16px",
-          }}
-          onClick={() => setSheetOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-3xl border border-white/15 p-4 shadow-2xl"
-            style={{
-              backgroundColor: SURFACE.l1,
-              maxWidth: 460,
-              maxHeight: "85vh",
-              overflowY: "auto",
-              paddingBottom: "max(16px, env(safe-area-inset-bottom))",
-            }}
-          >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
+      {/* Tiempo disponible (pills h-11 SURFACE.l2) */}
+      <div>
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: TEXT.secondary }}>
+            <Clock size={12} aria-hidden="true" /> Tiempo disponible hoy
+          </span>
+          {livePreview && (
+            <span className="font-mono text-[11px] tabular-nums" style={{ color: STATUS.warning.text }}>
+              ~{livePreview.estimatedMinutes} min adaptados
+            </span>
+          )}
+        </div>
+        <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+          {TIME_CHOICES.map((choice) => {
+            const active = availableMinutes === choice.value;
+            return (
+              <button
+                key={choice.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  hapticLight();
+                  setAvailableMinutes(choice.value);
+                }}
+                className="flex h-11 items-center justify-center rounded-xl border font-mono text-xs font-bold tabular-nums transition-transform duration-150 active:scale-[0.98]"
+                style={{
+                  backgroundColor: active ? ACCENT.base : SURFACE.l2,
+                  borderColor: active ? ACCENT.base : GLASS.border,
+                  color: active ? TEXT.onAccent : TEXT.primary,
+                }}
+              >
+                {choice.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-            {savedRecoveryMode ? (
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2.5">
-                    <Sparkles
-                      size={17}
-                      style={{ color: ACCENT.text, flexShrink: 0, marginTop: 2 }}
-                      aria-hidden="true"
-                    />
-                    <div>
-                      <p className="text-sm font-bold text-white" style={{ margin: 0 }}>
-                        Check-in guardado · Hoy conviene autorregular
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
-                        Reportaste energía baja, poco sueño o fatiga alta. Si quieres, bajamos 10%
-                        tus cargas de hoy.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Cerrar recomendación de recuperación"
-                    onClick={() => {
-                      setSheetOpen(false);
-                      onDismiss();
-                    }}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 text-neutral-300"
-                    style={{ backgroundColor: "rgba(255, 255, 255, 0.06)" }}
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-                <div className="mt-4 flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onApplyRecoveryLoad();
-                      setSheetOpen(false);
-                      onDismiss();
-                    }}
-                    className="h-11 w-full rounded-2xl text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
-                    style={{ backgroundColor: ACCENT.base }}
-                  >
-                    Aplicar -10% de descarga hoy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSheetOpen(false);
-                      onDismiss();
-                    }}
-                    className="h-10 w-full rounded-2xl px-3 text-xs font-semibold text-neutral-300 transition-transform duration-150 active:scale-[0.98]"
-                    style={{
-                      backgroundColor: SURFACE.sunken,
-                      border: `1px solid ${GLASS.border}`,
-                    }}
-                  >
-                    Mantener cargas
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Zap size={15} style={{ color: ACCENT.base }} aria-hidden="true" />
-                    <span className="text-sm font-bold text-white">
-                      Check-in 5s · ¿Cómo llegaste hoy?
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSheetOpen(false)}
-                    aria-label="Cerrar check-in"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 text-neutral-300"
-                    style={{ backgroundColor: "rgba(255, 255, 255, 0.06)" }}
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-
-                <div className="mt-3.5 space-y-3">
-                  <div>
-                    <span className="text-xs" style={{ color: TEXT.secondary }}>
-                      Energía (1–5)
-                    </span>
-                    <div className="mt-1.5 grid grid-cols-5 gap-1.5">
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => setEnergy(n)}
-                          className="h-9 rounded-xl font-mono text-xs font-bold"
-                          style={{
-                            backgroundColor: energy === n ? ACCENT.base : SURFACE.sunken,
-                            border: `1px solid ${energy === n ? ACCENT.base : GLASS.border}`,
-                            color: TEXT.primary,
-                          }}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="text-xs" style={{ color: TEXT.secondary }}>
-                      Sueño (horas)
-                    </span>
-                    <div className="mt-1.5 grid grid-cols-5 gap-1.5">
-                      {SLEEP_CHOICES.map((h) => (
-                        <button
-                          key={h}
-                          type="button"
-                          onClick={() => setSleepHours(h)}
-                          className="h-9 rounded-xl font-mono text-xs font-bold"
-                          style={{
-                            backgroundColor: sleepHours === h ? ACCENT.base : SURFACE.sunken,
-                            border: `1px solid ${sleepHours === h ? ACCENT.base : GLASS.border}`,
-                            color: TEXT.primary,
-                          }}
-                        >
-                          {h === 9 ? "9+" : `${h}h`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="text-xs" style={{ color: TEXT.secondary }}>
-                      Fatiga / dolor (1–5)
-                    </span>
-                    <div className="mt-1.5 grid grid-cols-5 gap-1.5">
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => setSoreness(n)}
-                          className="h-9 rounded-xl font-mono text-xs font-bold"
-                          style={{
-                            backgroundColor:
-                              soreness === n
-                                ? n >= 4
-                                  ? STATUS.warning.base
-                                  : ACCENT.base
-                                : SURFACE.sunken,
-                            border: `1px solid ${soreness === n ? ACCENT.base : GLASS.border}`,
-                            color: TEXT.primary,
-                          }}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="text-xs" style={{ color: TEXT.secondary }}>
-                      Molestia articular
-                    </span>
-                    <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-                      {JOINT_TAGS.map((tag) => (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => setDiscomfort(tag)}
-                          className="h-9 truncate rounded-xl px-1.5 text-xs font-semibold"
-                          style={{
-                            backgroundColor: discomfort === tag ? ACCENT.subtle : SURFACE.sunken,
-                            border: `1px solid ${discomfort === tag ? ACCENT.border : GLASS.border}`,
-                            color: discomfort === tag ? ACCENT.text : TEXT.secondary,
-                          }}
-                        >
-                          {tag}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-col gap-2">
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void handleSave()}
-                    className="h-11 w-full rounded-2xl text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
-                    style={{ backgroundColor: ACCENT.base }}
-                  >
-                    {saving ? "Guardando…" : "Guardar check-in y entrenar"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSheetOpen(false);
-                      onDismiss();
-                    }}
-                    className="h-9 w-full rounded-xl text-xs font-medium text-neutral-400"
-                    style={{ background: "transparent", border: "none", cursor: "pointer" }}
-                  >
-                    Omitir por hoy
-                  </button>
-                </div>
-              </div>
-            )}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div>
+          <span className="text-[11px]" style={{ color: TEXT.secondary }}>
+            Energía (1–5)
+          </span>
+          <div className="mt-1 grid grid-cols-5 gap-1">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setEnergy(n)}
+                className="flex h-11 items-center justify-center rounded-xl border font-mono text-xs font-bold transition-transform duration-150 active:scale-[0.98]"
+                style={{
+                  backgroundColor: energy === n ? ACCENT.base : SURFACE.l2,
+                  borderColor: energy === n ? ACCENT.base : GLASS.border,
+                  color: TEXT.primary,
+                }}
+              >
+                {n}
+              </button>
+            ))}
           </div>
         </div>
+
+        <div>
+          <span className="text-[11px]" style={{ color: TEXT.secondary }}>
+            Sueño (horas)
+          </span>
+          <div className="mt-1 grid grid-cols-5 gap-1">
+            {SLEEP_CHOICES.map((h) => (
+              <button
+                key={h}
+                type="button"
+                onClick={() => setSleepHours(h)}
+                className="flex h-11 items-center justify-center rounded-xl border font-mono text-xs font-bold transition-transform duration-150 active:scale-[0.98]"
+                style={{
+                  backgroundColor: sleepHours === h ? ACCENT.base : SURFACE.l2,
+                  borderColor: sleepHours === h ? ACCENT.base : GLASS.border,
+                  color: TEXT.primary,
+                }}
+              >
+                {h === 9 ? "9+" : `${h}h`}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <span className="text-[11px]" style={{ color: TEXT.secondary }}>
+          Fatiga muscular (1–5)
+        </span>
+        <div className="mt-1 grid grid-cols-5 gap-1">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => setSoreness(n)}
+              className="flex h-11 items-center justify-center rounded-xl border font-mono text-xs font-bold transition-transform duration-150 active:scale-[0.98]"
+              style={{
+                backgroundColor:
+                  soreness === n
+                    ? n >= 4
+                      ? STATUS.warning.base
+                      : ACCENT.base
+                    : SURFACE.l2,
+                borderColor: soreness === n ? ACCENT.base : GLASS.border,
+                color: TEXT.primary,
+              }}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Molestia articular multi-select (Hombro, Rodilla, Espalda baja, Muñeca, Codo) */}
+      <div>
+        <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: TEXT.secondary }}>
+          <ShieldAlert size={12} aria-hidden="true" /> Molestia articular (opcional)
+        </span>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {JOINT_CHOICES.map((joint) => {
+            const active = jointDiscomfort.includes(joint);
+            return (
+              <button
+                key={joint}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleJoint(joint)}
+                className="flex h-11 items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-transform duration-150 active:scale-[0.98]"
+                style={{
+                  backgroundColor: active ? ACCENT.subtle : SURFACE.l2,
+                  borderColor: active ? ACCENT.border : GLASS.border,
+                  color: active ? ACCENT.text : TEXT.secondary,
+                }}
+              >
+                {JOINT_DISCOMFORT_LABELS[joint]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {livePreview && (livePreview.swaps.length > 0 || livePreview.trimmedSetsCount > 0 || livePreview.droppedExercisesCount > 0) && (
+        <div
+          className="rounded-xl border px-3 py-2 text-xs"
+          style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.secondary }}
+        >
+          <p className="font-semibold text-white">Vista previa adaptativa (solo sesión de hoy)</p>
+          <p className="mt-0.5 font-mono text-[11px] tabular-nums">
+            {livePreview.swaps.length > 0 ? `${livePreview.swaps.length} reemplazo(s) seguro(s)` : "Sin reemplazos"}
+            {livePreview.trimmedSetsCount > 0 ? ` · -${livePreview.trimmedSetsCount} series accesorias` : ""}
+            {livePreview.droppedExercisesCount > 0 ? ` · -${livePreview.droppedExercisesCount} ejercicio(s) final(es)` : ""}
+          </p>
+        </div>
       )}
-    </>
+
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => void handleSave()}
+        className="flex h-11 w-full items-center justify-center rounded-xl text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+        style={{ backgroundColor: ACCENT.base }}
+      >
+        {saving ? "Guardando…" : "Guardar check-in y entrenar"}
+      </button>
+    </section>
   );
 }

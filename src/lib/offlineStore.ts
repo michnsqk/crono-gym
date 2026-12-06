@@ -115,6 +115,11 @@ export interface SessionDraft {
    * to speak of.
    */
   selectedKey?: string | null;
+  adaptivePlan?: {
+    availableMinutes?: number | null;
+    jointDiscomfort?: string[];
+    deloadActive?: boolean;
+  };
 }
 
 /** One completed set, shaped to match the `completed_sets` columns. */

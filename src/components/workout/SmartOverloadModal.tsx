@@ -21,6 +21,7 @@ import {
   RADIUS,
   SCRIM,
   SPACE,
+  STATUS,
   SURFACE,
   TEXT,
   TYPE,
@@ -39,6 +40,7 @@ import {
   getWarmupRampStepMeta,
   incrementForCategory,
   type CalibrationPresetId,
+  type DoubleProgressionProposal,
   type EquipmentCategory,
   type SmartWorkoutSet,
 } from "@/lib/workout/cronosSmartEngine";
@@ -92,6 +94,8 @@ export interface SmartOverloadModalProps {
   onApply: (next: SmartOverloadModalApplyPayload) => void;
   /** 1-based number of the set the load will land on. */
   pendingSetNumber?: number;
+  /** Optional Double Progression + RPE proposal derived from previous session sets. */
+  doubleProgression?: DoubleProgressionProposal | null;
 }
 
 const CATEGORY_LABEL: Record<EquipmentCategory, string> = {
@@ -129,6 +133,7 @@ export function SmartOverloadModal({
   onCalibrate,
   onApply,
   pendingSetNumber,
+  doubleProgression = null,
 }: SmartOverloadModalProps) {
   const titleId = useId();
   const [activeTab, setActiveTab] = useState<SmartModalEngineTab>("overload");
@@ -437,6 +442,54 @@ export function SmartOverloadModal({
         {/* MOTOR 1: SOBRECARGA */}
         {activeTab === "overload" && (
           <>
+            {doubleProgression && (
+              <div
+                className="flex flex-col gap-2 rounded-2xl border p-3"
+                style={{
+                  backgroundColor: SURFACE.l2,
+                  borderColor:
+                    doubleProgression.action === "increase_weight"
+                      ? STATUS.success.base
+                      : doubleProgression.action === "consolidate"
+                        ? STATUS.warning.base
+                        : GLASS.borderStrong,
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="text-[11px] font-bold uppercase tracking-wider"
+                    style={{
+                      color:
+                        doubleProgression.action === "increase_weight"
+                          ? STATUS.success.text
+                          : doubleProgression.action === "consolidate"
+                            ? STATUS.warning.text
+                            : ACCENT.text,
+                    }}
+                  >
+                    Doble progresión + RPE
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWeight(String(doubleProgression.suggestedWeightKg));
+                      setRepsValue(String(doubleProgression.suggestedReps));
+                    }}
+                    className="flex h-11 shrink-0 items-center rounded-xl px-3 font-mono text-xs font-bold tabular-nums transition-transform duration-150 active:scale-[0.98]"
+                    style={{ backgroundColor: ACCENT.base, color: TEXT.onAccent }}
+                  >
+                    Usar propuesta
+                  </button>
+                </div>
+                <p className="font-mono text-sm font-bold tabular-nums text-white">
+                  {doubleProgression.headline}
+                </p>
+                <p className="text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
+                  {doubleProgression.rationale}
+                </p>
+              </div>
+            )}
+
             {breakdownHint && (
               <p style={{ margin: 0, fontSize: TYPE.subhead.size, color: TEXT.secondary, overflowWrap: "break-word" }}>
                 {breakdownHint}

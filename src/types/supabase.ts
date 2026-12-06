@@ -1355,12 +1355,15 @@ export type Database = {
       }
       session_checkins: {
         Row: {
+          available_minutes?: number | null
           checked_on: string
           created_at: string
           energy: number | null
           id: string
+          joint_discomfort?: string[]
           motivation: number | null
           notes: string | null
+          phase?: string
           sleep_hours: number | null
           soreness: number | null
           stress: number | null
@@ -1368,12 +1371,15 @@ export type Database = {
           workout_log_id: string | null
         }
         Insert: {
+          available_minutes?: number | null
           checked_on?: string
           created_at?: string
           energy?: number | null
           id?: string
+          joint_discomfort?: string[]
           motivation?: number | null
           notes?: string | null
+          phase?: string
           sleep_hours?: number | null
           soreness?: number | null
           stress?: number | null
@@ -1381,12 +1387,15 @@ export type Database = {
           workout_log_id?: string | null
         }
         Update: {
+          available_minutes?: number | null
           checked_on?: string
           created_at?: string
           energy?: number | null
           id?: string
+          joint_discomfort?: string[]
           motivation?: number | null
           notes?: string | null
+          phase?: string
           sleep_hours?: number | null
           soreness?: number | null
           stress?: number | null

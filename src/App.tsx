@@ -28,6 +28,9 @@ const ConsistencyTracker = lazy(() =>
 const WorkoutHistory = lazy(() =>
   import("./components/progress/WorkoutHistory").then((m) => ({ default: m.WorkoutHistory })),
 );
+const FatigueHeatmapCard = lazy(() =>
+  import("./components/progress/FatigueHeatmapCard").then((m) => ({ default: m.FatigueHeatmapCard })),
+);
 const AnatomicalRanksPage = lazy(() =>
   import("./components/ranks/AnatomicalRanksPage").then((m) => ({ default: m.AnatomicalRanksPage })),
 );
@@ -636,6 +639,7 @@ export function ProgressView() {
           />
           <Suspense fallback={<p className="text-sm text-neutral-500">Cargando gráficas…</p>}>
             <ProgressCharts stats={stats} />
+            <FatigueHeatmapCard userId={userId} />
             <BodyMetricsPanel userId={userId} />
             <div className="grid gap-5 lg:grid-cols-[1fr_360px] lg:items-start">
               <ConsistencyTracker week={stats.week} />

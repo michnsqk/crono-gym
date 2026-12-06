@@ -88,6 +88,7 @@ import { useLiveTonnage } from "../hooks/useLiveTonnage";
 import { useWarmupGenerator } from "../hooks/useWarmupGenerator";
 import { useStationNote } from "../hooks/useStationNote";
 import { useWorkoutMediaSession } from "../hooks/useWorkoutMediaSession";
+import { adaptSessionForReadiness } from "@/lib/workout/adaptiveSessionEngine";
 import { hapticMedium, hapticSuccess } from "../lib/pwa/haptics";
 import { RestTimer } from "./RestTimer";
 
@@ -121,6 +122,7 @@ import {
   calibratePendingSets,
   classifyEquipmentCategory,
   cleanEquipmentLabel,
+  computeDoubleProgressionProposal,
   computeExerciseRank,
   epley,
   estimateSmartLoad,
@@ -531,6 +533,7 @@ export function ActiveWorkout({
   const { profile } = useProfile(userId);
   const { todayCheckin, logCheckin } = useBodyMetrics(userId);
   const [checkinDismissed, setCheckinDismissed] = useState(false);
+  const [doubleProgressionTargetReps] = useState<{ min: number; max: number }>({ min: 8, max: 12 });
   const [plateCalc, setPlateCalc] = useState<{
     open: boolean;
     setIndex: number | null;
@@ -1004,6 +1007,29 @@ export function ActiveWorkout({
       );
     },
   });
+
+  const doubleProgression = useMemo(() => {
+    if (!selected) return null;
+    const perf = performance[selected.exercise.id];
+    const recentSession = perf?.history?.[0];
+    const seedSet = recentSession?.bestSet ?? perf?.bestSet ?? null;
+    if (!seedSet || seedSet.weight == null || seedSet.reps == null) return null;
+    return computeDoubleProgressionProposal({
+      previousSets: [
+        {
+          weightKg: seedSet.weight,
+          reps: seedSet.reps,
+          rpe: recentSession?.topRpe ?? seedSet.rpe,
+          isWarmup: seedSet.is_warmup,
+        },
+      ],
+      targetRepsMin: doubleProgressionTargetReps.min,
+      targetRepsMax: doubleProgressionTargetReps.max,
+      category: smartCategory,
+      barKg: gym.barKg,
+      plateInventory: gym.loadableInventory,
+    });
+  }, [selected, performance, smartCategory, gym.barKg, gym.loadableInventory, doubleProgressionTargetReps]);
 
   /** The first set still waiting for a check mark, as the athlete counts them. */
   const nextPendingSetNumber = useMemo(() => {
@@ -1772,6 +1798,23 @@ export function ActiveWorkout({
               <PreWorkoutCheckinCard
                 onSave={logCheckin}
                 onDismiss={() => setCheckinDismissed(true)}
+                previewAdaptation={({ availableMinutes, jointDiscomfort }) =>
+                  adaptSessionForReadiness({
+                    items,
+                    availableMinutes,
+                    jointDiscomfort,
+                    catalog: catalog as Exercise[],
+                  })
+                }
+                onApplyAdaptivePlan={(plan) => {
+                  setItems(plan.adaptedItems);
+                  if (plan.adaptedItems.length > 0 && !plan.adaptedItems.some((i) => i.key === selectedKey)) {
+                    setSelectedKey(plan.adaptedItems[0].key);
+                  }
+                  setNotice(
+                    `Sesión adaptada para hoy (~${plan.estimatedMinutes} min, tu rutina base sigue intacta).`,
+                  );
+                }}
                 onApplyRecoveryLoad={() => {
                   const barKg =
                     gym.barType === "custom" ? gym.customBarKg : BAR_WEIGHTS[gym.barType];
@@ -2344,6 +2387,7 @@ export function ActiveWorkout({
             onCalibrate={calibrateColdStart}
             onApply={applySmartLoadFromModal}
             pendingSetNumber={nextPendingSetNumber}
+            doubleProgression={doubleProgression}
           />
           <ExerciseRankSheet
             isOpen={rankSheetOpen}
