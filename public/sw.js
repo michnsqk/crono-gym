@@ -24,7 +24,7 @@
  * over.
  */
 
-const CACHE = "cronos-shell-v4";
+const CACHE = "cronos-shell-v5";
 const MEDIA_CACHE = "cronos-media-v1";
 const SHELL = [
   "/",
@@ -186,6 +186,66 @@ self.addEventListener("fetch", (event) => {
         }
         return response;
       });
+    }),
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "Cronos Gym",
+    body: "Es hora de entrenar.",
+    url: "/",
+    tag: "cronos-push",
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = {
+        title: parsed.title || payload.title,
+        body: parsed.body || payload.body,
+        url: parsed.url || payload.url,
+        tag: parsed.tag || payload.tag,
+      };
+    } catch {
+      const text = event.data.text();
+      if (text) payload.body = text;
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: payload.tag,
+      vibrate: [120, 60, 120],
+      data: { url: payload.url || "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification.data && event.notification.data.url) || "/";
+
+  event.waitUntil(
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ("focus" in client) {
+          if (client.url.includes(targetUrl)) {
+            return client.focus();
+          }
+        }
+      }
+      if (list.length > 0 && "focus" in list[0]) {
+        return list[0].focus();
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
+      }
+      return undefined;
     }),
   );
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, Megaphone, RotateCcw, Trophy, Zap } from "lucide-react";
 import { GlassButton } from "@/components/ui/GlassButton";
+import { AppleSelect } from "@/components/ui/AppleSelect";
 import { useRole } from "@/hooks/useRole";
 import type { Announcement, AnnouncementCategory } from "@/hooks/useAnnouncements";
 import { ACCENT, GLASS, SOLID, TEXT } from "@/design/tokens";
@@ -180,9 +181,18 @@ export function TipSection({ tip, tips, onNext, announcements = [], onPublish, o
           <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Título" className="mt-4 h-11 w-full rounded-xl border border-white/10 bg-[#2C2C2E] px-3 text-white" />
           <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder="Mensaje" rows={3} className="mt-2 w-full rounded-xl border border-white/10 bg-[#2C2C2E] p-3 text-white" />
           <input value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="URL de foto (opcional)" className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-[#2C2C2E] px-3 text-white" />
-          <select value={category} onChange={(event) => setCategory(event.target.value as AnnouncementCategory)} className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-[#2C2C2E] px-3 text-white">
-            <option value="info">Aviso</option><option value="event">Evento</option><option value="urgent">Urgente</option>
-          </select>
+          <div className="mt-2">
+            <AppleSelect
+              value={category}
+              ariaLabel="Categoría del aviso"
+              onChange={(value) => setCategory(value as AnnouncementCategory)}
+              options={[
+                { value: "info", label: "Aviso" },
+                { value: "event", label: "Evento" },
+                { value: "urgent", label: "Urgente" },
+              ]}
+            />
+          </div>
           <div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setComposerOpen(false)} className="h-11 rounded-xl bg-[#2C2C2E] px-4 text-sm text-white">Cancelar</button><button type="button" onClick={() => void publish()} className="h-11 rounded-xl bg-[#FF3B30] px-4 text-sm font-semibold text-white">Publicar</button></div>
         </div>
       </div> : null}

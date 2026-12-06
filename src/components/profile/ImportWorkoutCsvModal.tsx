@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type CSSProperties } from "react";
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, Plus, Upload, X } from "lucide-react";
 import { supabase } from "@lib/supabase";
+import { AppleSelect } from "@/components/ui/AppleSelect";
 import { ACCENT, RADIUS, SPACE, SURFACE, TEXT, TYPE } from "@/design/tokens";
 import { useExerciseCatalog } from "@/hooks/useExerciseCatalog";
 import { addCustomExercise } from "@/lib/catalog/customExercises";
@@ -379,29 +380,43 @@ export function ImportWorkoutCsvModal({
                     </div>
 
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <select
-                        value={item.matchedExercise?.id ?? ""}
-                        onChange={(e) => {
-                          const found = catalog.find((ex) => ex.id === e.target.value);
-                          if (found) {
-                            setOverrides((prev) => ({ ...prev, [item.sourceName]: found }));
-                          }
-                        }}
-                        style={selectStyle}
-                        aria-label={`Asignar ejercicio para ${item.sourceName}`}
-                      >
-                        <option value="">Elegir del catálogo…</option>
-                        {item.candidates.map((c) => (
-                          <option key={c.exercise.id} value={c.exercise.id}>
-                            ★ {c.exercise.name_es ?? c.exercise.name}
-                          </option>
-                        ))}
-                        {catalog.slice(0, 120).map((ex) => (
-                          <option key={ex.id} value={ex.id}>
-                            {ex.name_es ?? ex.name}
-                          </option>
-                        ))}
-                      </select>
+                      <div style={{ minWidth: 210, flex: 1 }}>
+                        <AppleSelect
+                          value={item.matchedExercise?.id ?? ""}
+                          ariaLabel={`Asignar ejercicio para ${item.sourceName}`}
+                          onChange={(val) => {
+                            const found = catalog.find((ex) => ex.id === val);
+                            if (found) {
+                              setOverrides((prev) => ({ ...prev, [item.sourceName]: found }));
+                            }
+                          }}
+                          options={(() => {
+                            const seen = new Set<string>();
+                            const opts: { value: string; label: string }[] = [
+                              { value: "", label: "Elegir del catálogo…" },
+                            ];
+                            for (const c of item.candidates) {
+                              if (!seen.has(c.exercise.id)) {
+                                seen.add(c.exercise.id);
+                                opts.push({
+                                  value: c.exercise.id,
+                                  label: `★ ${c.exercise.name_es ?? c.exercise.name}`,
+                                });
+                              }
+                            }
+                            for (const ex of catalog.slice(0, 120)) {
+                              if (!seen.has(ex.id)) {
+                                seen.add(ex.id);
+                                opts.push({
+                                  value: ex.id,
+                                  label: ex.name_es ?? ex.name,
+                                });
+                              }
+                            }
+                            return opts;
+                          })()}
+                        />
+                      </div>
 
                       {!isMatched && (
                         <button
@@ -588,16 +603,6 @@ const matchRowStyle: CSSProperties = {
   gap: 10,
   padding: "10px 12px",
   borderBottom: `1px solid ${SURFACE.border}`,
-};
-
-const selectStyle: CSSProperties = {
-  backgroundColor: "#121215",
-  color: TEXT.primary,
-  border: `1px solid ${SURFACE.border}`,
-  borderRadius: RADIUS.control,
-  padding: "6px 8px",
-  fontSize: 12,
-  maxWidth: 210,
 };
 
 const customBtnStyle: CSSProperties = {

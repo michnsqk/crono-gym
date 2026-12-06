@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { supabase } from "@lib/supabase";
+import { AppleSelect } from "@/components/ui/AppleSelect";
 import { ACCENT, GLASS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import { equipmentMap } from "@/data/equipmentMap";
 import type { GymAttendanceRow } from "@/types/supabase";
@@ -463,21 +464,24 @@ export function OperationsRoiSection() {
                   <span className="font-mono font-bold text-white">{rep.equipmentId}</span>{" "}
                   <span style={{ color: TEXT.secondary }}>· {rep.reason}</span>
                 </div>
-                <select
-                  value={rep.status}
-                  onChange={async (e) => {
-                    const next = e.target.value as MachineReport["status"];
-                    await updateMachineReportStatus(rep.id, next, actorId);
-                    setReports((prev) =>
-                      prev.map((r) => (r.id === rep.id ? { ...r, status: next } : r)),
-                    );
-                  }}
-                  className="h-9 rounded-lg border border-white/10 bg-[#09090B] px-2 text-xs text-white"
-                >
-                  <option value="open">Abierto</option>
-                  <option value="maintenance">En mantenimiento</option>
-                  <option value="resolved">Operativa</option>
-                </select>
+                <div className="w-44 shrink-0">
+                  <AppleSelect
+                    value={rep.status}
+                    ariaLabel={`Estado de ${rep.equipmentId}`}
+                    onChange={async (val) => {
+                      const next = val as MachineReport["status"];
+                      await updateMachineReportStatus(rep.id, next, actorId);
+                      setReports((prev) =>
+                        prev.map((r) => (r.id === rep.id ? { ...r, status: next } : r)),
+                      );
+                    }}
+                    options={[
+                      { value: "open", label: "Abierto" },
+                      { value: "maintenance", label: "En mantenimiento" },
+                      { value: "resolved", label: "Operativa" },
+                    ]}
+                  />
+                </div>
               </div>
             ))}
           </div>

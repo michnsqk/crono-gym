@@ -29,7 +29,7 @@
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { Slug } from "react-muscle-highlighter";
 import { AlertTriangle, Check, FileUp, Undo2 } from "lucide-react";
-import { GlassButton, GlassCard } from "@/components/ui";
+import { AppleSelect, GlassButton, GlassCard } from "@/components/ui";
 import { MuscleSelector } from "@/components/MuscleSelector";
 import { useCsvImport } from "@/hooks/useCsvImport";
 import { useExerciseCatalog } from "@/hooks/useExerciseCatalog";
@@ -536,22 +536,16 @@ function MappingStep({
             label={T.fields[field]}
             hint={REQUIRED_FIELDS.includes(field) ? T.mappingRequired : T.mappingOptional}
           >
-            <select
+            <AppleSelect
               value={mapping?.[field] ?? ""}
-              aria-label={T.fields[field]}
+              ariaLabel={T.fields[field]}
               disabled={!mapping}
-              onChange={(event) =>
-                onMapping(field, event.target.value === "" ? null : event.target.value)
-              }
-              style={selectStyle}
-            >
-              <option value="">{T.mappingNotInFile}</option>
-              {headers.map((header) => (
-                <option key={header} value={header}>
-                  {header}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => onMapping(field, val === "" ? null : val)}
+              options={[
+                { value: "", label: T.mappingNotInFile },
+                ...headers.map((header) => ({ value: header, label: header })),
+              ]}
+            />
           </Field>
         ))}
       </div>
@@ -962,17 +956,6 @@ const mapGridStyle: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
   gap: SPACE.md,
-};
-
-const selectStyle: CSSProperties = {
-  width: "100%",
-  minHeight: MOTION.minTouchTarget,
-  padding: "8px 12px",
-  borderRadius: RADIUS.control,
-  border: `1px solid ${SOLID.borderStrong}`,
-  background: SOLID.popover,
-  color: TEXT.primary,
-  fontSize: TYPE.body.size,
 };
 
 const fileButtonStyle: CSSProperties = {

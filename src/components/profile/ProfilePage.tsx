@@ -42,13 +42,14 @@ import {
   type WeightHistoryEntry,
 } from "@/lib/profile/weightHistoryStore";
 import { supabase } from "@lib/supabase";
-import { GlassButton, GlassCard, Skeleton } from "@/components/ui";
+import { AppleSelect, GlassButton, GlassCard, Skeleton } from "@/components/ui";
 import { GymSettingsTrigger } from "@/components/workout/GymSettingsTrigger";
 import { ImportWizard } from "@/components/import/ImportWizard";
 import { DeveloperGate } from "@/components/profile/DeveloperGate";
 import { FeatureFlagSwitch } from "@/components/profile/FeatureFlagSwitch";
 import { WorkoutDataTransferCard } from "@/components/profile/WorkoutDataTransferCard";
 import { OfflinePackCard } from "@/components/pwa/OfflinePackCard";
+import { PushNotificationsCard } from "@/components/pwa/PushNotificationsCard";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import { useProfile, useBodyMetrics } from "@/hooks/useProfile";
 import { useGymSettings } from "@/context/GymSettingsContext";
@@ -671,23 +672,17 @@ function BiometricTabContent({
               </label>
               <label className="block">
                 <span style={fieldLabelStyle}>{PROFILE_LABELS.sexLabel}</span>
-                <select
+                <AppleSelect
                   value={draftSex ?? ""}
-                  onChange={(e) =>
-                    setDraftSex((e.target.value || null) as Profile["sex"])
-                  }
-                  className="w-full h-10 px-3 rounded-xl text-sm outline-none"
-                  style={{
-                    backgroundColor: SURFACE.base,
-                    border: `1px solid ${GLASS.border}`,
-                    color: TEXT.primary,
-                  }}
-                >
-                  <option value="">Sin definir</option>
-                  <option value="male">{SEX_LABELS.male}</option>
-                  <option value="female">{SEX_LABELS.female}</option>
-                  <option value="other">{SEX_LABELS.other}</option>
-                </select>
+                  ariaLabel={PROFILE_LABELS.sexLabel}
+                  onChange={(value) => setDraftSex((value || null) as Profile["sex"])}
+                  options={[
+                    { value: "", label: "Sin definir" },
+                    { value: "male", label: SEX_LABELS.male },
+                    { value: "female", label: SEX_LABELS.female },
+                    { value: "other", label: SEX_LABELS.other },
+                  ]}
+                />
               </label>
               <label className="block">
                 <span style={fieldLabelStyle}>Días disponibles (2–6)</span>
@@ -1157,6 +1152,10 @@ function PreferencesTabContent({
 
       <GroupedSection title="Modo Sin Señal">
         <OfflinePackCard />
+      </GroupedSection>
+
+      <GroupedSection title="Notificaciones">
+        <PushNotificationsCard />
       </GroupedSection>
 
       <GroupedSection title={PROFILE_LABELS.exportTitle}>

@@ -73,6 +73,8 @@ import { SetTrackerTable } from "./workout/active/SetTrackerTable";
 import { ExerciseStage } from "./workout/active/ExerciseStage";
 import { PreWorkoutCheckinCard } from "./workout/active/PreWorkoutCheckinCard";
 import { useElapsedMs, formatElapsed } from "../hooks/useElapsedMs";
+import { useWakeLock } from "../hooks/useWakeLock";
+import { hapticMedium, hapticSuccess } from "../lib/pwa/haptics";
 import { RestTimer } from "./RestTimer";
 import { SET_LOGGER_LABELS, UNDO_LABELS } from "../lib/i18n";
 import { toWarmupColumn } from "../lib/workout/setKind";
@@ -453,6 +455,7 @@ export function ActiveWorkout({
   onFinished,
   onExit,
 }: ActiveWorkoutProps) {
+  useWakeLock(true);
   const [logId] = useState(() => newSessionId());
   const { exercises: catalogExercises } = useExerciseCatalog() as any;
   const catalog = useMemo(() => catalogExercises || [], [catalogExercises]);
@@ -1029,9 +1032,7 @@ export function ActiveWorkout({
     if (entry.kind === "normal" && calibrationSetIndex === null) {
       setCalibrationSetIndex(setIndex);
     }
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate([40, 60, 80]);
-    }
+    hapticSuccess();
     /*
      * The engine learns from the set that was just done.
      *
@@ -1418,6 +1419,7 @@ export function ActiveWorkout({
 
     void queueAndSync(payload);
     void deleteDraft(activeLogId);
+    hapticMedium();
     /*
      * The session is deliberately NOT ended here. Ending it clears
      * `ActiveSessionContext`, and `TrainView` answers a null session with

@@ -8,6 +8,7 @@
  */
 
 import { X } from "lucide-react";
+import { AppleSelect } from "@/components/ui/AppleSelect";
 import type { PickerFilters } from "@/lib/picker/pickerHelpers";
 import {
   translateBodyPart,
@@ -43,17 +44,15 @@ function FilterSelect({
       <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-neutral-500">
         {label}
       </label>
-      <select
+      <AppleSelect
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-white/10 bg-neutral-950/60 px-3 py-2 text-sm text-neutral-200"
-      >
-        {options.map((opt) => (
-          <option key={opt} value={opt}>
-            {opt === "all" ? "Todos" : translate(opt)}
-          </option>
-        ))}
-      </select>
+        ariaLabel={label}
+        onChange={onChange}
+        options={options.map((opt) => ({
+          value: opt,
+          label: opt === "all" ? "Todos" : translate(opt),
+        }))}
+      />
     </div>
   );
 }

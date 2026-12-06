@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CoachPortal } from "./CoachPortal";
+import { CRONOS_MACHINERY_EXERCISES } from "@/lib/catalog/machinerySeedExercises";
 import type { CatalogExercise } from "@/lib/catalog/types";
 import {
   CATALOG_OVERRIDES_KEY,
@@ -398,7 +399,7 @@ describe("CoachPortal · gobernanza de ejercicios", () => {
     expect(readOverridesSnapshot().catalog["0001"]?.deleted).toBe(true);
   });
 
-  it("shows Nuevos & Maquinaria with the 77-machine CG-EQP filter while keeping Catálogo Base untouched", async () => {
+  it("shows Nuevos & Maquinaria with the CG-EQP filter while keeping Catálogo Base untouched", async () => {
     catalogMock.rows = [
       row(),
       row({ id: "0002", name: "Pull-up", name_es: "Dominada", body_part: "back", equipment_id: "NONE" }),
@@ -407,13 +408,23 @@ describe("CoachPortal · gobernanza de ejercicios", () => {
 
     expect(screen.getByText("2 de 2 ejercicios del catálogo local")).toBeTruthy();
 
+    const totalMachinery = CRONOS_MACHINERY_EXERCISES.length;
+    const eq0001Count = CRONOS_MACHINERY_EXERCISES.filter(
+      (ex) => ex.equipment_id === "CG-EQP-0001",
+    ).length;
+
     fireEvent.click(screen.getByRole("tab", { name: /Nuevos & Maquinaria/i }));
-    expect(await screen.findByText("225 de 225 ejercicios del catálogo local")).toBeTruthy();
+    expect(
+      await screen.findByText(`${totalMachinery} de ${totalMachinery} ejercicios del catálogo local`),
+    ).toBeTruthy();
 
-    const machineSelect = screen.getByLabelText("Filtrar por máquina CG-EQP");
-    fireEvent.change(machineSelect, { target: { value: "CG-EQP-0001" } });
+    const machineSelect = screen.getByRole("combobox", { name: "Filtrar por máquina CG-EQP" });
+    fireEvent.click(machineSelect);
+    fireEvent.click(screen.getByRole("option", { name: /CG-EQP-0001/ }));
 
-    expect(await screen.findByText("3 de 225 ejercicios del catálogo local")).toBeTruthy();
+    expect(
+      await screen.findByText(`${eq0001Count} de ${totalMachinery} ejercicios del catálogo local`),
+    ).toBeTruthy();
     expect(screen.getByText("Extensión de cuádriceps en máquina sentada")).toBeTruthy();
     expect(screen.getByText("Extensión de cuádriceps unilateral en máquina")).toBeTruthy();
   });

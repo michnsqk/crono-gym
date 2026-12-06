@@ -40,6 +40,7 @@ import {
   ThumbsDown,
   ThumbsUp,
   Trash2,
+  WifiOff,
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -160,6 +161,9 @@ export function CoachChat({
     getActiveThreadId(),
   );
   const [feedbackByMsgId, setFeedbackByMsgId] = useState<Record<string, "up" | "down" | null>>({});
+  const [online, setOnline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [builderFocus, setBuilderFocus] = useState<RoutineFocusId | null>(null);
   const [builderStepByMsgId, setBuilderStepByMsgId] = useState<
@@ -180,6 +184,18 @@ export function CoachChat({
   // --------------------------------------------------------------- persistencia
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => setOnline(true);
+    const handleOffline = () => setOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     void (async () => {
       await pruneChatHistory();
@@ -195,6 +211,7 @@ export function CoachChat({
       );
       setLoaded(true);
 
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
       const cloudThreads = await loadCloudChatThreads(userId);
       if (cancelled || cloudThreads.length === 0) return;
       setThreads((localPrev) => {
@@ -494,7 +511,7 @@ export function CoachChat({
   const send = useCallback(
     (text: string) => {
       const trimmed = text.trim();
-      if (trimmed === "" || busy) return;
+      if (trimmed === "" || busy || !online) return;
 
       const intent = detectRoutineIntent(trimmed);
       if (intent.isRoutineRequest) {
@@ -1090,9 +1107,26 @@ export function CoachChat({
         ) : null}
       </div>
 
+      {!online && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mx-4 mb-2 flex items-center gap-2 rounded-2xl border px-3 py-2 text-xs"
+          style={{
+            backgroundColor: SURFACE.l1,
+            borderColor: GLASS.border,
+            color: TEXT.secondary,
+          }}
+        >
+          <WifiOff size={14} className="shrink-0" style={{ color: STATUS.warning.text }} aria-hidden="true" />
+          <span>Sin internet: Cronos IA requiere conexión. Tus rutinas y entrenos siguen funcionando sin señal.</span>
+        </div>
+      )}
+
       <div style={chipsStyle}>
         <button
           type="button"
+          disabled={!online}
           onClick={() => startGuidedRoutineWizard("Crear rutina paso a paso")}
           aria-label="Crear rutina paso a paso"
           style={{
@@ -1101,6 +1135,7 @@ export function CoachChat({
             backgroundColor: ACCENT.subtle,
             color: ACCENT.text,
             fontWeight: 600,
+            opacity: online ? 1 : 0.5,
           }}
         >
           <Layers size={13} aria-hidden="true" />
@@ -1115,7 +1150,8 @@ export function CoachChat({
           <button
             key={suggestion}
             type="button"
-            className="bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800/50 active:scale-95 transition-transform"
+            disabled={!online}
+            className="bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800/50 active:scale-95 transition-transform disabled:opacity-50"
             onClick={() => {
               setDraft(suggestion);
               send(suggestion);
@@ -1179,12 +1215,12 @@ export function CoachChat({
           ) : (
             <button
               type="submit"
-              disabled={draft.trim() === "" || tooLong}
+              disabled={!online || draft.trim() === "" || tooLong}
               aria-label={T.chatSend}
               className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center"
               style={{
-                backgroundColor: draft.trim() === "" || tooLong ? GLASS.fillRaised : ACCENT.base,
-                color: draft.trim() === "" || tooLong ? TEXT.tertiary : TEXT.onAccent,
+                backgroundColor: !online || draft.trim() === "" || tooLong ? GLASS.fillRaised : ACCENT.base,
+                color: !online || draft.trim() === "" || tooLong ? TEXT.tertiary : TEXT.onAccent,
               }}
             >
               <ArrowUp size={16} aria-hidden="true" />

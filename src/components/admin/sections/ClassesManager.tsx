@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Calendar, Check, Clock, Users } from "lucide-react";
+import { AppleSelect } from "@/components/ui/AppleSelect";
 import { supabase } from "@/lib/supabase";
 import { ACCENT, GLASS, RADIUS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import {
@@ -264,18 +265,16 @@ export function ClassesManager() {
             <span className="text-xs font-medium" style={{ color: TEXT.secondary }}>
               Clase a programar
             </span>
-            <select
-              className={field}
+            <AppleSelect
               value={classId}
-              onChange={(e) => setClassId(e.target.value)}
-            >
-              <option value="">Selecciona una clase...</option>
-              {classes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Clase a programar"
+              onChange={setClassId}
+              placeholder="Selecciona una clase..."
+              options={[
+                { value: "", label: "Selecciona una clase..." },
+                ...classes.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+            />
           </label>
 
           <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -283,13 +282,15 @@ export function ClassesManager() {
               <span className="truncate text-xs font-medium" style={{ color: TEXT.secondary }}>
                 Día
               </span>
-              <select className={field} value={day} onChange={(e) => setDay(e.target.value)}>
-                {[1, 2, 3, 4, 5, 6, 0].map((value) => (
-                  <option key={value} value={value}>
-                    {DAYS[value]}
-                  </option>
-                ))}
-              </select>
+              <AppleSelect
+                value={String(day)}
+                ariaLabel="Día"
+                onChange={setDay}
+                options={[1, 2, 3, 4, 5, 6, 0].map((value) => ({
+                  value: String(value),
+                  label: DAYS[value],
+                }))}
+              />
             </label>
             <label className="grid min-w-0 gap-1">
               <span className="truncate text-xs font-medium" style={{ color: TEXT.secondary }}>

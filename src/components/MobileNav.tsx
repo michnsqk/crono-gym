@@ -1,8 +1,10 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import {
+  Dumbbell,
   Home,
-  Zap,
   TrendingUp,
+  User,
+  Zap,
 } from "lucide-react";
 import { useActiveSession } from "@/context/ActiveSessionContext";
 import {
@@ -18,10 +20,11 @@ import { NAV_LABELS } from "@/lib/i18n";
 import { hapticLight, hapticMedium } from "@/lib/pwa/haptics";
 import {
   HOME_PATH,
-  ROUTINES_PATH,
-  TRAIN_PATH,
+  PROFILE_PATH,
   PROGRESS_PATH,
   RANGES_PATH,
+  ROUTINES_PATH,
+  TRAIN_PATH,
 } from "@/components/shell/navItems";
 
 type NavItem = {
@@ -35,8 +38,10 @@ type NavItem = {
 
 const NAV_ITEMS: readonly NavItem[] = [
   { id: "home", path: HOME_PATH, label: NAV_LABELS.home, ariaLabel: NAV_LABELS.home, icon: Home },
-  { id: "routines", path: ROUTINES_PATH, label: NAV_LABELS.routines, ariaLabel: NAV_LABELS.routines, icon: Zap, primary: true },
+  { id: "routines", path: ROUTINES_PATH, label: NAV_LABELS.routines, ariaLabel: NAV_LABELS.routines, icon: Dumbbell },
+  { id: "train", path: TRAIN_PATH, label: NAV_LABELS.train, ariaLabel: NAV_LABELS.train, icon: Zap, primary: true },
   { id: "progress", path: PROGRESS_PATH, label: NAV_LABELS.progress, ariaLabel: NAV_LABELS.progress, icon: TrendingUp },
+  { id: "profile", path: PROFILE_PATH, label: NAV_LABELS.profile, ariaLabel: NAV_LABELS.profile, icon: User },
 ];
 
 function isActivePath(pathname: string, itemPath: string) {
@@ -105,12 +110,12 @@ export function MobileNav() {
                   type="button"
                   onClick={handleTrain}
                   aria-label={session ? NAV_LABELS.continueTraining : NAV_LABELS.train}
-                  className="transition-transform duration-150 active:scale-[0.95]"
+                  className="shrink-0 transition-transform duration-150 active:scale-[0.95]"
                   style={{
                     position: "relative",
-                    top: -20,
-                    height: 56,
-                    width: 56,
+                    top: -18,
+                    height: 54,
+                    width: 54,
                     borderRadius: RADIUS.pill,
                     border: `2px solid ${SURFACE.base}`,
                     background: ACCENT.base,
@@ -122,7 +127,7 @@ export function MobileNav() {
                     cursor: "pointer",
                   }}
                 >
-                  <Zap size={24} aria-hidden="true" fill="currentColor" />
+                  <Zap size={22} aria-hidden="true" fill="currentColor" />
                   {session && (
                     <span
                       aria-hidden="true"
@@ -138,14 +143,16 @@ export function MobileNav() {
                 type="button"
                 onClick={() => go(item.path)}
                 aria-current={active ? "page" : undefined}
-                className="text-[10px] transition-transform duration-150 active:scale-[0.95]"
+                aria-label={item.ariaLabel}
+                className="flex-1 min-w-0 text-[10px] transition-transform duration-150 active:scale-[0.95]"
                 style={{
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "center",
+                  justifyContent: "center",
                   gap: 2,
                   minHeight: MOTION.minTouchTarget,
-                  padding: `${SPACE.xs} ${SPACE.sm}`,
+                  padding: `${SPACE.xs} 2px`,
                   color: active ? ACCENT.base : TEXT.tertiary,
                   fontWeight: active ? 600 : 400,
                   background: "transparent",
@@ -153,8 +160,8 @@ export function MobileNav() {
                   cursor: "pointer",
                 }}
               >
-                <Icon size={20} aria-hidden="true" />
-                <span>{item.label}</span>
+                <Icon size={19} aria-hidden="true" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}

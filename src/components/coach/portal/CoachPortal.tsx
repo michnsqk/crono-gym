@@ -12,6 +12,7 @@ import { useCoachEcosystem } from "@/hooks/useCoachEcosystem";
 import { coachEcosystemService } from "@/lib/coach/coachEcosystemService";
 import { supabase } from "@lib/supabase";
 import { GlassButton } from "@/components/ui";
+import { AppleSelect } from "@/components/ui/AppleSelect";
 import { CoachAthleteSearch, type CoachAthlete } from "./CoachAthleteSearch";
 import { AthleteCRM } from "./AthleteCRM";
 import { VipRoutineBuilder } from "./VipRoutineBuilder";
@@ -452,22 +453,24 @@ function ClientsPanel({
                 onChange={(e) => setOffer({ ...offer, shift: e.target.value })}
                 aria-label="Turno"
               />
-              <select
-                className={`${control} h-11 px-3 text-white`}
+              <AppleSelect
                 value={offer.billingCycle}
-                onChange={(e) =>
+                ariaLabel="Modalidad"
+                onChange={(value) =>
                   setOffer({
                     ...offer,
-                    billingCycle: e.target.value as
-                      "mensual" | "por_rutina" | "trimestral",
+                    billingCycle: value as
+                      | "mensual"
+                      | "por_rutina"
+                      | "trimestral",
                   })
                 }
-                aria-label="Modalidad"
-              >
-              <option value="mensual">Mensual</option>
-              <option value="por_rutina">Por rutina</option>
-              <option value="trimestral">Trimestral</option>
-            </select>
+                options={[
+                  { value: "mensual", label: "Mensual" },
+                  { value: "por_rutina", label: "Por rutina" },
+                  { value: "trimestral", label: "Trimestral" },
+                ]}
+              />
               <textarea
                 className={`${control} min-h-24 p-3 text-sm text-white`}
                 value={offer.benefits.join("\n")}
@@ -1835,12 +1838,10 @@ function ExercisesPanel({
                 aria-label="Equipo"
               />
             </div>
-            <select
-              aria-label="Máquina asignada CG-EQP"
-              className={`${control} h-11 px-3 text-xs text-white`}
+            <AppleSelect
+              ariaLabel="Máquina asignada CG-EQP"
               value={newExercise.equipmentId}
-              onChange={(e) => {
-                const eqId = e.target.value;
+              onChange={(eqId) => {
                 const mapped = eqId ? equipmentMap[eqId] : undefined;
                 setNewExercise({
                   ...newExercise,
@@ -1848,14 +1849,14 @@ function ExercisesPanel({
                   equipment: mapped?.name ?? newExercise.equipment,
                 });
               }}
-            >
-              <option value="">NONE · Peso libre / Piso</option>
-              {machineOptions.map((machine) => (
-                <option key={machine.id} value={machine.id}>
-                  {machine.id} · {machine.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "NONE · Peso libre / Piso" },
+                ...machineOptions.map((machine) => ({
+                  value: machine.id,
+                  label: `${machine.id} · ${machine.name}`,
+                })),
+              ]}
+            />
             <div className="grid gap-1.5">
               <p className="text-xs font-medium text-zinc-300">
                 Demostración anatómica (elige un GIF o pega una URL)
@@ -1908,31 +1909,28 @@ function ExercisesPanel({
               }
               aria-label="Notas"
             />
-            <select
-              aria-label="Maneral o postura biomecánica recomendada (opcional)"
-              className={`${control} h-11 w-full min-w-0 truncate px-3 text-xs text-white`}
-              defaultValue=""
-              onChange={(e) => {
-                const value = e.target.value;
+            <AppleSelect
+              ariaLabel="Maneral o postura biomecánica recomendada (opcional)"
+              value=""
+              onChange={(value) => {
                 if (!value) return;
                 setNewExercise((current) => ({
                   ...current,
                   notes: current.notes ? `${current.notes} · ${value}` : value,
                 }));
               }}
-            >
-              <option value="">+ Añadir maneral o postura recomendada (opcional)...</option>
-              {CRONOS_ATTACHMENTS_GUIDE.map((att) => (
-                <option key={att.equipmentId} value={att.chipSummary}>
-                  {att.equipmentId} · {att.shortName} ({att.gripOrientation})
-                </option>
-              ))}
-              {FOOT_STANCE_MATRIX.map((stance) => (
-                <option key={stance.id} value={stance.chipSummary}>
-                  {stance.label} ({stance.shortLabel})
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "+ Añadir maneral o postura recomendada (opcional)..." },
+                ...CRONOS_ATTACHMENTS_GUIDE.map((att) => ({
+                  value: att.chipSummary,
+                  label: `${att.equipmentId} · ${att.shortName} (${att.gripOrientation})`,
+                })),
+                ...FOOT_STANCE_MATRIX.map((stance) => ({
+                  value: stance.chipSummary,
+                  label: `${stance.label} (${stance.shortLabel})`,
+                })),
+              ]}
+            />
             <button
               type="button"
               className="h-11 rounded-xl font-semibold"
@@ -1959,21 +1957,20 @@ function ExercisesPanel({
         </label>
 
         <div className="mt-2 flex flex-col sm:flex-row gap-2 w-full min-w-0">
-          <select
-            aria-label="Filtrar por máquina CG-EQP"
-            value={machineFilter}
-            onChange={(event) => setMachineFilter(event.target.value)}
-            className={`${control} h-11 w-full min-w-0 flex-1 truncate px-3 text-xs text-white`}
-          >
-            <option value="">
-              Todas las {machineOptions.length} máquinas (CG-EQP)
-            </option>
-            {machineOptions.map((machine) => (
-              <option key={machine.id} value={machine.id}>
-                {machine.id} · {machine.name}
-              </option>
-            ))}
-          </select>
+          <div className="min-w-0 flex-1">
+            <AppleSelect
+              ariaLabel="Filtrar por máquina CG-EQP"
+              value={machineFilter}
+              onChange={setMachineFilter}
+              options={[
+                { value: "", label: `Todas las ${machineOptions.length} máquinas (CG-EQP)` },
+                ...machineOptions.map((machine) => ({
+                  value: machine.id,
+                  label: `${machine.id} · ${machine.name}`,
+                })),
+              ]}
+            />
+          </div>
           <button
             type="button"
             onClick={() => {

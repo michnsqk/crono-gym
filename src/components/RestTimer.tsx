@@ -53,6 +53,9 @@ import {
 import type { SmartRestRecommendation } from "../lib/workout/smartRestAdvisor";
 import { isRecordBeepActive, playBeep } from "../lib/audio";
 import { useReducedMotion } from "../hooks/useReducedMotion";
+import { useWakeLock } from "../hooks/useWakeLock";
+import { hapticSuccess } from "../lib/pwa/haptics";
+import { notifyRestComplete } from "../lib/pwa/notifications";
 import { REST_TIMER_LABELS } from "../lib/i18n";
 import {
   ACCENT,
@@ -137,16 +140,20 @@ export function RestTimer({
     (beep: boolean) => {
       if (finishedRef.current) return;
       finishedRef.current = true;
-      if (beep && !reducedMotionRef.current && !isRecordBeepActive()) {
-        // A device that cannot play the tone still says "ready", the way
-        // it can: a vibration. Either way the sound is made once.
-        if (!playBeep(REST_BEEP_HZ, REST_BEEP_MS)) {
-          navigator.vibrate?.(REST_VIBRATE_MS);
+      if (beep) {
+        hapticSuccess();
+        void notifyRestComplete(exerciseName);
+        if (!reducedMotionRef.current && !isRecordBeepActive()) {
+          // A device that cannot play the tone still says "ready", the way
+          // it can: a vibration. Either way the sound is made once.
+          if (!playBeep(REST_BEEP_HZ, REST_BEEP_MS)) {
+            navigator.vibrate?.(REST_VIBRATE_MS);
+          }
         }
       }
       onFinished();
     },
-    [onFinished],
+    [exerciseName, onFinished],
   );
 
   // The clock. One interval, re-reading the deadline, so a throttled
@@ -179,25 +186,7 @@ export function RestTimer({
   }, []);
 
   // Mantener pantalla activa durante el descanso (best-effort; falla silencioso si no hay soporte).
-  useEffect(() => {
-    if (!running) return undefined;
-    let sentinel: { release?: () => Promise<void> } | null = null;
-    let cancelled = false;
-    const wl = (navigator as unknown as { wakeLock?: { request?: (t: string) => Promise<{ release?: () => Promise<void> }> } }).wakeLock;
-    wl?.request?.("screen")
-      .then((lock) => {
-        if (cancelled) {
-          void lock?.release?.();
-        } else {
-          sentinel = lock;
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      void sentinel?.release?.();
-    };
-  }, [running]);
+  useWakeLock(running);
 
   /** Moves the deadline, which moves every later tick with it. */
   const adjust = (deltaMs: number) => {

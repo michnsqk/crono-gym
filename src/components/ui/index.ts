@@ -14,3 +14,4 @@ export {
 } from "./GlassButton";
 export { Skeleton, type SkeletonProps } from "./Skeleton";
 export { Collapsible, type CollapsibleProps } from "./Collapsible";
+export { AppleSelect, type AppleSelectOption, type AppleSelectProps } from "./AppleSelect";

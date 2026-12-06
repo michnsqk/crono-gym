@@ -93,9 +93,35 @@ const EMPTY_STATS: ProgressStats = {
   recent: [],
 };
 
+const ROUTINES_CACHE_PREFIX = "cronos:routines_cache_v1:";
+const PROGRESS_CACHE_PREFIX = "cronos:progress_cache_v1:";
+
+function readLocalCache<T>(key: string): T | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalCache<T>(key: string, value: T): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota / private-browsing failures.
+  }
+}
+
 /** Loads the routine catalogue for a user, flattened with their planned exercises. */
 export function useRoutines(userId: string | null) {
-  const [routines, setRoutines] = useState<(RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" })[]>([]);
+  const cacheKey = userId ? `${ROUTINES_CACHE_PREFIX}${userId}` : null;
+  const [routines, setRoutines] = useState<(RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" })[]>(
+    () => (cacheKey ? readLocalCache(cacheKey) ?? [] : []),
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /**
@@ -126,13 +152,37 @@ export function useRoutines(userId: string | null) {
    * value being flipped. A ref mirror is updated eagerly, which is what makes the
    * flip correct, and it keeps two rapid taps agreeing with each other.
    */
-  const routinesRef = useRef<(RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" })[]>([]);
+  const routinesRef = useRef<(RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" })[]>(
+    routines,
+  );
 
   /** Applies an update to both the mirror and the rendered state. */
-    const applyRoutines = useCallback((next: (RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" })[]) => {
-    routinesRef.current = next;
-    setRoutines(next);
-  }, []);
+  const applyRoutines = useCallback(
+    (
+      next: (RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" })[],
+      persist = true,
+    ) => {
+      routinesRef.current = next;
+      setRoutines(next);
+      if (persist && cacheKey) {
+        writeLocalCache(cacheKey, next);
+      }
+    },
+    [cacheKey],
+  );
+
+  useEffect(() => {
+    if (!cacheKey) {
+      applyRoutines([], false);
+      return;
+    }
+    const cached = readLocalCache<(RoutineWithExercises & { routineMode: "single" | "weekly" | "legacy" })[]>(
+      cacheKey,
+    );
+    if (cached && cached.length > 0) {
+      applyRoutines(cached, false);
+    }
+  }, [cacheKey, applyRoutines]);
 
   /**
    * Reads the routines from the server.
@@ -144,18 +194,21 @@ export function useRoutines(userId: string | null) {
    */
   const refresh = useCallback(async () => {
     if (!userId) {
-      applyRoutines([]);
+      applyRoutines([], false);
       setError(null);
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const hasCached = routinesRef.current.length > 0;
+    if (!hasCached) setLoading(true);
     setError(null);
     try {
       const routineRes = await supabase.from("routines").select("*").eq("user_id", userId);
       if (routineRes.error) {
-        setError(routineRes.error.message);
-        applyRoutines([]);
+        if (!hasCached) {
+          setError(routineRes.error.message);
+          applyRoutines([], false);
+        }
         return;
       }
 
@@ -180,8 +233,10 @@ export function useRoutines(userId: string | null) {
               .select("*, exercises(*)")
               .in("routine_id", routineIds);
       if (linkRes.error) {
-        setError(linkRes.error.message);
-        applyRoutines([]);
+        if (!hasCached) {
+          setError(linkRes.error.message);
+          applyRoutines([], false);
+        }
         return;
       }
 
@@ -239,7 +294,9 @@ export function useRoutines(userId: string | null) {
           .sort((a, b) => b.created_at.localeCompare(a.created_at)),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron cargar las rutinas");
+      if (routinesRef.current.length === 0) {
+        setError(err instanceof Error ? err.message : "No se pudieron cargar las rutinas");
+      }
     } finally {
       setLoading(false);
     }
@@ -368,79 +425,115 @@ export function useFavorites(userId: string | null) {
 
 /** Aggregates logged workouts into the metrics shown on the progress view. */
 export function useProgress(userId: string | null) {
-  const [stats, setStats] = useState<ProgressStats>(EMPTY_STATS);
+  const cacheKey = userId ? `${PROGRESS_CACHE_PREFIX}${userId}` : null;
+  const [stats, setStats] = useState<ProgressStats>(
+    () => (cacheKey ? readLocalCache<ProgressStats>(cacheKey) ?? EMPTY_STATS : EMPTY_STATS),
+  );
+  const hasCachedRef = useRef<boolean>(Boolean(cacheKey && readLocalCache<ProgressStats>(cacheKey)));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    if (!userId) {
+  useEffect(() => {
+    if (!cacheKey) {
+      hasCachedRef.current = false;
       setStats(EMPTY_STATS);
       return;
     }
-    setLoading(true);
-    setError(null);
+    const cached = readLocalCache<ProgressStats>(cacheKey);
+    if (cached) {
+      hasCachedRef.current = true;
+      setStats(cached);
+      setLoading(false);
+    } else {
+      hasCachedRef.current = false;
+    }
+  }, [cacheKey]);
 
-    const { data: logData, error: logError } = await supabase
-      .from("workout_logs")
-      .select("*")
-      .eq("user_id", userId)
-      .order("started_at", { ascending: false })
-      .limit(50);
-    if (logError) {
-      setError(logError.message);
+  const refresh = useCallback(async () => {
+    if (!userId) {
+      hasCachedRef.current = false;
+      setStats(EMPTY_STATS);
+      setError(null);
       setLoading(false);
       return;
     }
+    if (!hasCachedRef.current) setLoading(true);
+    setError(null);
 
-    const logs = (logData ?? []) as WorkoutLog[];
-    const ids = new Set(logs.map((l) => l.id));
-    const routineRes = await supabase.from("routines").select("id,title");
-    const routineTitles = new Map<string, string>(
-      ((routineRes.data ?? []) as { id: string; title: string }[]).map((r) => [
-        r.id,
-        r.title,
-      ]),
-    );
-
-    const byLog = new Map<
-      string,
-      { sets: number; volume: number; best: number | null }
-    >();
-    if (ids.size > 0) {
-      const { data: setData } = await supabase
-        .from("completed_sets")
-        .select("log_id,weight,reps,is_warmup")
-        .in(
-          "log_id",
-          sanitizeIds([...ids]),
-        );
-      for (const row of (setData ?? []) as {
-        log_id: string;
-        weight: number | null | string;
-        reps: number | null | string;
-        is_warmup: boolean | null;
-      }[]) {
-        // Warm-up sets are logged for reference but must never count toward
-        // set totals, tonnage, or best weight -- they would otherwise inflate
-        // every progress metric.
-        if (row.is_warmup) continue;
-        const bucket = byLog.get(row.log_id) ?? { sets: 0, volume: 0, best: null };
-        bucket.sets += 1;
-        // Postgres `numeric` arrives as a string; coerce defensively so an empty
-        // or non-numeric value degrades to 0 instead of poisoning the sum.
-        const weight = Number(row.weight) || 0;
-        const reps = Number(row.reps) || 0;
-        bucket.volume += weight * reps;
-        if (weight > 0) {
-          bucket.best = bucket.best === null ? weight : Math.max(bucket.best, weight);
+    try {
+      const { data: logData, error: logError } = await supabase
+        .from("workout_logs")
+        .select("*")
+        .eq("user_id", userId)
+        .order("started_at", { ascending: false })
+        .limit(50);
+      if (logError) {
+        if (!hasCachedRef.current) {
+          setError(logError.message);
         }
-        byLog.set(row.log_id, bucket);
+        return;
       }
-    }
 
-    setStats(summarize(logs, byLog, routineTitles));
-    setLoading(false);
-  }, [userId]);
+      const logs = (logData ?? []) as WorkoutLog[];
+      const ids = new Set(logs.map((l) => l.id));
+      const routineRes = await supabase.from("routines").select("id,title");
+      const routineTitles = new Map<string, string>(
+        ((routineRes.data ?? []) as { id: string; title: string }[]).map((r) => [
+          r.id,
+          r.title,
+        ]),
+      );
+
+      const byLog = new Map<
+        string,
+        { sets: number; volume: number; best: number | null }
+      >();
+      if (ids.size > 0) {
+        const { data: setData } = await supabase
+          .from("completed_sets")
+          .select("log_id,weight,reps,is_warmup")
+          .in(
+            "log_id",
+            sanitizeIds([...ids]),
+          );
+        for (const row of (setData ?? []) as {
+          log_id: string;
+          weight: number | null | string;
+          reps: number | null | string;
+          is_warmup: boolean | null;
+        }[]) {
+          // Warm-up sets are logged for reference but must never count toward
+          // set totals, tonnage, or best weight -- they would otherwise inflate
+          // every progress metric.
+          if (row.is_warmup) continue;
+          const bucket = byLog.get(row.log_id) ?? { sets: 0, volume: 0, best: null };
+          bucket.sets += 1;
+          // Postgres `numeric` arrives as a string; coerce defensively so an empty
+          // or non-numeric value degrades to 0 instead of poisoning the sum.
+          const weight = Number(row.weight) || 0;
+          const reps = Number(row.reps) || 0;
+          bucket.volume += weight * reps;
+          if (weight > 0) {
+            bucket.best = bucket.best === null ? weight : Math.max(bucket.best, weight);
+          }
+          byLog.set(row.log_id, bucket);
+        }
+      }
+
+      const computed = summarize(logs, byLog, routineTitles);
+      hasCachedRef.current = true;
+      setStats(computed);
+      if (cacheKey) {
+        writeLocalCache(cacheKey, computed);
+      }
+    } catch (err) {
+      if (!hasCachedRef.current) {
+        setError(err instanceof Error ? err.message : "No se pudo cargar el progreso");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [userId, cacheKey]);
 
   useEffect(() => {
     void refresh();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ImagePlus, Megaphone, Pin, Trash2 } from "lucide-react";
+import { AppleSelect } from "@/components/ui/AppleSelect";
 import { supabase } from "@/lib/supabase";
 import { uploadOptimizedAnnouncementImage } from "@/lib/storageUpload";
 import { ACCENT, GLASS, RADIUS, STATUS, SURFACE, TEXT } from "@/design/tokens";
@@ -236,15 +237,16 @@ export function AnnouncementsManager() {
             <span className="truncate text-xs font-medium" style={{ color: TEXT.secondary }}>
               Tipo de aviso
             </span>
-            <select
-              className={field}
+            <AppleSelect
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              <option value="info">Aviso</option>
-              <option value="event">Evento</option>
-              <option value="urgent">Urgente</option>
-            </select>
+              ariaLabel="Tipo de aviso"
+              onChange={(value) => setCategory(value)}
+              options={[
+                { value: "info", label: "Aviso" },
+                { value: "event", label: "Evento" },
+                { value: "urgent", label: "Urgente" },
+              ]}
+            />
           </label>
           <div className="flex min-w-0 items-end">
             <label

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ImagePlus, Minus, Package, Plus, ShoppingBag, Ticket as TicketIcon } from "lucide-react";
+import { AppleSelect } from "@/components/ui/AppleSelect";
 import { supabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/image/compressImage";
 import { ACCENT, GLASS, RADIUS, STATUS, SURFACE, TEXT } from "@/design/tokens";
@@ -194,16 +195,17 @@ export function StoreManager() {
             <span className="truncate text-xs font-medium" style={{ color: TEXT.secondary }}>
               Categoría
             </span>
-            <select
-              className={field}
+            <AppleSelect
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              <option value="supplements">Suplementos</option>
-              <option value="accessories">Accesorios</option>
-              <option value="clothing">Ropa</option>
-              <option value="other">Otros</option>
-            </select>
+              ariaLabel="Categoría"
+              onChange={setCategory}
+              options={[
+                { value: "supplements", label: "Suplementos" },
+                { value: "accessories", label: "Accesorios" },
+                { value: "clothing", label: "Ropa" },
+                { value: "other", label: "Otros" },
+              ]}
+            />
           </label>
           <label className="grid min-w-0 gap-1">
             <span className="truncate text-xs font-medium" style={{ color: TEXT.secondary }}>

@@ -50,8 +50,11 @@ describe("FilterSheet", () => {
     renderSheet();
     const selects = screen.getAllByRole("combobox");
     selects.forEach((select) => {
-      const firstOption = select.querySelector("option:first-child");
+      expect(select.textContent).toContain("Todos");
+      fireEvent.click(select);
+      const firstOption = screen.getAllByRole("option")[0];
       expect(firstOption?.textContent).toBe("Todos");
+      fireEvent.click(select);
     });
   });
 
