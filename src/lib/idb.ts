@@ -31,8 +31,9 @@ export const DB_NAME = "cronos-offline";
  * v5: `localState` (one row: role, feature flags, athlete context, consent)
  * v6: `catalog` (the exercise catalog, compressed, for offline use)
  * v7: `media` (the exercise animations and photos, for offline use)
+ * v8: `stationNotes` (persistent setup notes per station & exercise)
  */
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 
 export const DRAFT_STORE = "drafts";
 export const QUEUE_STORE = "queue";
@@ -43,6 +44,7 @@ export const EXERCISE_NOTES_STORE = "exerciseNotes";
 export const LOCAL_STATE_STORE = "localState";
 export const CATALOG_STORE = "catalog";
 export const MEDIA_STORE = "media";
+export const STATION_NOTES_STORE = "stationNotes";
 
 /**
  * Every store in the database, with the index each one needs.
@@ -114,6 +116,11 @@ export const STORES: readonly {
    * so the oldest can be evicted first when the quota is exceeded.
    */
   { name: MEDIA_STORE, keyPath: "id", indexes: ["url", "lastUsed"] },
+  /*
+   * `stationNotes` holds persistent physical setup cues per user + station + exercise
+   * (e.g. "Asiento en 4, agarre neutro") synced to `athlete_station_notes`.
+   */
+  { name: STATION_NOTES_STORE, keyPath: "key", indexes: ["userId", "equipmentId", "pendingSync"] },
 ];
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;

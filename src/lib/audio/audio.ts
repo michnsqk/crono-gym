@@ -67,6 +67,15 @@ export function playBeep(frequency: number = 523.25, durationMs: number = 120): 
 
     osc.start(now);
     osc.stop(now + durationMs / 1000);
+    // Release transient Web Audio focus once the short tone finishes so background
+    // music (Spotify / Apple Music) stays unpaused and ducks gracefully on mobile.
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => {
+        if (sharedContext === ctx && ctx.state === "running") {
+          void (ctx as unknown as { suspend?: () => Promise<void> }).suspend?.().catch(() => {});
+        }
+      }, durationMs + 160);
+    }
     return true;
   } catch {
     return false;

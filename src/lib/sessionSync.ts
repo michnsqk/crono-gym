@@ -86,6 +86,9 @@ export async function pushSession(payload: FinalizePayload): Promise<void> {
     reps: set.reps === null ? null : set.reps,
     rpe: set.rpe === null ? null : set.rpe,
     is_warmup: set.is_warmup,
+    ...(set.set_kind ? { set_kind: set.set_kind } : {}),
+    ...(set.e1rm_kg !== undefined ? { e1rm_kg: set.e1rm_kg } : {}),
+    ...(set.is_pr !== undefined ? { is_pr: set.is_pr } : {}),
     notes: set.notes ?? null,
   }));
 

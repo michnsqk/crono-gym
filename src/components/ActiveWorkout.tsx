@@ -19,12 +19,14 @@ import {
   ArrowUp,
   ArrowDown,
   Check,
+  Flame,
   Settings,
   Plus,
   Sparkles,
   Moon,
   FastForward,
-  StickyNote,
+  Minus,
+  Video,
 } from "lucide-react";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { requestFloorSpot, submitMachineReport } from "@/services/gymOperationsService";
@@ -51,6 +53,12 @@ import {
 } from "@/design/tokens";
 import type { PlannedExercise } from "../hooks/useGymData";
 import { ExerciseCarousel } from "./ExerciseCarousel";
+import { UnifiedExerciseSelectorSheet } from "./UnifiedExerciseSelectorSheet";
+import { DemoSheet } from "./workout/DemoSheet";
+import { AvanceSheet } from "./workout/AvanceSheet";
+import { AjustarSheet } from "./workout/AjustarSheet";
+import { CambiarSheet } from "./workout/CambiarSheet";
+import { BiomechanicalGripStanceModal } from "./workout/BiomechanicalGripStanceModal";
 import type { Exercise } from "@/types/supabase";
 import {
   EMPTY_PERFORMANCE,
@@ -69,13 +77,23 @@ import { useActiveSession } from "../context/ActiveSessionContext";
 import { useGymSettings } from "../context/GymSettingsContext";
 import { useBodyMetrics, useProfile } from "../hooks/useProfile";
 import { BAR_WEIGHTS, nearestLoadable } from "../lib/workout/weightUtils";
+import { EquipmentInspectionSheet } from "./workout/active/EquipmentInspectionSheet";
 import { SetTrackerTable } from "./workout/active/SetTrackerTable";
 import { ExerciseStage } from "./workout/active/ExerciseStage";
 import { PreWorkoutCheckinCard } from "./workout/active/PreWorkoutCheckinCard";
+import { PlateCalculatorSheet } from "./workout/active/PlateCalculatorSheet";
 import { useElapsedMs, formatElapsed } from "../hooks/useElapsedMs";
 import { useWakeLock } from "../hooks/useWakeLock";
+import { useLiveTonnage } from "../hooks/useLiveTonnage";
+import { useWarmupGenerator } from "../hooks/useWarmupGenerator";
+import { useStationNote } from "../hooks/useStationNote";
+import { useWorkoutMediaSession } from "../hooks/useWorkoutMediaSession";
 import { hapticMedium, hapticSuccess } from "../lib/pwa/haptics";
 import { RestTimer } from "./RestTimer";
+
+const LazyPrVideoRecorderSheet = lazy(() =>
+  import("./workout/PrVideoRecorderSheet").then((m) => ({ default: m.PrVideoRecorderSheet })),
+);
 import { SET_LOGGER_LABELS, UNDO_LABELS } from "../lib/i18n";
 import { toWarmupColumn } from "../lib/workout/setKind";
 import {
@@ -122,35 +140,8 @@ import {
   type ExerciseRankResult,
   type StationAlternative,
 } from "@/lib/workout/cronosSmartEngine";
-
-const UnifiedExerciseSelectorSheet = lazy(() =>
-  import("./UnifiedExerciseSelectorSheet").then((m) => ({ default: m.UnifiedExerciseSelectorSheet })),
-);
-const DemoSheet = lazy(() => import("./workout/DemoSheet").then((m) => ({ default: m.DemoSheet })));
-const AvanceSheet = lazy(() => import("./workout/AvanceSheet").then((m) => ({ default: m.AvanceSheet })));
-const AjustarSheet = lazy(() => import("./workout/AjustarSheet").then((m) => ({ default: m.AjustarSheet })));
-const CambiarSheet = lazy(() => import("./workout/CambiarSheet").then((m) => ({ default: m.CambiarSheet })));
-const BiomechanicalGripStanceModal = lazy(() =>
-  import("./workout/BiomechanicalGripStanceModal").then((m) => ({
-    default: m.BiomechanicalGripStanceModal,
-  })),
-);
-const EquipmentInspectionSheet = lazy(() =>
-  import("./workout/active/EquipmentInspectionSheet").then((m) => ({
-    default: m.EquipmentInspectionSheet,
-  })),
-);
-const PlateCalculatorSheet = lazy(() =>
-  import("./workout/active/PlateCalculatorSheet").then((m) => ({
-    default: m.PlateCalculatorSheet,
-  })),
-);
-const ExerciseRankSheet = lazy(() =>
-  import("./workout/ExerciseRankSheet").then((m) => ({ default: m.ExerciseRankSheet })),
-);
-const SmartOverloadModal = lazy(() =>
-  import("./workout/SmartOverloadModal").then((m) => ({ default: m.SmartOverloadModal })),
-);
+import { ExerciseRankSheet } from "./workout/ExerciseRankSheet";
+import { SmartOverloadModal } from "./workout/SmartOverloadModal";
 
 const DEFAULT_REST = 90;
 const PERSIST_DEBOUNCE_MS = 400;
@@ -226,10 +217,10 @@ function SessionHeader({
         alignItems: "center",
         justifyContent: "space-between",
         gap: 8,
-        padding: `calc(10px + env(safe-area-inset-top, 0px)) 14px 10px 14px`,
-        background: "rgba(0, 0, 0, 0.86)",
-        backdropFilter: "blur(24px)",
-        WebkitBackdropFilter: "blur(24px)",
+        padding: `calc(10px + env(safe-area-inset-top, 0px)) 12px 10px 12px`,
+        background: "rgba(0, 0, 0, 0.85)",
+        backdropFilter: "blur(20px)",
+        WebkitBackdropFilter: "blur(20px)",
         borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
       }}
     >
@@ -243,15 +234,15 @@ function SessionHeader({
               gap: 6,
               padding: "5px 9px",
               borderRadius: 9999,
-              background: "rgba(48, 209, 88, 0.14)",
-              border: "1px solid rgba(48, 209, 88, 0.28)",
+              background: "rgba(48, 209, 88, 0.15)",
+              border: "1px solid rgba(48, 209, 88, 0.3)",
             }}
           >
             <span
               className="cronos-pulse-green"
               style={{
-                width: 7,
-                height: 7,
+                width: 8,
+                height: 8,
                 borderRadius: "50%",
                 background: "#30D158",
               }}
@@ -301,7 +292,6 @@ function SessionHeader({
         <button
           type="button"
           aria-label={GEAR}
-          className="transition-transform duration-150 active:scale-95"
           style={{
             display: "inline-flex",
             alignItems: "center",
@@ -309,14 +299,14 @@ function SessionHeader({
             width: 36,
             height: 36,
             borderRadius: RADIUS.round,
-            border: "1px solid rgba(255, 255, 255, 0.10)",
-            background: "#141416",
+            border: `1px solid ${GLASS.border}`,
+            background: "rgba(255, 255, 255, 0.05)",
             color: TEXT.secondary,
             cursor: "pointer",
           }}
           onClick={onGear}
         >
-          <Settings size={17} strokeWidth={1.75} aria-hidden="true" />
+          <Settings size={18} strokeWidth={1.5} aria-hidden="true" />
         </button>
         {onTerminate && (
           <GlassButton
@@ -516,6 +506,8 @@ export function ActiveWorkout({
   const [smartGuidesOpen, setSmartGuidesOpen] = useState(false);
   const [substituteOpen, setSubstituteOpen] = useState(false);
   const [machineReportOpen, setMachineReportOpen] = useState(false);
+  const [compactGif, setCompactGif] = useState(false);
+  const [prRecorderOpen, setPrRecorderOpen] = useState(false);
   /** The overload modal, and the rank sheet that explains the next goal. */
   const [overloadOpen, setOverloadOpen] = useState(false);
   const [rankSheetOpen, setRankSheetOpen] = useState(false);
@@ -980,6 +972,39 @@ export function ActiveWorkout({
     });
   }, [selected, performance, smartLoad, profile?.weight_kg, isBodyweightSelected, smartExercise?.movement_pattern, smartExercise?.station_key, smartExercise?.equipment, smartExercise?.equipment_id, smartExercise?.effectiveEquipmentId, smartCategory, strengthRevision]);
 
+  const liveTonnage = useLiveTonnage(items, performance);
+  const { buildForTarget: buildApproximationWarmups } = useWarmupGenerator();
+  const {
+    note: stationNoteText,
+    setNote: setStationNoteText,
+    syncState: stationNoteSyncState,
+  } = useStationNote({
+    userId,
+    equipmentId: equipmentForSelected?.id ?? selectedCatalogExercise?.effectiveEquipmentId ?? "NONE",
+    exerciseId: selected?.exercise.id ?? null,
+  });
+
+  useWorkoutMediaSession({
+    enabled: started && Boolean(selected),
+    exerciseName: selected ? cleanExerciseName(getExerciseDisplayName(selected.exercise)) : null,
+    stationLabel: locationLabel || null,
+    restRemainingSeconds: rest ? Math.max(0, Math.ceil((rest.endsAt - Date.now()) / 1000)) : null,
+    onCompleteNextSet: () => {
+      if (!selected) return;
+      const idx = selected.sets.findIndex((s) => !s.completed);
+      if (idx >= 0) {
+        updateSet(selected.key, idx, { ...selected.sets[idx], completed: true });
+      }
+    },
+    onExtendRest15s: () => {
+      if (!rest) return;
+      const nextEndsAt = rest.endsAt + 15000;
+      setRest((prev) =>
+        prev ? { ...prev, seconds: prev.seconds + 15, endsAt: nextEndsAt } : prev,
+      );
+    },
+  });
+
   /** The first set still waiting for a check mark, as the athlete counts them. */
   const nextPendingSetNumber = useMemo(() => {
     if (!selected) return 1;
@@ -1213,6 +1238,41 @@ export function ActiveWorkout({
     if (rest) startRest(next);
   }
 
+  function insertApproximationWarmups() {
+    if (!selected) return;
+    const targetEntry = selected.sets.find((s) => s.kind !== "warmup" && toNumber(s.weight));
+    const targetWeight = toNumber(targetEntry?.weight ?? "") ?? smartLoad?.weightKg ?? 0;
+    if (targetWeight <= 0) {
+      setNotice("Define primero un peso objetivo para calcular la aproximación (50/70/85%).");
+      return;
+    }
+    const generated = buildApproximationWarmups(targetWeight);
+    if (generated.length === 0) {
+      setNotice("Peso demasiado ligero para generar series de aproximación.");
+      return;
+    }
+    const existingWarmups = new Set(
+      selected.sets.filter((s) => s.kind === "warmup").map((s) => Number(s.weight)),
+    );
+    const toInsert = generated.filter((s) => !existingWarmups.has(Number(s.weight)));
+    if (toInsert.length === 0) {
+      setNotice("Las series de aproximación ya están agregadas.");
+      return;
+    }
+    setItems((current) =>
+      current.map((item) =>
+        item.key !== selected.key
+          ? item
+          : {
+              ...item,
+              sets: [...toInsert, ...item.sets],
+            },
+      ),
+    );
+    hapticMedium();
+    setNotice(`+${toInsert.length} series de aproximación agregadas (${toInsert.map((s) => `${s.weight} kg`).join(" · ")}).`);
+  }
+
   function insertSmartWarmups() {
     if (!selected || !smartLoad) return;
     insertWarmupRamp(
@@ -1393,15 +1453,21 @@ export function ActiveWorkout({
         item.sets
           .map((set, index) => ({ set, index }))
           .filter(({ set }) => set.completed)
-          .map(({ set, index }) => ({
-            exercise_id: item.exercise.id,
-            set_number: index + 1,
-            weight: toNumber(set.weight),
-            reps: toNumber(set.reps),
-            rpe: toNumber(set.rpe),
-            is_warmup: toWarmupColumn(set.kind),
-            notes: set.notes ?? null,
-          })),
+          .map(({ set, index }) => {
+            const metric = liveTonnage.setMetricsByKey[`${item.key}:${index}`];
+            return {
+              exercise_id: item.exercise.id,
+              set_number: index + 1,
+              weight: toNumber(set.weight),
+              reps: toNumber(set.reps),
+              rpe: toNumber(set.rpe),
+              is_warmup: toWarmupColumn(set.kind),
+              set_kind: set.kind ?? "normal",
+              e1rm_kg: metric?.e1rmKg ?? null,
+              is_pr: metric?.isPr ?? false,
+              notes: set.notes ?? null,
+            };
+          }),
       ),
     };
 
@@ -1702,7 +1768,7 @@ export function ActiveWorkout({
           />
 
           {!todayCheckin && !checkinDismissed && (
-            <div className="mx-auto w-full max-w-md px-3.5 pt-2">
+            <div style={{ padding: `${SPACE.sm}px ${SPACE.md}px 0` }}>
               <PreWorkoutCheckinCard
                 onSave={logCheckin}
                 onDismiss={() => setCheckinDismissed(true)}
@@ -1728,7 +1794,7 @@ export function ActiveWorkout({
           )}
 
           {carouselItems.length > 0 && (
-            <div className="mx-auto mt-3 flex w-full max-w-md items-center justify-center px-3.5 pb-2">
+            <div className="mx-auto mt-3 flex w-full max-w-md items-center justify-center px-4 pb-2">
               <ExerciseCarousel
                 items={carouselItems}
                 selectedKey={selectedKey ?? null}
@@ -1803,26 +1869,13 @@ export function ActiveWorkout({
                   });
                 }}
                 onReportMachine={() => setMachineReportOpen((prev) => !prev)}
+                compactGif={compactGif}
+                onToggleCompactGif={() => setCompactGif((prev) => !prev)}
+                cues={selected.exercise.instructions}
+                stationNote={stationNoteText}
+                onChangeStationNote={setStationNoteText}
+                stationNoteSyncState={stationNoteSyncState}
               />
-
-              {selected.note && (
-                <div className="mx-auto mt-2 w-full max-w-md px-3.5">
-                  <div
-                    data-testid="routine-exercise-note"
-                    className="flex w-full items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs text-neutral-100"
-                    style={{
-                      borderColor: ACCENT.border,
-                      backgroundColor: ACCENT.subtle,
-                    }}
-                  >
-                    <StickyNote size={14} className="shrink-0" style={{ color: ACCENT.text }} aria-hidden="true" />
-                    <span className="min-w-0 leading-snug">
-                      <strong className="font-semibold" style={{ color: ACCENT.text }}>Nota: </strong>
-                      {selected.note}
-                    </span>
-                  </div>
-                </div>
-              )}
 
               {machineReportOpen && (
                 <section
@@ -1890,8 +1943,6 @@ export function ActiveWorkout({
                       <img
                         src={alternative.exercise.image || alternative.exercise.gif_url || ""}
                         alt=""
-                        loading="lazy"
-                        decoding="async"
                         className="h-11 w-11 rounded-lg object-cover"
                       />
                       <span className="min-w-0 flex-1">
@@ -1914,16 +1965,14 @@ export function ActiveWorkout({
               )}
 
               {equipmentSheetOpen && selectedEquipment && (
-                <Suspense fallback={null}>
-                  <EquipmentInspectionSheet
-                    equipment={selectedEquipment}
-                    alternatives={equipmentSuggestion.alternatives}
-                    onClose={() => {
-                      setEquipmentSheetOpen(false);
-                      setSelectedEquipment(null);
-                    }}
-                  />
-                </Suspense>
+                <EquipmentInspectionSheet
+                  equipment={selectedEquipment}
+                  alternatives={equipmentSuggestion.alternatives}
+                  onClose={() => {
+                    setEquipmentSheetOpen(false);
+                    setSelectedEquipment(null);
+                  }}
+                />
               )}
 
               {/*
@@ -1989,46 +2038,71 @@ export function ActiveWorkout({
               </div>
 
           {selected.sets.length > 0 && (
-                <div className="mx-auto w-full max-w-md px-3.5 pb-6">
+                <div className="mx-auto w-full max-w-md px-4 pb-6">
               {smartGuidesOpen && (
-                <div
-                  className="mb-3 space-y-1 rounded-2xl border border-white/10 p-3 text-xs text-neutral-400"
-                  style={{ backgroundColor: "#141416" }}
-                >
+                <div className="mb-3 space-y-1 rounded-xl bg-neutral-900 p-3 text-xs text-neutral-400">
                   <p>{SET_TYPE_GUIDES.warmup}</p><p>{SET_TYPE_GUIDES.normal}</p><p>{SET_TYPE_GUIDES.dropset}</p><p>{SET_TYPE_GUIDES.failure}</p>
                 </div>
               )}
               {calibrationSetIndex !== null && (
-                <div
-                  className="mb-3 flex flex-wrap gap-2 rounded-2xl border border-white/10 p-3"
-                  style={{ backgroundColor: "#141416" }}
-                >
-                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-neutral-800 px-3 text-xs font-semibold text-white active:scale-95" onClick={() => applyCalibration("too_light")}>
+                <div className="mb-3 flex flex-wrap gap-2 rounded-xl bg-neutral-900 p-3">
+                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-neutral-800 px-3 text-xs text-white" onClick={() => applyCalibration("too_light")}>
                     <ArrowUp size={14} strokeWidth={2} aria-hidden="true" />
                     Muy ligero · +2.5kg
                   </button>
-                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold active:scale-95" style={{ background: "#30D158", color: "#000" }} onClick={() => applyCalibration("perfect")}>
+                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold" style={{ background: "#30D158", color: "#000" }} onClick={() => applyCalibration("perfect")}>
                     <Check size={14} strokeWidth={3} aria-hidden="true" />
                     Perfecto
                   </button>
-                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-neutral-800 px-3 text-xs font-semibold text-white active:scale-95" onClick={() => applyCalibration("too_heavy")}>
+                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl bg-neutral-800 px-3 text-xs text-white" onClick={() => applyCalibration("too_heavy")}>
                     <ArrowDown size={14} strokeWidth={2} aria-hidden="true" />
                     Muy pesado · -2.5kg
                   </button>
                 </div>
               )}
+              <div
+                className="mb-3 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5"
+                style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
+                aria-label="Barra de tonelaje en vivo"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Flame size={15} style={{ color: ACCENT.base, flexShrink: 0 }} aria-hidden="true" />
+                  <span className="text-xs font-semibold" style={{ color: TEXT.secondary }}>
+                    Tonelaje vivo
+                  </span>
+                  <span className="font-mono text-sm font-bold tabular-nums text-white">
+                    {liveTonnage.currentTonnageKg.toLocaleString("es-MX")} kg
+                  </span>
+                </div>
+                {liveTonnage.deltaKg !== null ? (
+                  <span
+                    className="shrink-0 font-mono text-xs font-semibold tabular-nums"
+                    style={{
+                      color: liveTonnage.deltaKg >= 0 ? STATUS.success.text : TEXT.tertiary,
+                    }}
+                  >
+                    {liveTonnage.deltaKg >= 0 ? "+" : ""}
+                    {liveTonnage.deltaKg.toLocaleString("es-MX")} kg vs. ant.
+                  </span>
+                ) : (
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums" style={{ color: TEXT.tertiary }}>
+                    {liveTonnage.completedWorkingSets} series ef.
+                  </span>
+                )}
+              </div>
+
                   <div
                     style={{
-                      borderRadius: 22,
+                      borderRadius: 24,
                       padding: 14,
-                      background: "#141416",
-                      border: "1px solid rgba(255, 255, 255, 0.08)",
-                      boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
+                      background: "#1C1C1E",
+                      border: "1px solid rgba(255, 255, 255, 0.10)",
+                      boxShadow: "none",
                     }}
                   >
                     {/* Table Header */}
-                    <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
-                      <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-neutral-400">
+                    <div className="mb-1 flex items-center justify-between gap-2 px-1">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-neutral-500">
                         Series
                       </span>
                       <button
@@ -2036,9 +2110,9 @@ export function ActiveWorkout({
                         onClick={() => setOverloadOpen(true)}
                         aria-label="Sobrecarga progresiva inteligente"
                         title="Sobrecarga progresiva inteligente"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-neutral-800 text-white transition-transform duration-150 active:scale-95"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-neutral-800 text-white"
                       >
-                        <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
+                        <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
                       </button>
                     </div>
                     {/*
@@ -2048,30 +2122,35 @@ export function ActiveWorkout({
                       controls never do.
                     */}
                     <div
-                      className="grid grid-cols-[34px_1fr_1fr_44px] items-center gap-2.5 px-2 pb-1.5"
+                      className="grid grid-cols-[28px_1fr_1fr_44px] items-center gap-2.5 px-1.5 pb-1.5"
                       style={{
                         borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
-                        marginBottom: 6,
+                        marginBottom: 4,
                       }}
                     >
                       <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>#</div>
-                      <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>{gym.weightUnit === "lb" ? "LB" : "KG"}</div>
+                      <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>KG/LB</div>
                       <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>REPS</div>
                       <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>✓</div>
                     </div>
 
                     {(() => {
                       const activeSetIdx = selected.sets.findIndex((s) => !s.completed);
-                      return selected.sets.map((entry, index) => (
+                      return selected.sets.map((entry, index) => {
+                        const metric = liveTonnage.setMetricsByKey[`${selected.key}:${index}`];
+                        return (
                         <SetTrackerTable
                           key={index}
                           index={index}
                           entry={entry}
                           isActiveSet={index === activeSetIdx}
+                          hideRepeatedPrevious={Boolean(lastSessionShort) || index > 0}
                           previousKg={performance[selected.exercise.id]?.bestSet?.weight ?? null}
                           previousReps={performance[selected.exercise.id]?.bestSet?.reps ?? null}
                           formatWeight={displayKg}
                           overloadTarget={overload[selected.key] ?? null}
+                          e1rmKg={metric?.e1rmKg ?? null}
+                          isPr={metric?.isPr ?? false}
                           previousLabel={
                             performance[selected.exercise.id]?.bestSet?.weight != null &&
                             performance[selected.exercise.id]?.bestSet?.reps != null
@@ -2082,6 +2161,10 @@ export function ActiveWorkout({
                           }
                           onChange={(i, e) => updateSet(selected.key, i, e)}
                           onRemove={(i) => removeSet(selected.key, i)}
+                          onOpenPlates={(setIdx, weightStr) => {
+                            const w = toNumber(weightStr) ?? smartLoad?.weightKg ?? 60;
+                            setPlateCalc({ open: true, setIndex: setIdx, initialWeightKg: w });
+                          }}
                           onFillFromPrevious={(i: number) => {
                             const prev = performance[selected.exercise.id]?.bestSet;
                             if (prev?.weight != null && prev?.reps != null) {
@@ -2095,7 +2178,8 @@ export function ActiveWorkout({
                           canRemove={true}
                           totalSets={selected.sets.length}
                         />
-                      ));
+                        );
+                      });
                     })()}
 
                     {(() => {
@@ -2109,41 +2193,123 @@ export function ActiveWorkout({
                           : pendingEntry && prevBest?.weight != null && prevBest?.reps != null
                             ? { weight: String(prevBest.weight), reps: String(prevBest.reps) }
                             : null;
+                      const nudgePendingWeight = (delta: number) => {
+                        if (!pendingEntry || pendingIdx < 0) return;
+                        const base = toNumber(pendingEntry.weight) ?? 0;
+                        const nextWeight = Math.max(0, Math.round((base + delta) * 10) / 10);
+                        updateSet(selected.key, pendingIdx, { ...pendingEntry, weight: String(nextWeight) });
+                      };
+                      const nudgePendingReps = (delta: number) => {
+                        if (!pendingEntry || pendingIdx < 0) return;
+                        const base = toNumber(pendingEntry.reps) ?? 0;
+                        const nextReps = Math.max(1, Math.round(base + delta));
+                        updateSet(selected.key, pendingIdx, { ...pendingEntry, reps: String(nextReps) });
+                      };
                       return (
-                        <div className="mt-3 flex flex-col items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => addSet(selected.key)}
-                            aria-label="+ Agregar serie"
-                            className="flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
-                            style={{
-                              background: SOLID.popover,
-                              borderColor: GLASS.border,
-                            }}
-                          >
-                            <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                            Agregar serie
-                          </button>
-                          {matchSource && pendingEntry && pendingIdx >= 0 && (
+                        <div className="mt-3 space-y-2.5">
+                          {pendingEntry && (
+                            <div
+                              className="grid w-full grid-cols-4 gap-1.5"
+                              role="group"
+                              aria-label="Ajuste rápido a una mano"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => nudgePendingWeight(-2.5)}
+                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
+                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                              >
+                                <Minus size={11} aria-hidden="true" />
+                                2.5 kg
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => nudgePendingWeight(2.5)}
+                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
+                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                              >
+                                <Plus size={11} aria-hidden="true" />
+                                2.5 kg
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => nudgePendingReps(-1)}
+                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
+                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                              >
+                                <Minus size={11} aria-hidden="true" />
+                                1 rep
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => nudgePendingReps(1)}
+                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
+                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                              >
+                                <Plus size={11} aria-hidden="true" />
+                                1 rep
+                              </button>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2.5">
+                            {matchSource && pendingEntry && pendingIdx >= 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSet(selected.key, pendingIdx, {
+                                    ...pendingEntry,
+                                    weight: matchSource.weight,
+                                    reps: matchSource.reps,
+                                  })
+                                }
+                                className="inline-flex h-11 flex-1 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
+                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                              >
+                                Igualar anterior
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() =>
-                                updateSet(selected.key, pendingIdx, {
-                                  ...pendingEntry,
-                                  weight: matchSource.weight,
-                                  reps: matchSource.reps,
-                                })
-                              }
-                              className="py-1 text-xs font-medium text-neutral-400 transition-opacity active:opacity-70"
+                              onClick={() => addSet(selected.key)}
+                              aria-label="+ Agregar serie"
+                              className="flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
                               style={{
-                                background: "transparent",
-                                border: "none",
-                                cursor: "pointer",
+                                background: SOLID.popover,
+                                borderColor: GLASS.border,
                               }}
                             >
-                              Igualar anterior
+                              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                              Agregar serie
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              onClick={insertApproximationWarmups}
+                              aria-label="Generar series de aproximación"
+                              title="Insertar series W al 50%, 70% y 85%"
+                              className="flex h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-3 font-mono text-xs font-semibold transition-transform duration-150 active:scale-[0.98]"
+                              style={{
+                                backgroundColor: SURFACE.l2,
+                                borderColor: GLASS.border,
+                                color: TEXT.primary,
+                              }}
+                            >
+                              + W
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPrRecorderOpen(true)}
+                              aria-label="Grabar serie para PR"
+                              title="Grabar video PR"
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 active:scale-[0.98]"
+                              style={{
+                                backgroundColor: SURFACE.l2,
+                                borderColor: GLASS.border,
+                                color: ACCENT.text,
+                              }}
+                            >
+                              <Video size={16} aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
                       );
                     })()}
@@ -2156,84 +2322,101 @@ export function ActiveWorkout({
       )}
 
       {selected && (
-        <Suspense fallback={null}>
-          {overloadOpen && (
-            <SmartOverloadModal
-              isOpen={overloadOpen}
-              onClose={() => setOverloadOpen(false)}
-              exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
-              weightKg={smartLoad?.weightKg ?? 0}
-              reps={smartLoad?.suggestedReps ?? 8}
-              isBodyweight={isBodyweightSelected}
-              hasHistory={hasExerciseHistory}
-              coldStartReason={coldStartPreview?.reason ?? null}
-              coldStartSourceLabel={coldStartPreview?.sourceLabel ?? null}
-              category={smartCategory}
-              breakdownHint={loadHint}
-              equipmentLabel={smartEquipmentLabel}
-              movementPattern={smartExercise?.movement_pattern ?? null}
-              bodyPart={selected.exercise.body_part}
-              station={smartExercise?.station_key}
-              bodyweightKg={profile?.weight_kg ?? undefined}
-              warmupRamp={warmupRamp}
-              onCalibrate={calibrateColdStart}
-              onApply={applySmartLoadFromModal}
-              pendingSetNumber={nextPendingSetNumber}
-            />
-          )}
-          {rankSheetOpen && (
-            <ExerciseRankSheet
-              isOpen={rankSheetOpen}
-              onClose={() => setRankSheetOpen(false)}
-              exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
-              rank={exerciseRank}
-              pendingSetNumber={nextPendingSetNumber}
-              isBodyweight={isBodyweightSelected}
-              onUseTarget={applyRankTarget}
-            />
-          )}
-          {biomechanicsModalOpen && (
-            <BiomechanicalGripStanceModal
-              open={biomechanicsModalOpen}
-              onClose={() => setBiomechanicsModalOpen(false)}
-              exerciseTitle={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
-              context={{
-                bodyPart: selected.exercise.body_part,
-                muscleGroup: selected.exercise.target,
-                movementPattern: smartExercise?.movement_pattern ?? null,
-                exerciseName: getExerciseDisplayName(selected.exercise),
-                equipmentId: selectedCatalogExercise?.effectiveEquipmentId ?? null,
-              }}
-              onApply={(selection) => {
-                setBiomechanicsByExercise((prev) => ({
-                  ...prev,
-                  [selected.exercise.id]: selection.chipSummary,
-                }));
-              }}
-            />
-          )}
-          {plateCalc.open && (
-            <PlateCalculatorSheet
-              isOpen={plateCalc.open}
-              initialWeightKg={plateCalc.initialWeightKg}
-              targetSetNumber={plateCalc.setIndex != null ? plateCalc.setIndex + 1 : null}
-              onClose={() => setPlateCalc((prev) => ({ ...prev, open: false }))}
-              onApplyWeight={(nextKg) => {
-                const targetIdx =
-                  plateCalc.setIndex ??
-                  Math.max(
-                    0,
-                    selected.sets.findIndex((s) => !s.completed),
-                  );
-                const existing = selected.sets[targetIdx];
-                if (existing) {
-                  updateSet(selected.key, targetIdx, { ...existing, weight: String(nextKg) });
-                  setNotice(`Cargado ${nextKg} kg en la Serie ${targetIdx + 1}.`);
+        <>
+          <SmartOverloadModal
+            isOpen={overloadOpen}
+            onClose={() => setOverloadOpen(false)}
+            exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+            weightKg={smartLoad?.weightKg ?? 0}
+            reps={smartLoad?.suggestedReps ?? 8}
+            isBodyweight={isBodyweightSelected}
+            hasHistory={hasExerciseHistory}
+            coldStartReason={coldStartPreview?.reason ?? null}
+            coldStartSourceLabel={coldStartPreview?.sourceLabel ?? null}
+            category={smartCategory}
+            breakdownHint={loadHint}
+            equipmentLabel={smartEquipmentLabel}
+            movementPattern={smartExercise?.movement_pattern ?? null}
+            bodyPart={selected.exercise.body_part}
+            station={smartExercise?.station_key}
+            bodyweightKg={profile?.weight_kg ?? undefined}
+            warmupRamp={warmupRamp}
+            onCalibrate={calibrateColdStart}
+            onApply={applySmartLoadFromModal}
+            pendingSetNumber={nextPendingSetNumber}
+          />
+          <ExerciseRankSheet
+            isOpen={rankSheetOpen}
+            onClose={() => setRankSheetOpen(false)}
+            exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+            rank={exerciseRank}
+            pendingSetNumber={nextPendingSetNumber}
+            isBodyweight={isBodyweightSelected}
+            onUseTarget={applyRankTarget}
+          />
+          <BiomechanicalGripStanceModal
+            open={biomechanicsModalOpen}
+            onClose={() => setBiomechanicsModalOpen(false)}
+            exerciseTitle={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+            context={{
+              bodyPart: selected.exercise.body_part,
+              muscleGroup: selected.exercise.target,
+              movementPattern: smartExercise?.movement_pattern ?? null,
+              exerciseName: getExerciseDisplayName(selected.exercise),
+              equipmentId: selectedCatalogExercise?.effectiveEquipmentId ?? null,
+            }}
+            onApply={(selection) => {
+              setBiomechanicsByExercise((prev) => ({
+                ...prev,
+                [selected.exercise.id]: selection.chipSummary,
+              }));
+            }}
+          />
+          <PlateCalculatorSheet
+            isOpen={plateCalc.open}
+            initialWeightKg={plateCalc.initialWeightKg}
+            targetSetNumber={plateCalc.setIndex != null ? plateCalc.setIndex + 1 : null}
+            onClose={() => setPlateCalc((prev) => ({ ...prev, open: false }))}
+            onApplyWeight={(nextKg) => {
+              const targetIdx =
+                plateCalc.setIndex ??
+                Math.max(
+                  0,
+                  selected.sets.findIndex((s) => !s.completed),
+                );
+              const existing = selected.sets[targetIdx];
+              if (existing) {
+                updateSet(selected.key, targetIdx, { ...existing, weight: String(nextKg) });
+                setNotice(`Cargado ${nextKg} kg en la Serie ${targetIdx + 1}.`);
+              }
+            }}
+          />
+          {prRecorderOpen && (
+            <Suspense fallback={null}>
+              <LazyPrVideoRecorderSheet
+                isOpen={prRecorderOpen}
+                exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+                weightLabel={
+                  selected.sets.find((s) => !s.completed)?.weight ||
+                  selected.sets[0]?.weight ||
+                  "0"
                 }
-              }}
-            />
+                repsLabel={
+                  selected.sets.find((s) => !s.completed)?.reps ||
+                  selected.sets[0]?.reps ||
+                  "0"
+                }
+                rpeLabel={selected.sets.find((s) => !s.completed)?.rpe || null}
+                e1rmKg={
+                  liveTonnage.setMetricsByKey[
+                    `${selected.key}:${Math.max(0, selected.sets.findIndex((s) => !s.completed))}`
+                  ]?.e1rmKg ?? null
+                }
+                onClose={() => setPrRecorderOpen(false)}
+              />
+            </Suspense>
           )}
-        </Suspense>
+        </>
       )}
 
       {rest && (
@@ -2259,62 +2442,60 @@ export function ActiveWorkout({
         />
       )}
 
-      <Suspense fallback={null}>
-        {isDemoOpen && (
-          <DemoSheet
-            isOpen={isDemoOpen}
-            onClose={() => setIsDemoOpen(false)}
-            exerciseName={selected?.exercise.name ?? ""}
-            primaryMuscle={selected?.exercise.target ?? ""}
-            secondaryMuscles={[]}
-          />
-        )}
-        {isAvanceOpen && (
-          <AvanceSheet
-            isOpen={isAvanceOpen}
-            onClose={() => setIsAvanceOpen(false)}
-            exerciseName={selected?.exercise.name ?? ""}
-            history={[]}
-          />
-        )}
-        {isCambiarOpen && (
-          <CambiarSheet
-            isOpen={isCambiarOpen}
-            onClose={() => setIsCambiarOpen(false)}
-            currentExercise={(selected?.exercise as any) ?? { id: "", name: "" }}
-            availableEquipment={availableEquipmentList}
-            exerciseCatalog={catalog}
-            onReplace={(ex) => {
-              if (selected) {
-                setItems((prev) =>
-                  prev.map((it) =>
-                    it.key === selected.key ? { ...it, exercise: ex as any } : it,
-                  ),
-                );
-              }
-              setIsCambiarOpen(false);
-            }}
-          />
-        )}
-        {isAjustarOpen && (
-          <AjustarSheet
-            isOpen={isAjustarOpen}
-            onClose={() => setIsAjustarOpen(false)}
-            equipmentName={equipmentForSelected?.name ?? "Sin equipo"}
-            equipmentImage={equipmentForSelected?.views?.[0]?.src}
-            notes={selected?.note ?? ""}
-            onNotesChange={() => {}}
-          />
-        )}
-        {pickerOpen && (
-          <UnifiedExerciseSelectorSheet
-            isOpen={pickerOpen}
-            mode="single"
-            onClose={() => setPickerOpen(false)}
-            onSelectSingle={handleExerciseSelected}
-          />
-        )}
-      </Suspense>
+      {isDemoOpen && (
+        <DemoSheet
+          isOpen={isDemoOpen}
+          onClose={() => setIsDemoOpen(false)}
+          exerciseName={selected?.exercise.name ?? ""}
+          primaryMuscle={selected?.exercise.target ?? ""}
+          secondaryMuscles={[]}
+        />
+      )}
+      {isAvanceOpen && (
+        <AvanceSheet
+          isOpen={isAvanceOpen}
+          onClose={() => setIsAvanceOpen(false)}
+          exerciseName={selected?.exercise.name ?? ""}
+          history={[]}
+        />
+      )}
+      {isCambiarOpen && (
+        <CambiarSheet
+          isOpen={isCambiarOpen}
+          onClose={() => setIsCambiarOpen(false)}
+          currentExercise={(selected?.exercise as any) ?? { id: "", name: "" }}
+          availableEquipment={availableEquipmentList}
+          exerciseCatalog={catalog}
+          onReplace={(ex) => {
+            if (selected) {
+              setItems((prev) =>
+                prev.map((it) =>
+                  it.key === selected.key ? { ...it, exercise: ex as any } : it,
+                ),
+              );
+            }
+            setIsCambiarOpen(false);
+          }}
+        />
+      )}
+      {isAjustarOpen && (
+        <AjustarSheet
+          isOpen={isAjustarOpen}
+          onClose={() => setIsAjustarOpen(false)}
+          equipmentName={equipmentForSelected?.name ?? "Sin equipo"}
+          equipmentImage={equipmentForSelected?.views?.[0]?.src}
+          notes=""
+          onNotesChange={() => {}}
+        />
+      )}
+      {pickerOpen && (
+        <UnifiedExerciseSelectorSheet
+          isOpen={pickerOpen}
+          mode="single"
+          onClose={() => setPickerOpen(false)}
+          onSelectSingle={handleExerciseSelected}
+        />
+      )}
 
       {/*
         Smart Workout Dock - the rest timer, floating over the session.

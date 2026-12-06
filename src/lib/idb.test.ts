@@ -32,6 +32,7 @@ import {
   LOCAL_STATE_STORE,
   QUEUE_STORE,
   RANK_HISTORY_STORE,
+  STATION_NOTES_STORE,
   STORES,
   openDb,
   resetDbForTests,
@@ -52,7 +53,7 @@ describe("the cronos-offline schema", () => {
     // installed clients about what their upgrade will find, so it has to be stated. A
     // derived number would bump itself every time a store is added and stop meaning
     // anything.
-    expect(DB_VERSION).toBe(7);
+    expect(DB_VERSION).toBe(8);
   });
 
   it("declares every store exactly once", () => {
@@ -88,6 +89,8 @@ describe("the cronos-offline schema", () => {
     // Keyed by the media key -- what the medium depicts -- so a change of URL
     // does not invalidate it.
     expect(storeByName(MEDIA_STORE)?.keyPath).toBe("id");
+    // Keyed by `${userId}:${equipmentId}:${exerciseId}` for per-station setup notes.
+    expect(storeByName(STATION_NOTES_STORE)?.keyPath).toBe("key");
   });
 
   it("indexes the notes store by exercise, so the hub's read is the local shape too", () => {

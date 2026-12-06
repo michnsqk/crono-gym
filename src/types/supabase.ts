@@ -72,6 +72,33 @@ export type Database = {
         }
         Relationships: []
       }
+      athlete_station_notes: {
+        Row: {
+          equipment_id: string
+          exercise_id: string
+          id: string
+          setup_note: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          equipment_id?: string
+          exercise_id: string
+          id?: string
+          setup_note?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          equipment_id?: string
+          exercise_id?: string
+          id?: string
+          setup_note?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       athlete_phases: {
         Row: {
           athlete_id: string
@@ -586,35 +613,44 @@ export type Database = {
       }
       completed_sets: {
         Row: {
+          e1rm_kg?: number | null
           exercise_id: string
           id: string
+          is_pr?: boolean
           is_warmup: boolean
           log_id: string
           notes: string | null
           reps: number | null
           rpe: number | null
+          set_kind?: string
           set_number: number
           weight: number | null
         }
         Insert: {
+          e1rm_kg?: number | null
           exercise_id: string
           id?: string
+          is_pr?: boolean
           is_warmup?: boolean
           log_id: string
           notes?: string | null
           reps?: number | null
           rpe?: number | null
+          set_kind?: string
           set_number: number
           weight?: number | null
         }
         Update: {
+          e1rm_kg?: number | null
           exercise_id?: string
           id?: string
+          is_pr?: boolean
           is_warmup?: boolean
           log_id?: string
           notes?: string | null
           reps?: number | null
           rpe?: number | null
+          set_kind?: string
           set_number?: number
           weight?: number | null
         }

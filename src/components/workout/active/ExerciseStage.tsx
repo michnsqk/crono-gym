@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -9,16 +9,17 @@ import {
   Disc,
   Dumbbell,
   Info,
-  MoreHorizontal,
+  Maximize2,
+  Minimize2,
+  Pin,
   Play,
   Plus,
+  RefreshCw,
   Shield,
   Target,
-  Timer,
-  X,
 } from "lucide-react";
 import type { EquipmentEntry } from "@/data/equipmentCatalog";
-import { ACCENT, GLASS, SCRIM, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
+import { ACCENT, GLASS, SURFACE, TEXT, TYPE } from "@/design/tokens";
 import { SET_LOGGER_LABELS } from "@/lib/i18n";
 import { resolveMedia } from "@/lib/media/mediaResolver";
 import { useMediaSrc } from "@/lib/media/useMediaSrc";
@@ -61,6 +62,12 @@ export interface ExerciseStageProps {
   onOpenPlates?: () => void;
   onRequestSpot?: () => void;
   onReportMachine?: () => void;
+  compactGif?: boolean;
+  onToggleCompactGif?: () => void;
+  cues?: readonly string[];
+  stationNote?: string;
+  onChangeStationNote?: (next: string) => void;
+  stationNoteSyncState?: "idle" | "saving" | "saved" | "offline";
 }
 
 export function ExerciseStage({
@@ -87,105 +94,163 @@ export function ExerciseStage({
   onOpenPlates,
   onRequestSpot,
   onReportMachine,
+  compactGif = false,
+  onToggleCompactGif,
+  cues,
+  stationNote = "",
+  onChangeStationNote,
+  stationNoteSyncState = "idle",
 }: ExerciseStageProps) {
-  const [toolsOpen, setToolsOpen] = useState(false);
   const media = resolveMedia("exercise-gif", exercise.id, exercise.gif_url);
   const { src, failed, onLoad, onError } = useMediaSrc(media);
   const cleanLocation = cleanEquipmentLabel(locationLabel);
   const displayName = cleanExerciseName(getExerciseDisplayName(exercise));
-
-  useEffect(() => {
-    if (!toolsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setToolsOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toolsOpen]);
-
-  const runToolAction = (action?: () => void) => {
-    setToolsOpen(false);
-    action?.();
-  };
+  const topCues = (cues ?? exercise.instructions ?? []).filter(Boolean).slice(0, 3);
 
   return (
     <section
-      className="mx-auto flex w-full max-w-md flex-col items-center gap-2.5 overflow-x-hidden px-3.5"
+      className="mx-auto flex w-full max-w-md flex-col items-center gap-2 overflow-x-hidden px-4"
     >
-      <div
-        className="relative flex w-full items-center justify-center overflow-hidden border border-white/10"
-        style={{
-          height: 186,
-          borderRadius: 22,
-          backgroundColor: "#0A0A0C",
-        }}
-      >
-        {media.url && !failed ? (
-          <img
-            src={src}
-            alt={`Demo de ${displayName}`}
-            onLoad={onLoad}
-            onError={onError}
-            style={{
-              maxWidth: "280px",
-              height: "178px",
-              objectFit: "contain",
-              background: "transparent",
-              filter: "invert(1) hue-rotate(180deg) contrast(125%) brightness(110%)",
-              imageRendering: "-webkit-optimize-contrast",
-            }}
-            width={640}
-            height={360}
-          />
-        ) : (
+      {compactGif ? (
+        <div
+          className="flex w-full items-center gap-3 rounded-2xl border px-3 py-2"
+          style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
+        >
           <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              height: "100%",
-              gap: 8,
-              color: TEXT.tertiary,
-              fontSize: TYPE.caption.size,
-            }}
+            className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl"
+            style={{ backgroundColor: SURFACE.base }}
           >
-            <Dumbbell size={32} strokeWidth={1.5} aria-hidden="true" />
-            Sin demo disponible
+            {media.url && !failed ? (
+              <img
+                src={src}
+                alt={`Demo de ${displayName}`}
+                onLoad={onLoad}
+                onError={onError}
+                className="h-12 w-12 object-contain"
+                style={{ filter: "invert(1) hue-rotate(180deg) contrast(125%) brightness(110%)" }}
+              />
+            ) : (
+              <Dumbbell size={18} style={{ color: TEXT.tertiary }} aria-hidden="true" />
+            )}
           </div>
-        )}
-
-        {equipment && (
-          <button
-            type="button"
-            onClick={onAdjustEquipment}
-            aria-label={SET_LOGGER_LABELS.machineAriaLabel(cleanLocation)}
-            className="absolute bottom-2 left-1/2 flex max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 px-3 py-1.5 text-left backdrop-blur-xl transition-transform duration-150 active:scale-[0.98]"
-            style={{
-              backgroundColor: "rgba(20, 20, 22, 0.92)",
-              boxShadow: "0 8px 20px rgba(0, 0, 0, 0.65)",
-            }}
-          >
-            <Dumbbell
-              size={13}
-              strokeWidth={2}
-              aria-hidden="true"
-              style={{ color: ACCENT.base, flexShrink: 0 }}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold text-white">{displayName}</p>
+            {equipment && (
+              <button
+                type="button"
+                onClick={onAdjustEquipment}
+                className="flex max-w-full items-center gap-1 truncate text-left text-[11px]"
+                style={{ color: TEXT.secondary }}
+              >
+                <Dumbbell size={11} style={{ color: ACCENT.base, flexShrink: 0 }} aria-hidden="true" />
+                <span className="truncate">{cleanLocation}</span>
+              </button>
+            )}
+          </div>
+          {onToggleCompactGif && (
+            <button
+              type="button"
+              onClick={onToggleCompactGif}
+              aria-label="Expandir animación del ejercicio"
+              title="Expandir animación"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 active:scale-[0.98]"
+              style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.primary }}
+            >
+              <Maximize2 size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      ) : (
+        <div
+          style={{
+            position: "relative",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: "100%",
+            maxWidth: 280,
+            height: 190,
+          }}
+        >
+          {onToggleCompactGif && (
+            <button
+              type="button"
+              onClick={onToggleCompactGif}
+              aria-label="Compactar animación para ver más series"
+              title="Compactar animación"
+              className="absolute right-0 top-1 z-10 flex h-11 w-11 items-center justify-center rounded-full border transition-transform duration-150 active:scale-[0.98]"
+              style={{
+                backgroundColor: SURFACE.l2,
+                borderColor: GLASS.border,
+                color: TEXT.primary,
+              }}
+            >
+              <Minimize2 size={16} aria-hidden="true" />
+            </button>
+          )}
+          {media.url && !failed ? (
+            <img
+              src={src}
+              alt={`Demo de ${cleanExerciseName(getExerciseDisplayName(exercise))}`}
+              onLoad={onLoad}
+              onError={onError}
+              style={{
+                maxWidth: "280px",
+                height: "190px",
+                objectFit: "contain",
+                background: "transparent",
+                filter: "invert(1) hue-rotate(180deg) contrast(125%) brightness(110%)",
+                imageRendering: "-webkit-optimize-contrast",
+              }}
+              width={640}
+              height={360}
             />
-            <span className="min-w-0 truncate text-xs font-semibold text-white">
-              {cleanLocation}
-            </span>
-            <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-neutral-300">
-              Ver foto
-              <ChevronRight size={12} strokeWidth={2.5} aria-hidden="true" />
-            </span>
-          </button>
-        )}
-      </div>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                height: "100%",
+                gap: 8,
+                color: TEXT.tertiary,
+                fontSize: TYPE.caption.size,
+              }}
+            >
+              <Dumbbell size={32} strokeWidth={1.5} aria-hidden="true" />
+              Sin demo disponible
+            </div>
+          )}
 
-      <div className="flex w-full items-center justify-between gap-2.5 px-0.5">
+          {equipment && (
+            <button
+              type="button"
+              onClick={onAdjustEquipment}
+              aria-label={SET_LOGGER_LABELS.machineAriaLabel(cleanLocation)}
+              className="absolute bottom-1 left-1/2 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-neutral-900/90 px-3.5 py-1.5 text-left shadow-lg backdrop-blur-md"
+            >
+              <Dumbbell
+                size={14}
+                strokeWidth={2}
+                aria-hidden="true"
+                style={{ color: ACCENT.base, flexShrink: 0 }}
+              />
+              <span className="min-w-0 truncate text-xs font-semibold text-white">
+                {cleanLocation}
+              </span>
+              <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-neutral-200">
+                Ver foto
+                <ChevronRight size={12} strokeWidth={2.5} aria-hidden="true" />
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="flex w-full items-center justify-between gap-2.5 px-2">
         <h2
-          className="min-w-0 flex-1 text-left text-[19px] font-bold leading-snug tracking-tight text-white"
+          className="min-w-0 flex-1 text-left text-lg font-bold leading-snug tracking-tight text-white"
           style={{ margin: 0, overflowWrap: "break-word" }}
         >
           {displayName}
@@ -195,20 +260,20 @@ export function ExerciseStage({
           onClick={onOpenRank}
           aria-label={`Rango del ejercicio: ${rank.currentRank.tier}`}
           title={`${rank.currentRank.tier} · siguiente ${rank.nextRank.tier}`}
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold backdrop-blur-md transition-transform duration-150 active:scale-95"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[11px] font-semibold backdrop-blur-md"
           style={{
-            borderColor: `${rank.currentRank.colorHex}55`,
-            backgroundColor: `${rank.currentRank.colorHex}16`,
+            borderColor: rank.currentRank.colorHex,
+            backgroundColor: GLASS.fillSubtle,
             color: rank.currentRank.colorHex,
           }}
         >
-          <Shield size={12} strokeWidth={2.2} aria-hidden="true" />
+          <Shield size={12} strokeWidth={2} aria-hidden="true" />
           {rank.currentRank.tier}
         </button>
       </div>
       {lastSessionShort && (
         <p
-          className="w-full px-0.5 text-left"
+          className="w-full px-2 text-left"
           style={{
             margin: 0,
             fontSize: TYPE.caption.size,
@@ -225,7 +290,7 @@ export function ExerciseStage({
         </p>
       )}
       {prBadge && (
-        <div className="w-full px-0.5">
+        <div className="w-full px-2">
           <div
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
             style={{
@@ -240,12 +305,48 @@ export function ExerciseStage({
           </div>
         </div>
       )}
+      {!compactGif && topCues.length > 0 && (
+        <ul className="w-full space-y-0.5 px-2 text-left text-xs" style={{ color: TEXT.secondary }}>
+          {topCues.map((cue, idx) => (
+            <li key={idx} className="truncate">
+              • {cue}
+            </li>
+          ))}
+        </ul>
+      )}
+      {onChangeStationNote && (
+        <div className="w-full px-2">
+          <div
+            className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border px-3"
+            style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border }}
+          >
+            <Pin size={13} className="shrink-0" style={{ color: ACCENT.text }} aria-hidden="true" />
+            <input
+              type="text"
+              value={stationNote}
+              onChange={(e) => onChangeStationNote(e.target.value)}
+              placeholder="Ajuste fijo (ej. Asiento en 4, agarre neutro)"
+              aria-label="Ajuste físico de la estación"
+              className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-neutral-500"
+            />
+            {stationNoteSyncState !== "idle" && (
+              <span className="shrink-0 text-[10px] font-medium" style={{ color: TEXT.tertiary }}>
+                {stationNoteSyncState === "saving"
+                  ? "Guardando…"
+                  : stationNoteSyncState === "offline"
+                    ? "Local"
+                    : "Fijado"}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
       {biomechanicsNote && (
-        <div className="w-full px-0.5">
+        <div className="w-full px-2">
           <button
             type="button"
             onClick={onOpenBiomechanics}
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-transform duration-150 active:scale-95"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
             style={{
               backgroundColor: GLASS.fillSubtle,
               color: TEXT.primary,
@@ -258,199 +359,127 @@ export function ExerciseStage({
         </div>
       )}
 
-      {/* Compact single-row Apple Fitness+ action dock (3 primary actions) */}
+      {/* Unified Apple HIG dock: primary 3-up row (Tutorial | Notas | Reemplazar) + wrapped secondary pills, zero scrollbar */}
       <div
-        role="toolbar"
-        aria-label="Acciones del ejercicio"
-        className="grid w-full grid-cols-3 items-center gap-1.5 rounded-full border border-white/10 p-1.5"
-        style={{
-          borderRadius: 20,
-          backgroundColor: "#141416",
-          boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
-        }}
+        className="flex w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/10 p-1.5"
+        style={{ backgroundColor: "rgb(28, 28, 30)" }}
       >
         <span className="sr-only">
           {completedSets} / {totalSets} series
         </span>
         <PrimaryDockButton
-          label={`Ajustar descanso (${formatClock(restSeconds)})`}
+          label="Demo"
+          onClick={onDemo ?? (() => {})}
+          icon={<Play size={14} strokeWidth={2} aria-hidden="true" />}
+        >
+          Tutorial
+        </PrimaryDockButton>
+        <PrimaryDockButton
+          label="Avance"
+          onClick={onAdvance ?? (() => {})}
+          icon={<Target size={14} strokeWidth={2} aria-hidden="true" />}
+        >
+          Notas
+        </PrimaryDockButton>
+        <PrimaryDockButton
+          label="Cambiar"
+          onClick={onChangeExercise}
+          icon={<ArrowRight size={14} strokeWidth={2} aria-hidden="true" />}
+        >
+          Reemplazar
+        </PrimaryDockButton>
+        <DockButton
+          label="Ajustar"
           onClick={onAdjustRest}
-          icon={<Timer size={14} strokeWidth={2.1} aria-hidden="true" />}
+          icon={<RefreshCw size={13} strokeWidth={2} aria-hidden="true" />}
         >
           <span className="font-mono tabular-nums">{formatClock(restSeconds)}</span>
-        </PrimaryDockButton>
-        {onOpenPlates ? (
-          <PrimaryDockButton
+        </DockButton>
+        <DockButton
+          label="+ Calentamiento (W)"
+          onClick={onAddWarmup}
+          icon={<Plus size={13} strokeWidth={2} aria-hidden="true" />}
+        >
+          Calentamiento
+        </DockButton>
+        {onOpenPlates && (
+          <DockButton
             label="Calculadora de discos"
             onClick={onOpenPlates}
-            icon={<Disc size={14} strokeWidth={2.1} aria-hidden="true" />}
+            icon={<Disc size={13} strokeWidth={2} aria-hidden="true" />}
           >
             Discos
-          </PrimaryDockButton>
-        ) : (
-          <PrimaryDockButton
-            label="Demo"
-            onClick={onDemo ?? (() => {})}
-            icon={<Play size={14} strokeWidth={2.1} aria-hidden="true" />}
-          >
-            Tutorial
-          </PrimaryDockButton>
+          </DockButton>
         )}
-        <PrimaryDockButton
-          label="Más herramientas"
-          onClick={() => setToolsOpen(true)}
-          active={toolsOpen || guidesOpen}
-          icon={<MoreHorizontal size={16} strokeWidth={2.2} aria-hidden="true" />}
+        <DockButton
+          label="Postura / Agarre"
+          onClick={onOpenBiomechanics ?? (() => {})}
+          icon={<Compass size={13} strokeWidth={2} aria-hidden="true" />}
         >
-          Más
-        </PrimaryDockButton>
-      </div>
-
-      {/* iOS-style bottom sheet for secondary exercise tools */}
-      {toolsOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Herramientas del ejercicio"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: Z_INDEX.modal,
-            display: "flex",
-            alignItems: "flex-end",
-            justifyContent: "center",
-            background: SCRIM.modal,
-            backdropFilter: "blur(10px)",
-            WebkitBackdropFilter: "blur(10px)",
-            padding: "16px",
-          }}
-          onClick={() => setToolsOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-3xl border border-white/15 p-4 shadow-2xl"
-            style={{
-              backgroundColor: "rgba(20, 20, 22, 0.96)",
-              maxWidth: 440,
-              maxHeight: "82vh",
-              overflowY: "auto",
-              paddingBottom: "max(16px, env(safe-area-inset-bottom))",
-            }}
+          Postura
+        </DockButton>
+        {totalSets > 0 && (
+          <DockButton
+            label={SET_LOGGER_LABELS.guideAriaLabel}
+            active={guidesOpen}
+            onClick={onToggleGuides}
+            icon={<Info size={13} strokeWidth={2} aria-hidden="true" />}
           >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="truncate text-sm font-bold text-white" style={{ margin: 0 }}>
-                  {displayName}
-                </h3>
-                <p className="mt-0.5 text-xs text-neutral-400" style={{ margin: 0 }}>
-                  Herramientas del ejercicio
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Cerrar herramientas"
-                onClick={() => setToolsOpen(false)}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 text-neutral-300 transition-transform duration-150 active:scale-95"
-                style={{ backgroundColor: "rgba(255, 255, 255, 0.06)" }}
-              >
-                <X size={15} strokeWidth={2.2} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <ToolGroup>
-                <ToolSheetRow
-                  ariaLabel="Demo"
-                  title="Tutorial"
-                  subtitle="Video y ejecución paso a paso"
-                  icon={<Play size={15} strokeWidth={2.1} aria-hidden="true" />}
-                  onClick={() => runToolAction(onDemo)}
-                />
-                <ToolSheetRow
-                  ariaLabel="Avance"
-                  title="Notas"
-                  subtitle="Historial y notas del movimiento"
-                  icon={<Target size={15} strokeWidth={2.1} aria-hidden="true" />}
-                  onClick={() => runToolAction(onAdvance)}
-                />
-                <ToolSheetRow
-                  ariaLabel="Cambiar"
-                  title="Reemplazar"
-                  subtitle="Cambiar por otra máquina o variante"
-                  icon={<ArrowRight size={15} strokeWidth={2.1} aria-hidden="true" />}
-                  onClick={() => runToolAction(onChangeExercise)}
-                  last
-                />
-              </ToolGroup>
-
-              <ToolGroup>
-                <ToolSheetRow
-                  ariaLabel="+ Calentamiento (W)"
-                  title="+ Calentamiento"
-                  subtitle="Añadir series de aproximación (W)"
-                  icon={<Plus size={15} strokeWidth={2.2} aria-hidden="true" />}
-                  onClick={() => runToolAction(onAddWarmup)}
-                />
-                <ToolSheetRow
-                  ariaLabel="Postura / Agarre"
-                  title="Postura"
-                  subtitle={biomechanicsNote || "Agarre, asiento y biomecánica"}
-                  icon={<Compass size={15} strokeWidth={2.1} aria-hidden="true" />}
-                  onClick={() => runToolAction(onOpenBiomechanics)}
-                  last={totalSets <= 0}
-                />
-                {totalSets > 0 && (
-                  <ToolSheetRow
-                    ariaLabel={SET_LOGGER_LABELS.guideAriaLabel}
-                    title="Guía"
-                    subtitle={
-                      guidesOpen
-                        ? "Ocultar guía de tipos de serie"
-                        : "Ver tipos de serie (W, F, D)"
-                    }
-                    icon={<Info size={15} strokeWidth={2.1} aria-hidden="true" />}
-                    active={guidesOpen}
-                    onClick={() => runToolAction(onToggleGuides)}
-                    last
-                  />
-                )}
-              </ToolGroup>
-
-              {(onRequestSpot || onReportMachine) && (
-                <ToolGroup>
-                  {onRequestSpot && (
-                    <ToolSheetRow
-                      ariaLabel="Pedir Spot o ayuda al coach en piso"
-                      title="Spot"
-                      subtitle="Pedir ayuda al coach en piso"
-                      icon={<Bell size={15} strokeWidth={2.1} aria-hidden="true" />}
-                      onClick={() => runToolAction(onRequestSpot)}
-                      last={!onReportMachine}
-                    />
-                  )}
-                  {onReportMachine && (
-                    <ToolSheetRow
-                      ariaLabel="Reportar falla en esta máquina"
-                      title="Reportar falla"
-                      subtitle="Avisar mantenimiento de esta máquina"
-                      icon={<AlertTriangle size={15} strokeWidth={2.1} aria-hidden="true" />}
-                      danger
-                      onClick={() => runToolAction(onReportMachine)}
-                      last
-                    />
-                  )}
-                </ToolGroup>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+            Guía
+          </DockButton>
+        )}
+        {onRequestSpot && (
+          <DockButton
+            label="Pedir Spot o ayuda al coach en piso"
+            onClick={onRequestSpot}
+            icon={<Bell size={13} strokeWidth={2} aria-hidden="true" />}
+          >
+            Spot
+          </DockButton>
+        )}
+        {onReportMachine && (
+          <DockButton
+            label="Reportar falla en esta máquina"
+            onClick={onReportMachine}
+            icon={<AlertTriangle size={13} strokeWidth={2} aria-hidden="true" />}
+          >
+            Reportar falla
+          </DockButton>
+        )}
+      </div>
     </section>
   );
 }
 
 function PrimaryDockButton({
+  label,
+  icon,
+  onClick,
+  children,
+}: {
+  label: string;
+  icon: JSX.Element;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      title={label}
+      className="flex h-11 flex-[1_1_30%] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-xs font-medium text-white transition-transform duration-150 active:scale-[0.98]"
+      style={{ backgroundColor: "rgb(44, 44, 46)" }}
+    >
+      <span aria-hidden="true" className="flex shrink-0 items-center">
+        {icon}
+      </span>
+      <span>{children}</span>
+    </button>
+  );
+}
+
+function DockButton({
   label,
   icon,
   onClick,
@@ -470,87 +499,15 @@ function PrimaryDockButton({
       aria-pressed={active || undefined}
       onClick={onClick}
       title={label}
-      className="flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/10 px-2.5 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
-      style={{
-        backgroundColor: active ? "rgba(255, 255, 255, 0.14)" : "#222226",
-        boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.05)",
-      }}
+      className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 px-2.5 text-xs font-medium transition-transform duration-150 active:scale-[0.98] ${
+        active ? "bg-white/15 text-white" : "text-neutral-200"
+      }`}
+      style={active ? undefined : { backgroundColor: "rgb(28, 28, 30)" }}
     >
-      <span aria-hidden="true" className="flex shrink-0 items-center text-neutral-300">
+      <span aria-hidden="true" className="flex shrink-0 items-center">
         {icon}
       </span>
-      <span className="truncate">{children}</span>
-    </button>
-  );
-}
-
-function ToolGroup({ children }: { children: ReactNode }) {
-  return (
-    <div
-      className="overflow-hidden rounded-2xl border border-white/10"
-      style={{ backgroundColor: "#1C1C1E" }}
-    >
       {children}
-    </div>
-  );
-}
-
-function ToolSheetRow({
-  ariaLabel,
-  title,
-  subtitle,
-  icon,
-  onClick,
-  active = false,
-  danger = false,
-  last = false,
-}: {
-  ariaLabel: string;
-  title: string;
-  subtitle: string;
-  icon: JSX.Element;
-  onClick: () => void;
-  active?: boolean;
-  danger?: boolean;
-  last?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      onClick={onClick}
-      className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors duration-150 active:bg-white/10"
-      style={{
-        background: "transparent",
-        border: "none",
-        borderBottom: last ? "none" : "0.5px solid rgba(255, 255, 255, 0.08)",
-        cursor: "pointer",
-      }}
-    >
-      <span
-        aria-hidden="true"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
-        style={{
-          backgroundColor: danger
-            ? "rgba(255, 59, 48, 0.14)"
-            : active
-              ? "rgba(255, 255, 255, 0.16)"
-              : "rgba(255, 255, 255, 0.07)",
-          color: danger ? ACCENT.base : "#FFFFFF",
-        }}
-      >
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span
-          className="block truncate text-sm font-semibold"
-          style={{ color: danger ? ACCENT.text : TEXT.primary }}
-        >
-          {title}
-        </span>
-        <span className="block truncate text-xs text-neutral-400">{subtitle}</span>
-      </span>
-      <ChevronRight size={15} className="shrink-0 text-neutral-500" aria-hidden="true" />
     </button>
   );
 }
