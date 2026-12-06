@@ -14,6 +14,16 @@ import {
   getClassSeatCounts,
   listUserClassBookings,
 } from "@/services/attendanceAndClubService";
+import {
+  joinClassWaitlist,
+  leaveClassWaitlist,
+  listClassWaitlistForUser,
+  promoteNextOnClassCancel,
+  type WaitlistEntry,
+} from "@/services/smartGymService";
+import { LiveOccupancyCard } from "@/components/club/LiveOccupancyCard";
+import { GymPlaylistCard } from "@/components/club/GymPlaylistCard";
+import { ACCENT, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import { useProfile } from "@/hooks/useProfile";
 import type { ClassBookingRow, PurchaseTicketRow } from "@/types/supabase";
 
@@ -54,12 +64,13 @@ export function GymClubHubSection({
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [seatCounts, setSeatCounts] = useState<Record<string, number>>({});
   const [bookings, setBookings] = useState<ClassBookingRow[]>([]);
+  const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([]);
   const [myTickets, setMyTickets] = useState<PurchaseTicketRow[]>([]);
   const [ticket, setTicket] = useState<string | null>(null);
   const [bookingMsg, setBookingMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [p, c, s, seats, userBookings, userTickets] = await Promise.all([
+    const [p, c, s, seats, userBookings, userWaitlist, userTickets] = await Promise.all([
       supabase
         .from("products")
         .select("*")
@@ -69,6 +80,7 @@ export function GymClubHubSection({
       supabase.from("gym_schedules").select("*"),
       getClassSeatCounts(),
       listUserClassBookings(userId),
+      listClassWaitlistForUser(userId),
       supabase
         .from("purchase_tickets")
         .select("*")
@@ -117,6 +129,7 @@ export function GymClubHubSection({
       setSchedules((s.data ?? []) as Schedule[]);
       setSeatCounts(seats);
       setBookings(userBookings);
+      setWaitlistEntries(userWaitlist);
       setMyTickets(userTickets.data ?? []);
     });
   }, [userId]);
@@ -163,10 +176,42 @@ export function GymClubHubSection({
     }
   };
 
-  const cancelBooking = async (bookingId: string) => {
+  const cancelBooking = async (bookingId: string, item: GymClass) => {
     const ok = await cancelClassSeat(bookingId);
     if (ok) {
-      setBookingMsg("Reserva cancelada.");
+      const promoted = await promoteNextOnClassCancel({
+        classId: item.id,
+        className: item.name,
+      });
+      setBookingMsg(
+        promoted
+          ? `Reserva cancelada · Promovido #${promoted.position} de la lista de espera.`
+          : "Reserva cancelada.",
+      );
+      await load();
+    }
+  };
+
+  const joinWaitlist = async (item: GymClass) => {
+    setBookingMsg(null);
+    const firstSchedule = schedules.find((s) => s.class_id === item.id);
+    const res = await joinClassWaitlist({
+      classId: item.id,
+      scheduleId: firstSchedule?.id ?? null,
+      userId,
+    });
+    if (res.ok) {
+      setBookingMsg(`Te uniste a la lista de espera de ${item.name} (Lugar #${res.position}).`);
+      await load();
+    } else {
+      setBookingMsg(res.error || "No se pudo unir a la lista de espera.");
+    }
+  };
+
+  const leaveWaitlist = async (waitlistId: string) => {
+    const ok = await leaveClassWaitlist(waitlistId);
+    if (ok) {
+      setBookingMsg("Saliste de la lista de espera.");
       await load();
     }
   };
@@ -246,6 +291,7 @@ export function GymClubHubSection({
   }
 
   return (
+    <div className="space-y-4">
     <section className="grid gap-3 rounded-2xl border border-white/10 bg-[#1C1C1E] p-4">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Gym Club</p>
@@ -324,6 +370,7 @@ export function GymClubHubSection({
             const occupied = seatCounts[item.id] ?? 0;
             const remaining = Math.max(0, item.capacity - occupied);
             const myBooking = bookings.find((b) => b.class_id === item.id);
+            const myWaitlist = waitlistEntries.find((w) => w.class_id === item.id);
             const active = Boolean(myBooking);
             const classSchedules = schedules.filter((schedule) => schedule.class_id === item.id);
             const scheduleText =
@@ -356,20 +403,53 @@ export function GymClubHubSection({
                     <strong>LUGAR APARTADO HOY</strong>
                     <button
                       type="button"
-                      onClick={() => void cancelBooking(myBooking.id)}
+                      onClick={() => void cancelBooking(myBooking.id, item)}
                       className="rounded-lg bg-black/40 px-2.5 py-1 text-[11px] font-semibold text-white"
                     >
                       Liberar cupo
                     </button>
                   </div>
+                ) : remaining === 0 ? (
+                  myWaitlist ? (
+                    <div
+                      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl p-2 text-xs"
+                      style={{
+                        backgroundColor: STATUS.warning.muted,
+                        color: STATUS.warning.text,
+                      }}
+                    >
+                      <strong className="font-mono tabular-nums">
+                        {myWaitlist.status === "promoted"
+                          ? "CUPO LIBERADO · ASIGNADO"
+                          : `LISTA DE ESPERA #${myWaitlist.position}`}
+                      </strong>
+                      <button
+                        type="button"
+                        onClick={() => void leaveWaitlist(myWaitlist.id)}
+                        className="h-11 rounded-lg px-3 text-xs font-semibold"
+                        style={{ backgroundColor: SURFACE.base, color: TEXT.primary }}
+                      >
+                        Salir
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="mt-2 h-11 rounded-xl px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                      style={{ backgroundColor: SURFACE.l1, color: STATUS.warning.text }}
+                      onClick={() => void joinWaitlist(item)}
+                    >
+                      Unirme a lista de espera
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"
-                    disabled={remaining === 0}
-                    className="mt-2 h-11 rounded-xl bg-[#FF3B30] px-3 text-xs font-semibold text-white disabled:opacity-40"
+                    className="mt-2 h-11 rounded-xl px-3 text-xs font-semibold text-white active:scale-[0.98]"
+                    style={{ backgroundColor: ACCENT.base }}
                     onClick={() => void bookClass(item)}
                   >
-                    {remaining === 0 ? "Cupo agotado" : "Apartar lugar en recepción"}
+                    Apartar lugar en recepción
                   </button>
                 )}
               </article>
@@ -378,5 +458,9 @@ export function GymClubHubSection({
         </div>
       )}
     </section>
+
+    <LiveOccupancyCard />
+    <GymPlaylistCard userId={userId} mode="athlete" />
+    </div>
   );
 }

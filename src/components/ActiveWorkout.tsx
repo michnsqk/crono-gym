@@ -89,6 +89,7 @@ import { useWarmupGenerator } from "../hooks/useWarmupGenerator";
 import { useStationNote } from "../hooks/useStationNote";
 import { useWorkoutMediaSession } from "../hooks/useWorkoutMediaSession";
 import { adaptSessionForReadiness } from "@/lib/workout/adaptiveSessionEngine";
+import { emitStationPresencePing } from "@/services/smartGymService";
 import { hapticMedium, hapticSuccess } from "../lib/pwa/haptics";
 import { RestTimer } from "./RestTimer";
 
@@ -986,6 +987,31 @@ export function ActiveWorkout({
     equipmentId: equipmentForSelected?.id ?? selectedCatalogExercise?.effectiveEquipmentId ?? "NONE",
     exerciseId: selected?.exercise.id ?? null,
   });
+
+  const lastPingStationRef = useRef<string | null>(null);
+  const currentStationEqId =
+    equipmentForSelected?.id ?? selectedCatalogExercise?.effectiveEquipmentId ?? null;
+
+  useEffect(() => {
+    if (!started || !userId || !currentStationEqId || currentStationEqId === "NONE") return;
+    if (lastPingStationRef.current === currentStationEqId) return;
+    lastPingStationRef.current = currentStationEqId;
+    void emitStationPresencePing(userId, currentStationEqId);
+  }, [started, userId, currentStationEqId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || items.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const machineParam = params.get("machine")?.trim().toUpperCase();
+    if (!machineParam) return;
+    const match = items.find(
+      (it) => (it.exercise.equipment_id ?? "").trim().toUpperCase() === machineParam,
+    );
+    if (match) {
+      setSelectedKey(match.key);
+      setStarted(true);
+    }
+  }, [items.length]);
 
   useWorkoutMediaSession({
     enabled: started && Boolean(selected),

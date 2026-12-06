@@ -273,6 +273,39 @@ export type Database = {
         }
         Relationships: []
       }
+      class_waitlist: {
+        Row: {
+          booking_date: string
+          class_id: string
+          created_at: string
+          id: string
+          position: number
+          schedule_id: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          booking_date?: string
+          class_id: string
+          created_at?: string
+          id?: string
+          position: number
+          schedule_id?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          booking_date?: string
+          class_id?: string
+          created_at?: string
+          id?: string
+          position?: number
+          schedule_id?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       class_bookings: {
         Row: {
           athlete_name: string
@@ -821,6 +854,60 @@ export type Database = {
           is_active?: boolean | null
           start_time?: string
           title?: string
+        }
+        Relationships: []
+      }
+      gym_playlist_tracks: {
+        Row: {
+          artist: string
+          created_at: string
+          id: string
+          requested_by: string
+          status: string
+          title: string
+          vote_date: string
+        }
+        Insert: {
+          artist?: string
+          created_at?: string
+          id?: string
+          requested_by: string
+          status?: string
+          title: string
+          vote_date?: string
+        }
+        Update: {
+          artist?: string
+          created_at?: string
+          id?: string
+          requested_by?: string
+          status?: string
+          title?: string
+          vote_date?: string
+        }
+        Relationships: []
+      }
+      gym_playlist_votes: {
+        Row: {
+          created_at: string
+          id: string
+          track_id: string
+          user_id: string
+          vote_date: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          track_id: string
+          user_id: string
+          vote_date?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          track_id?: string
+          user_id?: string
+          vote_date?: string
         }
         Relationships: []
       }
@@ -1493,6 +1580,30 @@ export type Database = {
         }
         Relationships: []
       }
+      station_presence_pings: {
+        Row: {
+          created_at: string
+          equipment_id: string
+          expires_at: string
+          id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          equipment_id: string
+          expires_at?: string
+          id?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          equipment_id?: string
+          expires_at?: string
+          id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       store_intents: {
         Row: {
           created_at: string
@@ -1624,6 +1735,13 @@ export type Database = {
         Returns: {
           class_id: string
           confirmed_count: number
+        }[]
+      }
+      get_live_station_occupancy: {
+        Args: never
+        Returns: {
+          active_count: number
+          equipment_id: string
         }[]
       }
       get_monthly_challenge_leaderboard: {

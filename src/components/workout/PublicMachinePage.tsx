@@ -8,6 +8,8 @@ import {
   Download,
   Dumbbell,
   Flame,
+  Pin,
+  Radio,
   Smartphone,
   Sparkles,
 } from "lucide-react";
@@ -18,6 +20,9 @@ import { loadCatalog } from "@/lib/catalog/catalogLoader";
 import { getExercisesForMachine } from "@/lib/catalog/machineExercisesResolver";
 import type { CatalogExercise } from "@/lib/catalog/types";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
+import { useStationNote } from "@/hooks/useStationNote";
+import { emitStationPresencePing } from "@/services/smartGymService";
+import { isWebNfcSupported, startMachineNfcScan } from "@/lib/pwa/webNfc";
 import {
   getPwaInstallState,
   initPwaInstallCapture,
@@ -97,6 +102,37 @@ export function PublicMachinePage() {
   const [isInstalledPwa, setIsInstalledPwa] = useState<boolean>(
     () => getPwaInstallState().isInstalled,
   );
+  const [nfcListening, setNfcListening] = useState(false);
+
+  const primaryMachineExerciseId = useMemo(
+    () => getExercisesForMachine(normalizedId)[0]?.id ?? normalizedId,
+    [normalizedId],
+  );
+  const { note: stationSetupNote, setNote: setStationSetupNote, syncState: stationNoteSync } =
+    useStationNote({
+      userId,
+      equipmentId: normalizedId || "NONE",
+      exerciseId: primaryMachineExerciseId || null,
+    });
+
+  useEffect(() => {
+    if (!userId || !normalizedId) return;
+    void emitStationPresencePing(userId, normalizedId);
+  }, [userId, normalizedId]);
+
+  useEffect(() => {
+    if (!nfcListening) return undefined;
+    let stopScan: (() => void) | undefined;
+    void startMachineNfcScan((detectedId) => {
+      setNfcListening(false);
+      navigate(`/maquina/${encodeURIComponent(detectedId)}`);
+    }).then((cleanup) => {
+      stopScan = cleanup;
+    });
+    return () => {
+      stopScan?.();
+    };
+  }, [nfcListening, navigate]);
 
   useEffect(() => {
     setActiveViewIdx(0);
@@ -390,6 +426,33 @@ export function PublicMachinePage() {
           </section>
         )}
 
+        {/* Persistent Athlete Setup Note when logged in */}
+        {userId && (
+          <div
+            className="flex min-h-[44px] w-full items-center gap-2 rounded-2xl border px-3"
+            style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border }}
+          >
+            <Pin size={14} className="shrink-0" style={{ color: ACCENT.text }} aria-hidden="true" />
+            <input
+              type="text"
+              value={stationSetupNote}
+              onChange={(e) => setStationSetupNote(e.target.value)}
+              placeholder="Tu ajuste fijo aquí (ej. Asiento en 4, pin 2)"
+              aria-label="Ajuste físico del usuario en esta estación"
+              className="min-w-0 flex-1 bg-transparent text-xs text-white outline-none placeholder:text-zinc-500"
+            />
+            {stationNoteSync !== "idle" && (
+              <span className="shrink-0 font-mono text-[10px]" style={{ color: TEXT.tertiary }}>
+                {stationNoteSync === "saving"
+                  ? "Guardando…"
+                  : stationNoteSync === "offline"
+                    ? "Local"
+                    : "Fijado"}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Primary CTA + Quick Install Banner for Guests */}
         <div className="space-y-2">
           <button
@@ -397,7 +460,7 @@ export function PublicMachinePage() {
             onClick={() =>
               navigate(
                 userId
-                  ? `/rutinas?machine=${encodeURIComponent(normalizedId)}`
+                  ? `/entrenar?machine=${encodeURIComponent(normalizedId)}`
                   : "/inicio",
               )
             }
@@ -407,10 +470,25 @@ export function PublicMachinePage() {
             {userId ? <Flame className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
             <span>
               {userId
-                ? "Entrenar / Armar rutina en esta máquina"
+                ? "Entrenar / Abrir estación en sesión"
                 : "Abrir Cronos Gym y registrar tus pesos"}
             </span>
           </button>
+
+          {isWebNfcSupported() && (
+            <button
+              type="button"
+              onClick={() => setNfcListening((prev) => !prev)}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border px-4 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
+              style={{
+                backgroundColor: SURFACE.l2,
+                borderColor: nfcListening ? ACCENT.border : GLASS.border,
+              }}
+            >
+              <Radio size={15} style={{ color: nfcListening ? ACCENT.text : TEXT.secondary }} aria-hidden="true" />
+              <span>{nfcListening ? "Acerque el teléfono al tag NFC…" : "Escanear otra máquina por NFC"}</span>
+            </button>
+          )}
 
           {!userId && !isInstalledPwa && (
             <button

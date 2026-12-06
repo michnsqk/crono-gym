@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { Cpu, Dumbbell, Shield } from "lucide-react";
+import type { WorkspaceOutletContext } from "@/App";
 import { ACCENT, RADIUS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import { equipmentMap } from "@/data/equipmentMap";
 import { CRONOS_MACHINERY_EXERCISES } from "@/lib/catalog/machinerySeedExercises";
@@ -12,6 +14,9 @@ import { UsersRolesManager } from "./sections/UsersRolesManager";
 import { ExerciseRequestsManager } from "./sections/ExerciseRequestsManager";
 import { OperationsRoiSection } from "./sections/OperationsRoiSection";
 import { PwaQrShareCard } from "./sections/PwaQrShareCard";
+import { MachineQrDownloadCard } from "./sections/MachineQrDownloadCard";
+import { LiveOccupancyCard } from "@/components/club/LiveOccupancyCard";
+import { GymPlaylistCard } from "@/components/club/GymPlaylistCard";
 
 const TABS = [
   ["avisos", "Avisos"],
@@ -20,11 +25,14 @@ const TABS = [
   ["usuarios", "Usuarios"],
   ["ejercicios", "Catálogo"],
   ["operacion", "Operación"],
+  ["playlist", "Playlist BETA"],
   ["qr", "QR App"],
 ] as const;
 type AdminTab = (typeof TABS)[number][0];
 
 export function AdminHub() {
+  const outlet = useOutletContext<WorkspaceOutletContext | undefined>();
+  const userId = outlet?.userId ?? null;
   const [tab, setTab] = useState<AdminTab>("avisos");
   const { exercises: catalog } = useExerciseCatalog();
   const machineCount = Object.keys(equipmentMap).length;
@@ -128,8 +136,19 @@ export function AdminHub() {
           {tab === "clases" && <ClassesManager />}
           {tab === "usuarios" && <UsersRolesManager />}
           {tab === "ejercicios" && <ExerciseRequestsManager />}
-          {tab === "operacion" && <OperationsRoiSection />}
-          {tab === "qr" && <PwaQrShareCard />}
+          {tab === "operacion" && (
+            <div className="space-y-4">
+              <LiveOccupancyCard />
+              <OperationsRoiSection />
+            </div>
+          )}
+          {tab === "playlist" && <GymPlaylistCard userId={userId} mode="admin" />}
+          {tab === "qr" && (
+            <div className="space-y-4">
+              <PwaQrShareCard />
+              <MachineQrDownloadCard />
+            </div>
+          )}
         </section>
       </div>
     </main>
