@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -121,13 +121,22 @@ export function ExerciseStage({
   const displayName = cleanExerciseName(getExerciseDisplayName(exercise));
   const topCues = (cues ?? exercise.instructions ?? []).filter(Boolean).slice(0, 3);
 
+  useEffect(() => {
+    if (!toolsSheetOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setToolsSheetOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toolsSheetOpen]);
+
   return (
     <section
-      className="mx-auto flex w-full max-w-md flex-col items-center gap-2 overflow-x-hidden px-4"
+      className="mx-auto flex w-full min-w-0 max-w-md flex-col items-center gap-2 overflow-hidden px-4"
     >
       {compactGif ? (
         <div
-          className="flex w-full items-center gap-3 rounded-2xl border px-3 py-2"
+          className="flex w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl border px-3 py-2"
           style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
         >
           <div
@@ -153,7 +162,7 @@ export function ExerciseStage({
               <button
                 type="button"
                 onClick={onAdjustEquipment}
-                className="flex max-w-full items-center gap-1 truncate text-left text-[11px]"
+                className="flex max-w-full items-center gap-1 truncate text-left text-xs"
                 style={{ color: TEXT.secondary }}
               >
                 <Dumbbell size={11} style={{ color: ACCENT.base, flexShrink: 0 }} aria-hidden="true" />
@@ -167,7 +176,7 @@ export function ExerciseStage({
               onClick={onToggleCompactGif}
               aria-label="Expandir animación del ejercicio"
               title="Expandir animación"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 active:scale-[0.98]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-transform active:scale-[0.98]"
               style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.primary }}
             >
               <Maximize2 size={16} aria-hidden="true" />
@@ -176,15 +185,8 @@ export function ExerciseStage({
         </div>
       ) : (
         <div
-          style={{
-            position: "relative",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: "100%",
-            maxWidth: 220,
-            height: 150,
-          }}
+          className="relative flex w-full min-w-0 max-w-full items-center justify-center overflow-hidden"
+          style={{ height: 150 }}
         >
           {onToggleCompactGif && (
             <button
@@ -205,7 +207,7 @@ export function ExerciseStage({
           {media.url && !failed ? (
             <img
               src={src}
-              alt={`Demo de ${cleanExerciseName(getExerciseDisplayName(exercise))}`}
+              alt={`Demo de ${displayName}`}
               onLoad={onLoad}
               onError={onError}
               style={{
@@ -242,7 +244,11 @@ export function ExerciseStage({
               type="button"
               onClick={onAdjustEquipment}
               aria-label={SET_LOGGER_LABELS.machineAriaLabel(cleanLocation)}
-              className="absolute bottom-1 left-1/2 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-neutral-900/90 px-3.5 py-1.5 text-left shadow-lg backdrop-blur-md"
+              className="absolute bottom-1 left-1/2 flex max-w-[calc(100%-8px)] -translate-x-1/2 items-center gap-2 rounded-full border px-3.5 py-1.5 text-left shadow-lg backdrop-blur-md transition-transform active:scale-[0.98]"
+              style={{
+                backgroundColor: SURFACE.l2,
+                borderColor: GLASS.borderStrong,
+              }}
             >
               <Dumbbell
                 size={14}
@@ -250,10 +256,10 @@ export function ExerciseStage({
                 aria-hidden="true"
                 style={{ color: ACCENT.base, flexShrink: 0 }}
               />
-              <span className="min-w-0 truncate text-xs font-semibold text-white">
+              <span className="min-w-0 truncate text-xs font-semibold" style={{ color: TEXT.primary }}>
                 {cleanLocation}
               </span>
-              <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-neutral-200">
+              <span className="flex shrink-0 items-center gap-0.5 text-xs font-semibold" style={{ color: TEXT.secondary }}>
                 Ver foto
                 <ChevronRight size={12} strokeWidth={2.5} aria-hidden="true" />
               </span>
@@ -262,7 +268,7 @@ export function ExerciseStage({
         </div>
       )}
 
-      <div className="flex w-full items-center justify-between gap-2.5 px-2">
+      <div className="flex w-full min-w-0 items-center justify-between gap-2.5 px-1">
         <h2
           className="min-w-0 flex-1 text-left text-lg font-bold leading-snug tracking-tight text-white"
           style={{ margin: 0, overflowWrap: "break-word" }}
@@ -274,7 +280,7 @@ export function ExerciseStage({
           onClick={onOpenRank}
           aria-label={`Rango del ejercicio: ${rank.currentRank.tier}`}
           title={`${rank.currentRank.tier} · siguiente ${rank.nextRank.tier}`}
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[11px] font-semibold backdrop-blur-md"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold backdrop-blur-md"
           style={{
             borderColor: rank.currentRank.colorHex,
             backgroundColor: GLASS.fillSubtle,
@@ -287,7 +293,7 @@ export function ExerciseStage({
       </div>
       {lastSessionShort && (
         <p
-          className="w-full px-2 text-left"
+          className="w-full px-1 text-left"
           style={{
             margin: 0,
             fontSize: TYPE.caption.size,
@@ -304,7 +310,7 @@ export function ExerciseStage({
         </p>
       )}
       {prBadge && (
-        <div className="w-full px-2">
+        <div className="w-full px-1">
           <div
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
             style={{
@@ -320,15 +326,15 @@ export function ExerciseStage({
         </div>
       )}
       {(topCues.length > 0 || onChangeStationNote || biomechanicsNote) && (
-        <div className="w-full px-1">
+        <div className="w-full min-w-0">
           <button
             type="button"
             aria-expanded={detailsOpen}
             onClick={() => setDetailsOpen((prev) => !prev)}
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-2 text-left text-xs font-medium transition-transform active:scale-[0.98]"
+            className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-xl px-2 text-left text-xs font-medium transition-transform active:scale-[0.98]"
             style={{ color: TEXT.secondary }}
           >
-            <span className="truncate">
+            <span className="min-w-0 truncate">
               Instrucciones y ajuste{stationNote.trim() ? ` · ${stationNote.trim()}` : ""}
             </span>
             <ChevronDown
@@ -351,7 +357,7 @@ export function ExerciseStage({
               )}
               {onChangeStationNote && (
                 <div
-                  className="flex min-h-11 w-full items-center gap-2 rounded-xl border px-3"
+                  className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl border px-3"
                   style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border }}
                 >
                   <Pin size={13} className="shrink-0" style={{ color: ACCENT.text }} aria-hidden="true" />
@@ -379,7 +385,7 @@ export function ExerciseStage({
                 <button
                   type="button"
                   onClick={onOpenBiomechanics}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold"
+                  className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border px-3 text-xs font-semibold"
                   style={{
                     backgroundColor: GLASS.fillSubtle,
                     color: TEXT.primary,
@@ -387,7 +393,7 @@ export function ExerciseStage({
                   }}
                 >
                   <Compass size={12} strokeWidth={2} aria-hidden="true" style={{ color: ACCENT.text }} />
-                  <span>{biomechanicsNote}</span>
+                  <span className="truncate">{biomechanicsNote}</span>
                 </button>
               )}
             </div>
@@ -399,7 +405,7 @@ export function ExerciseStage({
       <div
         role="toolbar"
         aria-label="Acciones del ejercicio"
-        className="grid w-full grid-cols-3 gap-2"
+        className="grid w-full min-w-0 grid-cols-3 gap-2"
       >
         <span className="sr-only">
           {completedSets} / {totalSets} series
@@ -421,8 +427,10 @@ export function ExerciseStage({
         <button
           type="button"
           aria-label="Más herramientas"
+          aria-expanded={toolsSheetOpen}
+          aria-haspopup="dialog"
           onClick={() => setToolsSheetOpen(true)}
-          className="flex h-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+          className="flex h-11 min-w-0 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
           style={{
             backgroundColor: SURFACE.l2,
             borderColor: GLASS.border,
@@ -439,23 +447,34 @@ export function ExerciseStage({
           aria-modal="true"
           aria-label="Herramientas del ejercicio"
           className="fixed inset-0 flex items-end justify-center p-4"
-          style={{ zIndex: Z_INDEX.modal, backgroundColor: SCRIM.modal }}
+          style={{
+            zIndex: Z_INDEX.modal,
+            backgroundColor: SCRIM.modal,
+            backdropFilter: GLASS.blurPlain12,
+            WebkitBackdropFilter: GLASS.blurPlain12,
+          }}
           onClick={() => setToolsSheetOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-3 rounded-3xl border p-4 shadow-2xl"
-            style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.borderStrong }}
+            className="w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border p-4 shadow-2xl"
+            style={{
+              backgroundColor: SURFACE.l1,
+              borderColor: GLASS.borderStrong,
+              maxHeight: "82vh",
+              paddingBottom: "max(16px, env(safe-area-inset-bottom))",
+            }}
           >
+            <div className="mx-auto h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold" style={{ color: TEXT.primary }}>
+              <h3 className="min-w-0 truncate text-sm font-bold" style={{ color: TEXT.primary }}>
                 Herramientas · {displayName}
               </h3>
               <button
                 type="button"
                 aria-label="Cerrar herramientas"
                 onClick={() => setToolsSheetOpen(false)}
-                className="flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
                 style={{
                   backgroundColor: SURFACE.l2,
                   borderColor: GLASS.border,

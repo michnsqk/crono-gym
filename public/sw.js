@@ -24,7 +24,7 @@
  * over.
  */
 
-const CACHE = "cronos-shell-v5";
+const CACHE = "cronos-shell-v6";
 const MEDIA_CACHE = "cronos-media-v1";
 const SHELL = [
   "/",

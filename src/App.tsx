@@ -1,40 +1,41 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { supabase } from "@lib/supabase";
+import { lazyWithChunkRecovery } from "./lib/pwa/chunkRecovery";
 import { AuthModal } from "./components/AuthModal";
 import { BrandLockup } from "./components/shell/BrandLockup";
 import { SegmentedControl } from "./components/ui/SegmentedControl";
 
-const Onboarding = lazy(() =>
+const Onboarding = lazyWithChunkRecovery(() =>
   import("./components/Onboarding").then((m) => ({ default: m.Onboarding })),
 );
 
-const DashboardPage = lazy(() =>
+const DashboardPage = lazyWithChunkRecovery(() =>
   import("./components/dashboard/DashboardPage").then((m) => ({ default: m.DashboardPage })),
 );
 
-const ActiveWorkoutView = lazy(() =>
+const ActiveWorkoutView = lazyWithChunkRecovery(() =>
   import("./components/workout/ActiveWorkoutView").then((m) => ({ default: m.ActiveWorkoutView })),
 );
-const ProgressCharts = lazy(() =>
+const ProgressCharts = lazyWithChunkRecovery(() =>
   import("./components/progress/ProgressCharts").then((m) => ({ default: m.ProgressCharts })),
 );
-const BodyMetricsPanel = lazy(() =>
+const BodyMetricsPanel = lazyWithChunkRecovery(() =>
   import("./components/progress/BodyMetricsPanel").then((m) => ({ default: m.BodyMetricsPanel })),
 );
-const ConsistencyTracker = lazy(() =>
+const ConsistencyTracker = lazyWithChunkRecovery(() =>
   import("./components/progress/ConsistencyTracker").then((m) => ({ default: m.ConsistencyTracker })),
 );
-const WorkoutHistory = lazy(() =>
+const WorkoutHistory = lazyWithChunkRecovery(() =>
   import("./components/progress/WorkoutHistory").then((m) => ({ default: m.WorkoutHistory })),
 );
-const FatigueHeatmapCard = lazy(() =>
+const FatigueHeatmapCard = lazyWithChunkRecovery(() =>
   import("./components/progress/FatigueHeatmapCard").then((m) => ({ default: m.FatigueHeatmapCard })),
 );
-const AnatomicalRanksPage = lazy(() =>
+const AnatomicalRanksPage = lazyWithChunkRecovery(() =>
   import("./components/ranks/AnatomicalRanksPage").then((m) => ({ default: m.AnatomicalRanksPage })),
 );
-const CoachHub = lazy(() =>
+const CoachHub = lazyWithChunkRecovery(() =>
   import("./components/coach/CoachHub").then((m) => ({ default: m.CoachHub })),
 );
 import { useActiveSession } from "./context/ActiveSessionContext";

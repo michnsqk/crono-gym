@@ -109,13 +109,13 @@ export function PreWorkoutCheckinCard({
     return (
       <section
         aria-label="Ajuste automático por check-in"
-        className="mx-auto mb-3 w-full max-w-[560px] rounded-2xl border p-4"
+        className="mx-auto mb-3 w-full min-w-0 max-w-md overflow-hidden rounded-2xl border p-4"
         style={{ backgroundColor: SURFACE.l1, borderColor: ACCENT.border }}
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-start gap-2">
+          <div className="flex min-w-0 items-start gap-2">
             <Sparkles size={16} style={{ color: ACCENT.text, flexShrink: 0, marginTop: 2 }} />
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold text-white">
                 Check-in guardado · Sesión adaptable lista
               </p>
@@ -147,7 +147,7 @@ export function PreWorkoutCheckinCard({
         </div>
 
         {savedPlan && savedPlan.swaps.length > 0 && (
-          <ul className="mt-2 space-y-1 rounded-xl border px-3 py-2 text-[11px]" style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.secondary }}>
+          <ul className="mt-2 space-y-1 rounded-xl border px-3 py-2 text-xs" style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.secondary }}>
             {savedPlan.swaps.map((sw) => (
               <li key={sw.itemKey} className="truncate">
                 • {sw.originalName} → <strong className="text-white">{sw.replacementExercise.name_es ?? sw.replacementExercise.name}</strong>
@@ -165,7 +165,7 @@ export function PreWorkoutCheckinCard({
                 onApplyAdaptivePlan(savedPlan);
                 onDismiss();
               }}
-              className="flex h-11 flex-1 items-center justify-center rounded-xl px-3 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+              className="flex h-11 flex-1 items-center justify-center rounded-xl px-3 text-xs font-bold text-white transition-transform active:scale-[0.98]"
               style={{ backgroundColor: ACCENT.base }}
             >
               Aplicar ajuste solo hoy
@@ -179,7 +179,7 @@ export function PreWorkoutCheckinCard({
                 onApplyRecoveryLoad();
                 onDismiss();
               }}
-              className="flex h-11 flex-1 items-center justify-center rounded-xl border px-3 text-xs font-bold text-white transition-transform duration-150 active:scale-[0.98]"
+              className="flex h-11 flex-1 items-center justify-center rounded-xl border px-3 text-xs font-bold text-white transition-transform active:scale-[0.98]"
               style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.borderStrong }}
             >
               Bajar cargas -10%
@@ -188,7 +188,7 @@ export function PreWorkoutCheckinCard({
           <button
             type="button"
             onClick={onDismiss}
-            className="flex h-11 items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-transform duration-150 active:scale-[0.98]"
+            className="flex h-11 items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
             style={{ backgroundColor: SURFACE.sunken, borderColor: GLASS.border, color: TEXT.secondary }}
           >
             Mantener original
@@ -201,19 +201,19 @@ export function PreWorkoutCheckinCard({
   return (
     <section
       aria-label="Check-in rápido pre-entreno"
-      className="mx-auto mb-3 w-full max-w-[560px] space-y-3 rounded-2xl border p-4"
+      className="mx-auto mb-3 w-full min-w-0 max-w-md space-y-3 overflow-hidden rounded-2xl border p-4"
       style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Activity size={15} style={{ color: ACCENT.text }} aria-hidden="true" />
-          <span className="text-xs font-bold text-white">Check-in 5s · ¿Cómo llegaste hoy?</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <Activity size={15} style={{ color: ACCENT.text, flexShrink: 0 }} aria-hidden="true" />
+          <span className="truncate text-xs font-bold text-white">Check-in rápido · ¿Cómo llegaste hoy?</span>
         </div>
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Omitir check-in previo"
-          className="flex min-h-[44px] items-center rounded-lg px-2 text-xs text-neutral-400"
+          className="flex min-h-[44px] shrink-0 items-center rounded-lg px-2 text-xs text-neutral-400"
         >
           Omitir
         </button>

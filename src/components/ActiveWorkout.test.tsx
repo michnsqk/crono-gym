@@ -696,7 +696,7 @@ describe("ActiveWorkout draft persistence", () => {
     );
     fireEvent.click(screen.getByText("Recuperar"));
 
-    await waitFor(() => expect(screen.getByText("Ejercicio 2 / 2")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("2 / 2")).toBeTruthy());
     expect(screen.getByText("Press de banca")).toBeTruthy();
 
     await waitFor(() => expect(vi.mocked(saveDraft)).toHaveBeenCalled());
@@ -1039,37 +1039,37 @@ describe("ActiveWorkout supersets", () => {
 
   it("moves on to the partner when a set is completed", () => {
     renderWorkout(superset());
-    expect(screen.getByText("Ejercicio 1 / 2")).toBeTruthy();
+    expect(screen.getByText("1 / 2")).toBeTruthy();
 
     fireEvent.click(completeButton(1));
 
     // The strip moves by itself: looking up the partner is work the athlete
     // should not have to do in the middle of a rest.
-    expect(screen.getByText("Ejercicio 2 / 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
   });
 
   it("comes back around to the first exercise of the group", () => {
     renderWorkout(superset());
 
     fireEvent.click(completeButton(1));
-    expect(screen.getByText("Ejercicio 2 / 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
 
     // A superset is a rotation, and the rotation is what makes the two
     // exercises alternate instead of run one after the other.
     fireEvent.click(completeButton(1));
-    expect(screen.getByText("Ejercicio 1 / 2")).toBeTruthy();
+    expect(screen.getByText("1 / 2")).toBeTruthy();
   });
 
   it("stays put when the partner has no work left", () => {
     renderWorkout(superset(1, 1));
 
     fireEvent.click(completeButton(1));
-    expect(screen.getByText("Ejercicio 2 / 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
 
     // The first exercise is finished, so the rotation has nowhere left to go:
     // moving on would send the athlete back to an exercise they completed.
     fireEvent.click(completeButton(1));
-    expect(screen.getByText("Ejercicio 2 / 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
   });
 
   it("stays put when the exercise is not in a group", () => {
@@ -1082,7 +1082,7 @@ describe("ActiveWorkout supersets", () => {
 
     // Nothing here says "these two go together", so the session does not
     // pretend that they do.
-    expect(screen.getByText("Ejercicio 1 / 2")).toBeTruthy();
+    expect(screen.getByText("1 / 2")).toBeTruthy();
   });
 
   it("names the group in the header, where the athlete is looking", () => {
@@ -1127,5 +1127,83 @@ describe("1-hand quick-adjust bar and live PR pill", () => {
     fireEvent.click(completeButton(1));
 
     expect(screen.getByText(/Nuevo PR · 127 kg e1RM/)).toBeTruthy();
+  });
+});
+
+describe("iOS 18 OLED mobile anti-overflow layout", () => {
+  it("keeps compact 1 / N header, collapsed instructions accordion, 3-capsule toolbar, minmax(0,1fr) set rows, and full-width anti-overflow footer", () => {
+    globalThis.__cronosPerformance = {
+      squat: { ...EMPTY_PERFORMANCE, bestSet: { weight: 80, reps: 6, rpe: 8, is_warmup: false } },
+    };
+    const { container } = renderWorkout([
+      {
+        exercise: {
+          ...SQUAT,
+          instructions: ["Mantén el tronco firme", "Baja controlado", "Empuja con talones"],
+        },
+        target_sets: 2,
+        rest_seconds: 90,
+        rowId: "row-sq",
+        order_index: 0,
+        target_reps_min: null,
+        target_reps_max: null,
+        dayIndex: null,
+        dayLabel: "",
+      },
+      {
+        exercise: {
+          ...SQUAT,
+          id: "bench",
+          name: "Press de banca",
+          name_es: "Press de banca",
+        },
+        target_sets: 2,
+        rest_seconds: 90,
+        rowId: "row-bench",
+        order_index: 1,
+        target_reps_min: null,
+        target_reps_max: null,
+        dayIndex: null,
+        dayLabel: "",
+      },
+    ]);
+
+    // 1. Compact header counter "1 / 2" (no verbose "Ejercicio 1 de 2" text causing mobile overlap)
+    const counter = screen.getByText("1 / 2");
+    expect(counter.className).toContain("min-w-0");
+    expect(counter.className).toContain("shrink-0");
+    expect(screen.queryByText(/Ejercicio 1/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Terminar entrenamiento" })).toBeTruthy();
+
+    // 2. ExerciseStage: collapsed instructions/setup accordion + single row of 3 capsules
+    const accordion = screen.getByRole("button", { name: /Instrucciones y ajuste/ });
+    expect(accordion.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/Mantén el tronco firme/)).toBeNull();
+    expect(screen.queryByLabelText("Ajuste físico de la estación")).toBeNull();
+
+    const toolbar = screen.getByRole("toolbar", { name: "Acciones del ejercicio" });
+    expect(toolbar.querySelectorAll("button")).toHaveLength(3);
+
+    // 3. SERIES card anti-overflow + Discos shortcut + minmax(0,1fr) flat rows
+    const seriesTitle = screen.getByText("Series");
+    const seriesCard = seriesTitle.closest(".rounded-3xl") as HTMLElement | null;
+    expect(seriesCard).toBeTruthy();
+    expect(seriesCard?.className).toContain("min-w-0");
+    expect(seriesCard?.className).toContain("max-w-full");
+    expect(seriesCard?.className).toContain("overflow-hidden");
+    expect(screen.getByRole("button", { name: "Calculadora de discos" })).toBeTruthy();
+
+    const row1 = screen.getByRole("group", { name: "Serie 1" });
+    expect(row1.className).toContain("grid-cols-[36px_minmax(0,1fr)_minmax(0,1fr)_44px]");
+
+    // 4. Footer: 4-col quick adjust + standalone full-width Igualar anterior + full-width h-12 + Agregar serie
+    const quickAdjust = screen.getByRole("group", { name: "Ajuste rápido a una mano" });
+    expect(quickAdjust.className).toContain("grid-cols-4");
+    const matchBtn = screen.getByRole("button", { name: "Igualar anterior" });
+    const addBtn = addSetButton();
+    expect(matchBtn.className).toContain("w-full");
+    expect(addBtn.className).toContain("w-full");
+    expect(addBtn.className).toContain("h-12");
+    expect(container.firstElementChild?.className).toContain("overflow-x-hidden");
   });
 });

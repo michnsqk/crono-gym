@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Check, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, Disc, Sparkles, Trash2 } from "lucide-react";
 import type { SetEntry } from "@/lib/workout/types";
 import type { OverloadTarget } from "@/lib/overload";
 import { ACCENT, GLASS, SCRIM, STATUS, SURFACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
@@ -97,7 +97,7 @@ export function SetTrackerTable({
   onChange,
   onRemove,
   onFillFromPrevious,
-  onOpenPlates: _onOpenPlates,
+  onOpenPlates,
   canRemove = false,
   totalSets = 1,
   isActiveSet = false,
@@ -108,6 +108,18 @@ export function SetTrackerTable({
   const setNumber = index + 1;
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
   const [helpKind, setHelpKind] = useState<SetEntry["kind"] | null>(null);
+
+  useEffect(() => {
+    if (!typeMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setTypeMenuOpen(false);
+        setHelpKind(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [typeMenuOpen]);
 
   const currentOption = useMemo(() => {
     const kind = entry.kind ?? "normal";
@@ -123,16 +135,21 @@ export function SetTrackerTable({
 
   const hasPrevious = previousKg != null && previousReps != null;
   const isCompleted = entry.completed;
+  const hasRpe = Boolean(entry.rpe && entry.rpe.trim().length > 0);
 
   const openTypeMenu = () => {
     setTypeMenuOpen(true);
     setHelpKind(null);
   };
 
-  const selectKind = (kind: NonNullable<SetEntry["kind"]>) => {
-    onChange(index, { ...entry, kind });
+  const closeTypeMenu = () => {
     setTypeMenuOpen(false);
     setHelpKind(null);
+  };
+
+  const selectKind = (kind: NonNullable<SetEntry["kind"]>) => {
+    onChange(index, { ...entry, kind });
+    closeTypeMenu();
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
       navigator.vibrate([15]);
     }
@@ -159,7 +176,7 @@ export function SetTrackerTable({
     <div
       role="group"
       aria-label={`Serie ${setNumber}`}
-      className="grid grid-cols-[36px_1fr_1fr_44px] items-center gap-2.5 px-1 py-2.5"
+      className="grid w-full min-w-0 max-w-full grid-cols-[36px_minmax(0,1fr)_minmax(0,1fr)_44px] items-center gap-2.5 px-1 py-2.5"
       style={{
         backgroundColor: isPr && isCompleted
           ? STATUS.warning.muted
@@ -171,12 +188,12 @@ export function SetTrackerTable({
         opacity: isCompleted && !isPr ? 0.78 : 1,
       }}
     >
-      {/* Serie Circle - Tap to open contextual type, RPE, previous & delete sheet */}
+      {/* Serie Circle - Tap to open contextual type, RPE, Discos, previous & delete sheet */}
       <button
         type="button"
         onClick={openTypeMenu}
-        aria-label={`Serie ${setNumber} tipo: ${currentOption.title}. Toca para cambiar.`}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums transition-transform active:scale-[0.98]"
+        aria-label={`Serie ${setNumber} tipo: ${currentOption.title}${hasRpe ? `, RPE ${entry.rpe}` : ""}. Toca para cambiar.`}
+        className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums transition-transform active:scale-[0.98]"
         style={{
           background: currentOption.bg,
           border: `1px solid ${currentOption.border}`,
@@ -185,6 +202,13 @@ export function SetTrackerTable({
         }}
       >
         {badgeLabel}
+        {hasRpe && (
+          <span
+            aria-hidden="true"
+            className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: ACCENT.base }}
+          />
+        )}
       </button>
 
       {typeMenuOpen && (
@@ -200,14 +224,11 @@ export function SetTrackerTable({
             alignItems: "flex-end",
             justifyContent: "center",
             background: SCRIM.modal,
-            backdropFilter: "blur(8px)",
-            WebkitBackdropFilter: "blur(8px)",
+            backdropFilter: GLASS.blurPlain12,
+            WebkitBackdropFilter: GLASS.blurPlain12,
             padding: "16px",
           }}
-          onClick={() => {
-            setTypeMenuOpen(false);
-            setHelpKind(null);
-          }}
+          onClick={closeTypeMenu}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -216,11 +237,13 @@ export function SetTrackerTable({
               backgroundColor: SURFACE.l1,
               borderColor: GLASS.borderStrong,
               width: "100%",
-              maxWidth: 520,
-              maxHeight: "80vh",
+              maxWidth: 480,
+              maxHeight: "82vh",
               overflowY: "auto",
+              paddingBottom: "max(16px, env(safe-area-inset-bottom))",
             }}
           >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
             <div
               style={{
                 display: "flex",
@@ -241,10 +264,7 @@ export function SetTrackerTable({
               <button
                 type="button"
                 aria-label="Cerrar selector de tipo de serie"
-                onClick={() => {
-                  setTypeMenuOpen(false);
-                  setHelpKind(null);
-                }}
+                onClick={closeTypeMenu}
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border font-semibold transition-transform active:scale-[0.98]"
                 style={{
                   borderColor: GLASS.border,
@@ -403,16 +423,35 @@ export function SetTrackerTable({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col gap-2">
+                {onOpenPlates && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeTypeMenu();
+                      onOpenPlates(index, entry.weight);
+                    }}
+                    aria-label={`Calcular discos serie ${setNumber}`}
+                    className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                    style={{
+                      backgroundColor: SURFACE.l2,
+                      borderColor: GLASS.border,
+                      color: TEXT.primary,
+                    }}
+                  >
+                    <Disc size={14} aria-hidden="true" />
+                    <span>Calculadora de discos</span>
+                  </button>
+                )}
                 {hasPrevious && onFillFromPrevious && (
                   <button
                     type="button"
                     onClick={() => {
                       handleFillFromPrevious();
-                      setTypeMenuOpen(false);
+                      closeTypeMenu();
                     }}
                     aria-label={`Rellenar con valores anteriores: ${previousText}`}
-                    className="h-11 flex-1 rounded-xl border px-3 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                    className="h-11 w-full rounded-xl border px-3 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
                     style={{
                       backgroundColor: SURFACE.l2,
                       borderColor: GLASS.border,
@@ -426,11 +465,11 @@ export function SetTrackerTable({
                   <button
                     type="button"
                     onClick={() => {
-                      setTypeMenuOpen(false);
+                      closeTypeMenu();
                       handleRemove();
                     }}
                     aria-label={`Eliminar serie ${setNumber}`}
-                    className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                    className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
                     style={{
                       backgroundColor: STATUS.error.muted,
                       borderColor: STATUS.error.border,
@@ -458,7 +497,7 @@ export function SetTrackerTable({
         onFocus={(e) => {
           e.target.select();
         }}
-        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform"
+        className="cronos-set-input h-12 w-full min-w-0 rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform"
         style={{
           backgroundColor: SURFACE.l2,
           border: `1px solid ${GLASS.border}`,
@@ -487,7 +526,7 @@ export function SetTrackerTable({
         onFocus={(e) => {
           e.target.select();
         }}
-        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform"
+        className="cronos-set-input h-12 w-full min-w-0 rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform"
         style={{
           backgroundColor: SURFACE.l2,
           border: `1px solid ${GLASS.border}`,

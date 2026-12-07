@@ -653,6 +653,10 @@ background: radial-gradient(
     }
   }
 
+  .cronos-undo--drain {
+    animation: cronos-undo-drain 5s linear forwards;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .cronos-undo--drain {
       animation: none !important;

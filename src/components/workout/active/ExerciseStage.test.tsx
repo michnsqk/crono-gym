@@ -71,7 +71,7 @@ function renderStage(overrides: Partial<ExerciseStageProps> = {}) {
 }
 
 describe("workout/active/ExerciseStage", () => {
-  it("muestra exactamente 1 fila compacta de 3 acciones principales (descanso, discos, más)", () => {
+  it("muestra exactamente 1 fila compacta de 3 cápsulas principales (descanso, notas, más)", () => {
     const { props } = renderStage();
 
     const toolbar = screen.getByRole("toolbar", { name: "Acciones del ejercicio" });
@@ -81,8 +81,31 @@ describe("workout/active/ExerciseStage", () => {
     fireEvent.click(within(toolbar).getByRole("button", { name: /Ajustar descanso \(01:30\)/ }));
     expect(props.onAdjustRest).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(within(toolbar).getByRole("button", { name: "Calculadora de discos" }));
-    expect(props.onOpenPlates).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Notas" }));
+    expect(props.onAdvance).toHaveBeenCalledTimes(1);
+  });
+
+  it("colapsa por defecto las instrucciones y el ajuste fijo en el acordeón Instrucciones y ajuste", () => {
+    const onChangeStationNote = vi.fn();
+    renderStage({
+      cues: ["Mantén el pecho alto", "Baja controlado", "Empuja con talones"],
+      stationNote: "Rack 2 · pin 5",
+      onChangeStationNote,
+    });
+
+    const toggle = screen.getByRole("button", { name: /Instrucciones y ajuste/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/Mantén el pecho alto/)).toBeNull();
+    expect(screen.queryByLabelText("Ajuste físico de la estación")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/Mantén el pecho alto/)).toBeTruthy();
+    const noteInput = screen.getByLabelText("Ajuste físico de la estación") as HTMLInputElement;
+    expect(noteInput.value).toBe("Rack 2 · pin 5");
+
+    fireEvent.change(noteInput, { target: { value: "Rack 2 · pin 6" } });
+    expect(onChangeStationNote).toHaveBeenCalledWith("Rack 2 · pin 6");
   });
 
   it("abre el bottom sheet estilo iOS al tocar Más y ejecuta las acciones secundarias cerrando el menú", () => {
@@ -91,16 +114,25 @@ describe("workout/active/ExerciseStage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Más herramientas" }));
     const sheet = screen.getByRole("dialog", { name: "Herramientas del ejercicio" });
 
-    fireEvent.click(within(sheet).getByRole("button", { name: "Demo" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Tutorial" }));
     expect(props.onDemo).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog", { name: "Herramientas del ejercicio" })).toBeNull();
 
-    // Reabrir y probar Reemplazar y Reportar falla
+    // Reabrir y probar Calculadora de discos, Reemplazar y Reportar falla
     fireEvent.click(screen.getByRole("button", { name: "Más herramientas" }));
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Herramientas del ejercicio" })).getByRole(
         "button",
-        { name: "Cambiar" },
+        { name: "Calculadora de discos" },
+      ),
+    );
+    expect(props.onOpenPlates).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Más herramientas" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Herramientas del ejercicio" })).getByRole(
+        "button",
+        { name: "Reemplazar" },
       ),
     );
     expect(props.onChangeExercise).toHaveBeenCalledTimes(1);

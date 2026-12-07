@@ -42,7 +42,14 @@ export function registerServiceWorker(options: RegisterServiceWorkerOptions = {}
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
 
   const register = () => {
-    navigator.serviceWorker.register(url).catch(() => undefined);
+    navigator.serviceWorker
+      .register(url)
+      .then((reg) => {
+        if (reg && typeof reg.update === "function") {
+          void reg.update().catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
   };
 
   if (document.readyState === "complete") {

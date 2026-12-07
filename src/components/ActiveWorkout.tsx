@@ -19,6 +19,7 @@ import {
   ArrowUp,
   ArrowDown,
   Check,
+  Disc,
   Flame,
   Settings,
   Plus,
@@ -194,6 +195,7 @@ function formatClock(totalSeconds: number): string {
 
 interface SessionHeaderProps {
   exerciseLabel: string;
+  exerciseAriaLabel?: string;
   superset?: SupersetInfo | null;
   startedAt: string | null;
   onGear: () => void;
@@ -202,6 +204,7 @@ interface SessionHeaderProps {
 
 function SessionHeader({
   exerciseLabel,
+  exerciseAriaLabel,
   superset,
   startedAt,
   onGear,
@@ -213,11 +216,13 @@ function SessionHeader({
 
   return (
     <header
+      className="w-full max-w-full overflow-hidden"
       style={{
         position: "sticky",
         top: 0,
         zIndex: Z_INDEX.sticky,
         width: "100%",
+        boxSizing: "border-box",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
@@ -263,11 +268,12 @@ function SessionHeader({
         )}
       </div>
 
-      {/* Center: Compact exercise counter + superset badge with safe px-2 spacing */}
-      <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2">
+      {/* Center: Compact "1 / N" counter + optional superset badge without colliding on 360px */}
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden px-1">
         {exerciseLabel && (
           <span
-            className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap"
+            aria-label={exerciseAriaLabel}
+            className="min-w-0 shrink-0 font-mono text-xs font-semibold tabular-nums whitespace-nowrap"
             style={{ color: TEXT.secondary }}
           >
             {exerciseLabel}
@@ -288,7 +294,7 @@ function SessionHeader({
         <button
           type="button"
           aria-label={GEAR}
-          className="inline-flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
           style={{
             borderColor: GLASS.border,
             backgroundColor: SURFACE.l2,
@@ -304,7 +310,7 @@ function SessionHeader({
             variant="ghost"
             onClick={onTerminate}
             aria-label="Terminar entrenamiento"
-            className="h-11 rounded-full px-4 text-xs font-semibold transition-transform active:scale-[0.98]"
+            className="h-11 shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-transform active:scale-[0.98]"
             style={{
               minHeight: MOTION.minTouchTarget,
               background: ACCENT.base,
@@ -345,8 +351,9 @@ function UndoBanner({ setNumber, onUndo, onDismiss }: UndoBannerProps) {
         padding: "12px 16px",
         borderRadius: 14,
         border: `1px solid ${GLASS.borderStrong}`,
-        background: "rgba(22, 22, 26, 0.95)",
-        backdropFilter: "blur(20px)",
+        backgroundColor: SURFACE.l1,
+        backdropFilter: GLASS.blurPlain20,
+        WebkitBackdropFilter: GLASS.blurPlain20,
         boxShadow: GLASS.shadow,
       }}
     >
@@ -399,7 +406,6 @@ function UndoBanner({ setNumber, onUndo, onDismiss }: UndoBannerProps) {
           width: "100%",
           transformOrigin: "left center",
           background: ACCENT.base,
-          animation: `cronos-undo-drain ${UNDO_WINDOW_MS}ms linear forwards`,
         }}
       />
     </div>
@@ -1654,8 +1660,8 @@ export function ActiveWorkout({
             alignItems: "center",
             justifyContent: "center",
             background: SCRIM.modal,
-            backdropFilter: "blur(12px)",
-            WebkitBackdropFilter: "blur(12px)",
+            backdropFilter: GLASS.blurPlain12,
+            WebkitBackdropFilter: GLASS.blurPlain12,
           }}
         >
           <div
@@ -1665,8 +1671,8 @@ export function ActiveWorkout({
               background: SCRIM.overlay,
               backdropFilter: GLASS.blurPlain20,
               WebkitBackdropFilter: GLASS.blurPlain20,
-              border: "1px solid rgba(255, 255, 255, 0.1)",
-              boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.8)",
+              border: `1px solid ${GLASS.border}`,
+              boxShadow: GLASS.shadow,
               maxWidth: 480,
               width: "90vw",
             }}
@@ -1795,7 +1801,10 @@ export function ActiveWorkout({
         <>
           <SessionHeader
             exerciseLabel={
-              selectedIndex >= 0 ? `Ejercicio ${selectedIndex + 1} / ${items.length}` : ""
+              selectedIndex >= 0 ? `${selectedIndex + 1} / ${items.length}` : ""
+            }
+            exerciseAriaLabel={
+              selectedIndex >= 0 ? `Ejercicio ${selectedIndex + 1} de ${items.length}` : undefined
             }
             superset={selectedSuperset}
             startedAt={session?.startedAt ?? null}
@@ -1935,17 +1944,24 @@ export function ActiveWorkout({
 
               {machineReportOpen && (
                 <section
-                  className="mx-auto w-full max-w-[560px] space-y-2 rounded-2xl border border-amber-500/30 bg-[#1C1C1E] p-3.5"
+                  className="mx-auto w-full min-w-0 max-w-md space-y-2 overflow-hidden rounded-2xl border p-3.5"
+                  style={{
+                    backgroundColor: SURFACE.l1,
+                    borderColor: STATUS.warning.border,
+                  }}
                   aria-label="Reportar falla de máquina"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-amber-300">
+                    <span
+                      className="min-w-0 truncate text-xs font-bold"
+                      style={{ color: STATUS.warning.text }}
+                    >
                       Reportar falla en {equipmentForSelected?.name ?? locationLabel}
                     </span>
                     <button
                       type="button"
                       onClick={() => setMachineReportOpen(false)}
-                      className="text-xs text-neutral-400"
+                      className="shrink-0 text-xs text-neutral-400"
                     >
                       Cerrar
                     </button>
@@ -1971,7 +1987,12 @@ export function ActiveWorkout({
                             setNotice(`Reporte enviado para ${eqName}. ¡Gracias!`);
                           });
                         }}
-                        className="min-h-10 rounded-full border border-white/10 bg-black/50 px-3 text-xs font-semibold text-white active:scale-95"
+                        className="min-h-11 rounded-full border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                        style={{
+                          backgroundColor: SURFACE.l2,
+                          borderColor: GLASS.border,
+                          color: TEXT.primary,
+                        }}
                       >
                         {reason}
                       </button>
@@ -2094,7 +2115,7 @@ export function ActiveWorkout({
               </div>
 
           {selected.sets.length > 0 && (
-                <div className="mx-auto w-full max-w-md px-4 pb-6">
+                <div className="mx-auto w-full min-w-0 max-w-md overflow-hidden px-4 pb-6">
               {smartGuidesOpen && (
                 <div className="mb-3 space-y-1 rounded-xl bg-neutral-900 p-3 text-xs text-neutral-400">
                   <p>{SET_TYPE_GUIDES.warmup}</p><p>{SET_TYPE_GUIDES.normal}</p><p>{SET_TYPE_GUIDES.dropset}</p><p>{SET_TYPE_GUIDES.failure}</p>
@@ -2106,7 +2127,12 @@ export function ActiveWorkout({
                     <ArrowUp size={14} strokeWidth={2} aria-hidden="true" />
                     Muy ligero · +2.5kg
                   </button>
-                  <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold" style={{ background: "#30D158", color: "#000" }} onClick={() => applyCalibration("perfect")}>
+                  <button
+                    type="button"
+                    className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
+                    style={{ backgroundColor: STATUS.success.base, color: TEXT.onAccent }}
+                    onClick={() => applyCalibration("perfect")}
+                  >
                     <Check size={14} strokeWidth={3} aria-hidden="true" />
                     Perfecto
                   </button>
@@ -2117,16 +2143,16 @@ export function ActiveWorkout({
                 </div>
               )}
               <div
-                className="mb-3 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5"
+                className="mb-3 flex w-full min-w-0 max-w-full items-center justify-between gap-2 overflow-hidden rounded-2xl border px-3.5 py-2.5"
                 style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
                 aria-label="Barra de tonelaje en vivo"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Flame size={15} style={{ color: ACCENT.base, flexShrink: 0 }} aria-hidden="true" />
-                  <span className="text-xs font-semibold" style={{ color: TEXT.secondary }}>
+                  <span className="truncate text-xs font-semibold" style={{ color: TEXT.secondary }}>
                     Tonelaje vivo
                   </span>
-                  <span className="font-mono text-sm font-bold tabular-nums text-white">
+                  <span className="shrink-0 font-mono text-sm font-bold tabular-nums text-white">
                     {liveTonnage.currentTonnageKg.toLocaleString("es-MX")} kg
                   </span>
                 </div>
@@ -2148,7 +2174,7 @@ export function ActiveWorkout({
               </div>
 
                   <div
-                    className="rounded-3xl border p-4"
+                    className="min-w-0 w-full max-w-full overflow-hidden rounded-3xl border p-4"
                     style={{
                       backgroundColor: SURFACE.l1,
                       borderColor: GLASS.border,
@@ -2162,32 +2188,63 @@ export function ActiveWorkout({
                       >
                         Series
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setOverloadOpen(true)}
-                        aria-label="Sobrecarga progresiva inteligente"
-                        title="Sobrecarga progresiva inteligente"
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
-                        style={{
-                          backgroundColor: SURFACE.l2,
-                          borderColor: GLASS.border,
-                          color: TEXT.primary,
-                        }}
-                      >
-                        <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pendingIdx = selected.sets.findIndex((s) => !s.completed);
+                            const fallbackIdx = pendingIdx >= 0 ? pendingIdx : 0;
+                            const targetSet = selected.sets[fallbackIdx];
+                            const initialW =
+                              (targetSet ? toNumber(targetSet.weight) : null) ??
+                              smartLoad?.weightKg ??
+                              60;
+                            setPlateCalc({
+                              open: true,
+                              setIndex: targetSet ? fallbackIdx : null,
+                              initialWeightKg: initialW,
+                            });
+                          }}
+                          aria-label="Calculadora de discos"
+                          title="Calculadora de discos"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+                          style={{
+                            backgroundColor: SURFACE.l2,
+                            borderColor: GLASS.border,
+                            color: TEXT.primary,
+                          }}
+                        >
+                          <Disc size={16} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOverloadOpen(true)}
+                          aria-label="Sobrecarga progresiva inteligente"
+                          title="Sobrecarga progresiva inteligente"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+                          style={{
+                            backgroundColor: SURFACE.l2,
+                            borderColor: GLASS.border,
+                            color: TEXT.primary,
+                          }}
+                        >
+                          <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                     <div
-                      className="grid grid-cols-[36px_1fr_1fr_44px] items-center gap-2.5 border-b px-1 pb-2"
+                      className="grid w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,1fr)_44px] items-center gap-2.5 border-b px-1 pb-2"
                       style={{ borderColor: GLASS.border }}
                     >
                       <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>#</div>
-                      <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>KG</div>
+                      <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>
+                        {gym.weightUnit === "lb" ? "LB" : "KG"}
+                      </div>
                       <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>REPS</div>
                       <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>✓</div>
                     </div>
 
-                    <div className="divide-y divide-white/5">
+                    <div className="w-full min-w-0 divide-y divide-white/5">
                     {(() => {
                       const activeSetIdx = selected.sets.findIndex((s) => !s.completed);
                       return selected.sets.map((entry, index) => {
@@ -2261,64 +2318,64 @@ export function ActiveWorkout({
                         updateSet(selected.key, pendingIdx, { ...pendingEntry, reps: String(nextReps) });
                       };
                       return (
-                        <div className="mt-4 space-y-2.5">
+                        <div className="mt-4 w-full min-w-0 space-y-2.5">
                           {pendingEntry && (
                             <div
-                              className="grid w-full grid-cols-4 gap-2"
+                              className="grid w-full min-w-0 grid-cols-4 gap-2"
                               role="group"
                               aria-label="Ajuste rápido a una mano"
                             >
                               <button
                                 type="button"
                                 onClick={() => nudgePendingWeight(-2.5)}
-                                className="inline-flex h-11 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                                className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
                                 style={{
                                   backgroundColor: SURFACE.l2,
                                   borderColor: GLASS.border,
                                   color: TEXT.primary,
                                 }}
                               >
-                                <Minus size={11} aria-hidden="true" />
-                                2.5 kg
+                                <Minus size={11} className="shrink-0" aria-hidden="true" />
+                                <span className="truncate">2.5 kg</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => nudgePendingWeight(2.5)}
-                                className="inline-flex h-11 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                                className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
                                 style={{
                                   backgroundColor: SURFACE.l2,
                                   borderColor: GLASS.border,
                                   color: TEXT.primary,
                                 }}
                               >
-                                <Plus size={11} aria-hidden="true" />
-                                2.5 kg
+                                <Plus size={11} className="shrink-0" aria-hidden="true" />
+                                <span className="truncate">2.5 kg</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => nudgePendingReps(-1)}
-                                className="inline-flex h-11 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                                className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
                                 style={{
                                   backgroundColor: SURFACE.l2,
                                   borderColor: GLASS.border,
                                   color: TEXT.primary,
                                 }}
                               >
-                                <Minus size={11} aria-hidden="true" />
-                                1 rep
+                                <Minus size={11} className="shrink-0" aria-hidden="true" />
+                                <span className="truncate">1 rep</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => nudgePendingReps(1)}
-                                className="inline-flex h-11 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                                className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
                                 style={{
                                   backgroundColor: SURFACE.l2,
                                   borderColor: GLASS.border,
                                   color: TEXT.primary,
                                 }}
                               >
-                                <Plus size={11} aria-hidden="true" />
-                                1 rep
+                                <Plus size={11} className="shrink-0" aria-hidden="true" />
+                                <span className="truncate">1 rep</span>
                               </button>
                             </div>
                           )}
@@ -2332,7 +2389,7 @@ export function ActiveWorkout({
                                   reps: matchSource.reps,
                                 })
                               }
-                              className="inline-flex h-11 w-full items-center justify-center whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                              className="inline-flex h-11 w-full min-w-0 items-center justify-center overflow-hidden whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
                               style={{
                                 backgroundColor: SURFACE.l2,
                                 borderColor: GLASS.border,
@@ -2346,7 +2403,7 @@ export function ActiveWorkout({
                             type="button"
                             onClick={() => addSet(selected.key)}
                             aria-label="+ Agregar serie"
-                            className="flex h-12 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border px-4 text-sm font-semibold transition-transform active:scale-[0.98]"
+                            className="flex h-12 w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-2xl border px-4 text-sm font-semibold transition-transform active:scale-[0.98]"
                             style={{
                               backgroundColor: SURFACE.l2,
                               borderColor: GLASS.border,
@@ -2607,18 +2664,20 @@ export function ActiveWorkout({
         {rest ? (
           /* State A: Rest Timer Active */
           <div
+            className="w-full min-w-0 max-w-full overflow-hidden"
             style={{
               height: 56,
               borderRadius: 28,
-              background: "rgba(28, 28, 30, 0.95)",
-              backdropFilter: "blur(24px)",
-              WebkitBackdropFilter: "blur(24px)",
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              boxShadow: "0 8px 30px rgba(0, 0, 0, 0.6)",
+              backgroundColor: SURFACE.l1,
+              backdropFilter: GLASS.blurMedium,
+              WebkitBackdropFilter: GLASS.blurMedium,
+              border: `1px solid ${GLASS.borderStrong}`,
+              boxShadow: GLASS.shadow,
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              padding: "0 12px",
+              gap: 8,
+              padding: "0 10px 0 14px",
             }}
           >
             <>
@@ -2626,11 +2685,9 @@ export function ActiveWorkout({
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full"
+                  className="cronos-pulse-green h-2 w-2 shrink-0 rounded-full"
                   style={{
-                    background: "#30D158",
-                    boxShadow: "0 0 8px #30D158",
-                    animation: "cronos-rest-pulse 1.5s ease-in-out infinite",
+                    backgroundColor: STATUS.success.base,
                   }}
                 />
                 <div className="min-w-0">
@@ -2647,85 +2704,50 @@ export function ActiveWorkout({
                 </div>
               </div>
 
-              {/* Right: -15s, +15s, Skip */}
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {/* Right: -15 seg, +15 seg, Skip */}
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => startRestUntil(rest.endsAt - 15000)}
                   aria-label="Restar 15 segundos"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-2xl border px-2.5 font-mono text-[11px] font-bold tabular-nums transition-transform active:scale-[0.96]"
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "6px 10px",
-                    borderRadius: 16,
-                    background: "#2C2C2E",
-                    border: "1px solid rgba(255, 255, 255, 0.10)",
-                    color: "#D4D4D8",
-                    fontSize: "11px",
-                    fontFamily: TYPE.mono.font,
-                    fontWeight: 700,
-                    fontVariantNumeric: "tabular-nums",
+                    backgroundColor: SURFACE.l2,
+                    borderColor: GLASS.border,
+                    color: TEXT.primary,
                     cursor: "pointer",
-                    height: 36,
-                    transition: "background 150ms ease, transform 150ms ease",
+                    transition: MOTION.transitionStandard,
                   }}
-                  onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
-                  onMouseUp={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
                 >
-                  -15s
+                  −15 seg
                 </button>
                 <button
                   type="button"
                   onClick={() => startRestUntil(rest.endsAt + 15000)}
                   aria-label="Sumar 15 segundos"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-2xl border px-2.5 font-mono text-[11px] font-bold tabular-nums transition-transform active:scale-[0.96]"
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "6px 10px",
-                    borderRadius: 16,
-                    background: "#2C2C2E",
-                    border: "1px solid rgba(255, 255, 255, 0.10)",
-                    color: "#D4D4D8",
-                    fontSize: "11px",
-                    fontFamily: TYPE.mono.font,
-                    fontWeight: 700,
-                    fontVariantNumeric: "tabular-nums",
+                    backgroundColor: SURFACE.l2,
+                    borderColor: GLASS.border,
+                    color: TEXT.primary,
                     cursor: "pointer",
-                    height: 36,
-                    transition: "background 150ms ease, transform 150ms ease",
+                    transition: MOTION.transitionStandard,
                   }}
-                  onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
-                  onMouseUp={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
                 >
-                  +15s
+                  +15 seg
                 </button>
                 <button
                   type="button"
                   onClick={closeRest}
                   aria-label="Saltar descanso"
+                  className="inline-flex h-11 items-center justify-center gap-1 whitespace-nowrap rounded-2xl px-3 text-[11px] font-bold transition-transform active:scale-[0.96]"
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 4,
-                    padding: "5px 9px",
-                    borderRadius: 16,
-                    background: ACCENT.base,
+                    backgroundColor: ACCENT.base,
                     border: "none",
-                    color: "#FFFFFF",
-                    fontSize: "11px",
-                    fontWeight: 700,
+                    color: TEXT.onAccent,
                     cursor: "pointer",
-                    height: 36,
-                    transition: "background 150ms ease, transform 150ms ease",
+                    transition: MOTION.transitionStandard,
                   }}
-                  onMouseDown={(e) => { e.currentTarget.style.transform = "scale(0.95)"; }}
-                  onMouseUp={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
                 >
                   <FastForward size={13} strokeWidth={2.5} aria-hidden="true" />
                   Saltar
@@ -2764,7 +2786,7 @@ export function ActiveWorkout({
                 onClick={() => startRest(DEFAULT_REST)}
                 aria-label="Iniciar descanso de 90 segundos"
               >
-                90s
+                90 seg
               </button>
 
               {/* Next, or finish */}
