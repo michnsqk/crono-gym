@@ -3,7 +3,6 @@ import { useOutletContext } from "react-router-dom";
 import { Cpu, Dumbbell, Shield } from "lucide-react";
 import type { WorkspaceOutletContext } from "@/App";
 import { ACCENT, RADIUS, STATUS, SURFACE, TEXT } from "@/design/tokens";
-import { equipmentMap } from "@/data/equipmentMap";
 import { CRONOS_MACHINERY_EXERCISES } from "@/lib/catalog/machinerySeedExercises";
 import { readCustomExercises } from "@/lib/catalog/customExercises";
 import { useExerciseCatalog } from "@/hooks/useExerciseCatalog";
@@ -18,6 +17,7 @@ import { MachineQrDownloadCard } from "./sections/MachineQrDownloadCard";
 import { RewardsAdminSection } from "./sections/RewardsAdminSection";
 import { LiveOccupancyCard } from "@/components/club/LiveOccupancyCard";
 import { GymPlaylistCard } from "@/components/club/GymPlaylistCard";
+import { getPrintableQrStations } from "@/services/gymOperationsService";
 
 const TABS = [
   ["avisos", "Avisos"],
@@ -37,7 +37,7 @@ export function AdminHub() {
   const userId = outlet?.userId ?? null;
   const [tab, setTab] = useState<AdminTab>("avisos");
   const { exercises: catalog } = useExerciseCatalog();
-  const machineCount = Object.keys(equipmentMap).length;
+  const machineCount = getPrintableQrStations().length;
   const totalExercises = catalog.length > 0
     ? catalog.length
     : CRONOS_MACHINERY_EXERCISES.length + readCustomExercises().length;
@@ -147,7 +147,7 @@ export function AdminHub() {
           {tab === "recompensas" && <RewardsAdminSection />}
           {tab === "playlist" && <GymPlaylistCard userId={userId} mode="admin" />}
           {tab === "qr" && (
-            <div className="space-y-4">
+            <div className="min-w-0 w-full max-w-full space-y-4 pb-28">
               <PwaQrShareCard />
               <MachineQrDownloadCard />
             </div>

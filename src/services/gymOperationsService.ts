@@ -16,6 +16,7 @@ import { supabase } from "@lib/supabase";
 import { equipmentMap } from "@/data/equipmentMap";
 import { MACHINE_GUIDE_CATALOG } from "@/data/machineGuideCatalog";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
+import { buildMultiPageImagePdf, type PdfImagePage } from "@/lib/pdf/imagePdfBuilder";
 import { CRONOS_ATTACHMENTS_GUIDE } from "@/lib/workout/biomechanicalGripStance";
 import { downloadCsvFile, escapeCsvCell } from "@/utils/workoutCsvCodec";
 
@@ -547,42 +548,336 @@ export async function exportFullGymDatabaseCsv(actorId: string): Promise<number>
   return lines.length - 1;
 }
 
+export interface PrintableStationItem {
+  id: string;
+  name: string;
+  group: string;
+  exerciseCount: number;
+  photoUrl: string;
+  targetUrl: string;
+}
+
+export function getPrintableQrStations() {
+  return Object.values(equipmentMap)
+    .filter((entry) => entry.id !== "CG-EQP-0058" && entry.views.length > 0)
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+async function resolvePrintableStationItems(origin: string): Promise<PrintableStationItem[]> {
+  const stations = getPrintableQrStations();
+  const guideById = new Map(MACHINE_GUIDE_CATALOG.map((m) => [m.equipmentId.toUpperCase(), m]));
+  const attachmentById = new Map(
+    CRONOS_ATTACHMENTS_GUIDE.map((a) => [a.equipmentId.toUpperCase(), a]),
+  );
+  const { getMachineExerciseCount } = await import("@/lib/catalog/machineExercisesResolver");
+
+  return stations.map((entry) => {
+    const idUpper = entry.id.toUpperCase();
+    const targetUrl = `${origin}/maquina/${encodeURIComponent(entry.id)}`;
+    const guide = guideById.get(idUpper);
+    const attachment = attachmentById.get(idUpper);
+    const name = guide?.name ?? attachment?.name ?? entry.name;
+    const group = guide?.group ?? (attachment ? "Maneral / Accesorio" : "Estación Cronos Gym");
+    const exerciseCount = getMachineExerciseCount(entry.id);
+    const photoPath = resolveMediaUrl(entry.views[0]?.src ?? "");
+    const photoUrl = photoPath ? (photoPath.startsWith("http") ? photoPath : `${origin}${photoPath}`) : "";
+
+    return {
+      id: entry.id,
+      name,
+      group,
+      exerciseCount,
+      photoUrl,
+      targetUrl,
+    };
+  });
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function wrapCanvasLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let current = words[0];
+
+  for (let i = 1; i < words.length; i++) {
+    const next = `${current} ${words[i]}`;
+    if (ctx.measureText(next).width <= maxWidth) {
+      current = next;
+    } else {
+      lines.push(current);
+      current = words[i];
+      if (lines.length === maxLines - 1) {
+        const rest = [current, ...words.slice(i + 1)].join(" ");
+        let truncated = rest;
+        while (truncated.length > 1 && ctx.measureText(`${truncated}…`).width > maxWidth) {
+          truncated = truncated.slice(0, -1);
+        }
+        lines.push(truncated === rest ? rest : `${truncated}…`);
+        return lines;
+      }
+    }
+  }
+  lines.push(current);
+  return lines;
+}
+
+function truncateCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let cut = text;
+  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) {
+    cut = cut.slice(0, -1);
+  }
+  return `${cut}…`;
+}
+
+function loadCorsImage(url: string, timeoutMs = 4000): Promise<HTMLImageElement | null> {
+  if (!url || typeof Image === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    let settled = false;
+    const finish = (result: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
+    img.src = url;
+  });
+}
+
+export async function downloadMachineQrSheetPdf(options?: {
+  baseOrigin?: string;
+  onProgress?: (currentPage: number, totalPages: number) => void;
+}): Promise<number> {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    throw new Error("La generación de PDF requiere un navegador activo");
+  }
+
+  const origin = options?.baseOrigin ?? window.location.origin;
+  const items = await resolvePrintableStationItems(origin);
+  if (items.length === 0) {
+    throw new Error("No hay estaciones activas disponibles para exportar");
+  }
+
+  const pageW = 1240;
+  const pageH = 1754;
+  const cols = 3;
+  const rows = 3;
+  const perPage = cols * rows;
+  const totalPages = Math.ceil(items.length / perPage);
+
+  const marginX = 48;
+  const headerTop = 44;
+  const gridTop = 132;
+  const marginBottom = 48;
+  const gapX = 24;
+  const gapY = 24;
+  const cellW = Math.floor((pageW - marginX * 2 - gapX * (cols - 1)) / cols);
+  const cellH = Math.floor((pageH - gridTop - marginBottom - gapY * (rows - 1)) / rows);
+
+  const pages: PdfImagePage[] = [];
+
+  for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+    const slice = items.slice(pageIdx * perPage, (pageIdx + 1) * perPage);
+    const canvas = document.createElement("canvas");
+    canvas.width = pageW;
+    canvas.height = pageH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("No se pudo inicializar el lienzo PDF");
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, pageW, pageH);
+
+    // Header banner
+    ctx.fillStyle = "#111111";
+    ctx.textAlign = "left";
+    ctx.font = "bold 28px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+    ctx.fillText("CRONOS GYM · PLANILLA DE CÓDIGOS QR", marginX, headerTop + 26);
+
+    ctx.fillStyle = "#52525B";
+    ctx.font = "600 18px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+    ctx.fillText(
+      `${items.length} máquinas y estaciones · Página ${pageIdx + 1} de ${totalPages}`,
+      marginX,
+      headerTop + 56,
+    );
+
+    ctx.fillStyle = "#FF3B30";
+    ctx.fillRect(marginX, headerTop + 70, pageW - marginX * 2, 3);
+
+    for (let i = 0; i < slice.length; i++) {
+      const item = slice[i];
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = marginX + col * (cellW + gapX);
+      const y = gridTop + row * (cellH + gapY);
+
+      drawRoundedRectPath(ctx, x, y, cellW, cellH, 20);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#111111";
+      ctx.stroke();
+
+      const innerPad = 16;
+      const contentW = cellW - innerPad * 2;
+      const centerX = x + cellW / 2;
+
+      // Top brand badge
+      ctx.fillStyle = "#FF3B30";
+      ctx.textAlign = "center";
+      ctx.font = "bold 13px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+      ctx.fillText(
+        truncateCanvasText(ctx, `CRONOS GYM · ${item.exerciseCount} EJERCICIOS`, contentW),
+        centerX,
+        y + 30,
+      );
+
+      // Photo + QR row
+      const qrSize = 200;
+      const photoSize = 104;
+      const mediaGap = 12;
+      const mediaY = y + 48;
+
+      const [photoImg, qrCanvas] = await Promise.all([
+        loadCorsImage(item.photoUrl),
+        (async () => {
+          const c = document.createElement("canvas");
+          await QRCode.toCanvas(c, item.targetUrl, {
+            width: qrSize,
+            margin: 1,
+            errorCorrectionLevel: "H",
+            color: { dark: "#000000", light: "#FFFFFF" },
+          });
+          return c;
+        })(),
+      ]);
+
+      if (photoImg) {
+        const totalMediaW = photoSize + mediaGap + qrSize;
+        const startX = x + Math.round((cellW - totalMediaW) / 2);
+        const photoY = mediaY + Math.round((qrSize - photoSize) / 2);
+
+        ctx.save();
+        drawRoundedRectPath(ctx, startX, photoY, photoSize, photoSize, 12);
+        ctx.clip();
+        ctx.fillStyle = "#09090B";
+        ctx.fillRect(startX, photoY, photoSize, photoSize);
+        const ratio = Math.max(photoSize / photoImg.width, photoSize / photoImg.height);
+        const dw = photoImg.width * ratio;
+        const dh = photoImg.height * ratio;
+        ctx.drawImage(
+          photoImg,
+          startX + (photoSize - dw) / 2,
+          photoY + (photoSize - dh) / 2,
+          dw,
+          dh,
+        );
+        ctx.restore();
+
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#E4E4E7";
+        drawRoundedRectPath(ctx, startX, photoY, photoSize, photoSize, 12);
+        ctx.stroke();
+
+        ctx.drawImage(qrCanvas, startX + photoSize + mediaGap, mediaY, qrSize, qrSize);
+      } else {
+        ctx.drawImage(qrCanvas, x + Math.round((cellW - qrSize) / 2), mediaY, qrSize, qrSize);
+      }
+
+      // Equipment name (max 2 lines)
+      ctx.fillStyle = "#111111";
+      ctx.font = "bold 20px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+      const nameLines = wrapCanvasLines(ctx, item.name, contentW, 2);
+      const nameStartY = mediaY + qrSize + 36;
+      nameLines.forEach((line, lineIdx) => {
+        ctx.fillText(line, centerX, nameStartY + lineIdx * 24);
+      });
+
+      // Group + code
+      const metaY = nameStartY + Math.max(1, nameLines.length) * 24 + 12;
+      ctx.fillStyle = "#3F3F46";
+      ctx.font = "600 15px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+      ctx.fillText(
+        truncateCanvasText(ctx, `${item.group} · ${item.id}`, contentW),
+        centerX,
+        metaY,
+      );
+
+      // URL
+      ctx.fillStyle = "#71717A";
+      ctx.font = "500 13px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText(truncateCanvasText(ctx, item.targetUrl, contentW), centerX, y + cellH - 22);
+    }
+
+    const jpegBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/jpeg", 0.88),
+    );
+    if (!jpegBlob) {
+      throw new Error(`No se pudo codificar la página ${pageIdx + 1} del PDF`);
+    }
+    const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+    pages.push({ jpegBytes, width: pageW, height: pageH });
+    options?.onProgress?.(pageIdx + 1, totalPages);
+  }
+
+  const pdfBlob = buildMultiPageImagePdf(pages, 595, 842);
+  const blobUrl = URL.createObjectURL(pdfBlob);
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = `cronos-gym-qrs-${items.length}-estaciones.pdf`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+
+  return items.length;
+}
+
 export function openPrintableMachineQrSheet(baseOrigin?: string): void {
   if (typeof window === "undefined") return;
   const origin = baseOrigin ?? window.location.origin;
   const w = window.open("", "_blank");
   if (!w) return;
 
-  const stations = Object.values(equipmentMap)
-    .filter((entry) => entry.id !== "CG-EQP-0058" && entry.views.length > 0)
-    .sort((a, b) => a.id.localeCompare(b.id));
+  const totalStations = getPrintableQrStations().length;
 
   w.document.write(
-    `<!doctype html><html lang='es'><head><meta charset='utf-8'/><title>Generando QRs Cronos Gym...</title></head><body style='font-family:system-ui,sans-serif;padding:24px;'>Generando códigos QR oficiales de las ${stations.length} máquinas y estaciones de Cronos Gym...</body></html>`,
-  );
-
-  const guideById = new Map(MACHINE_GUIDE_CATALOG.map((m) => [m.equipmentId.toUpperCase(), m]));
-  const attachmentById = new Map(
-    CRONOS_ATTACHMENTS_GUIDE.map((a) => [a.equipmentId.toUpperCase(), a]),
+    `<!doctype html><html lang='es'><head><meta charset='utf-8'/><title>Generando QRs Cronos Gym...</title></head><body style='font-family:system-ui,sans-serif;padding:24px;'>Generando códigos QR oficiales de las ${totalStations} máquinas y estaciones de Cronos Gym...</body></html>`,
   );
 
   void (async () => {
-    const { getMachineExerciseCount } = await import("@/lib/catalog/machineExercisesResolver");
+    const items = await resolvePrintableStationItems(origin);
     const cards = await Promise.all(
-      stations.map(async (entry) => {
-        const idUpper = entry.id.toUpperCase();
-        const url = `${origin}/maquina/${encodeURIComponent(entry.id)}`;
-        const guide = guideById.get(idUpper);
-        const attachment = attachmentById.get(idUpper);
-        const name = guide?.name ?? attachment?.name ?? entry.name;
-        const group = guide?.group ?? (attachment ? "Maneral / Accesorio" : "Estación Cronos Gym");
-        const count = getMachineExerciseCount(entry.id);
-        const photoPath = resolveMediaUrl(entry.views[0]?.src ?? "");
-        const photoUrl = photoPath.startsWith("http") ? photoPath : `${origin}${photoPath}`;
-
+      items.map(async (item) => {
         let qrDataUrl = "";
         try {
-          qrDataUrl = await QRCode.toDataURL(url, {
+          qrDataUrl = await QRCode.toDataURL(item.targetUrl, {
             width: 240,
             margin: 1,
             errorCorrectionLevel: "H",
@@ -593,14 +888,14 @@ export function openPrintableMachineQrSheet(baseOrigin?: string): void {
         }
         return `
       <div class="card">
-        <div class="brand">CRONOS GYM · ESCANEA PARA VER FOTO Y ${count} EJERCICIOS</div>
+        <div class="brand">CRONOS GYM · ESCANEA PARA VER FOTO Y ${item.exerciseCount} EJERCICIOS</div>
         <div class="media-row">
-          ${photoUrl ? `<img class="photo" src="${photoUrl}" alt="${name}" />` : ""}
-          ${qrDataUrl ? `<img class="qr" src="${qrDataUrl}" alt="QR ${entry.id}" />` : ""}
+          ${item.photoUrl ? `<img class="photo" src="${item.photoUrl}" alt="${item.name}" />` : ""}
+          ${qrDataUrl ? `<img class="qr" src="${qrDataUrl}" alt="QR ${item.id}" />` : ""}
         </div>
-        <div class="name">${name}</div>
-        <div class="group">${group} · ${entry.id}</div>
-        <div class="url">${url}</div>
+        <div class="name">${item.name}</div>
+        <div class="group">${item.group} · ${item.id}</div>
+        <div class="url">${item.targetUrl}</div>
       </div>`;
       }),
     );
@@ -609,7 +904,7 @@ export function openPrintableMachineQrSheet(baseOrigin?: string): void {
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <title>Cronos Gym · QRs Maquinaria (${stations.length} estaciones)</title>
+  <title>Cronos Gym · QRs Maquinaria (${items.length} estaciones)</title>
   <style>
     body { font-family: system-ui, sans-serif; margin: 20px; color: #111; }
     .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 2px solid #e11d48; }
@@ -632,7 +927,7 @@ export function openPrintableMachineQrSheet(baseOrigin?: string): void {
 </head>
 <body>
   <div class="toolbar">
-    <h1>Cronos Gym · Plantilla de Códigos QR (${stations.length} máquinas y estaciones)</h1>
+    <h1>Cronos Gym · Plantilla de Códigos QR (${items.length} máquinas y estaciones)</h1>
     <button class="print-btn" onclick="window.print()">Imprimir / Guardar PDF</button>
   </div>
   <div class="grid">${cards.join("")}</div>
