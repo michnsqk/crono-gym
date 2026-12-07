@@ -42,7 +42,7 @@ function renderNav(initialPath = "/") {
   );
 }
 
-describe("MobileNav — dock minimalista de 3 destinos + FAB central", () => {
+describe("MobileNav — dock flotante simétrico de 3 elementos", () => {
   beforeEach(() => {
     sessionMock.mockReturnValue({ session: null, isActive: false });
   });
@@ -52,15 +52,14 @@ describe("MobileNav — dock minimalista de 3 destinos + FAB central", () => {
     vi.clearAllMocks();
   });
 
-  it("renderiza exactamente 3 destinos (Inicio, Rutinas, Progreso) + FAB Entrenar y oculta Perfil", () => {
+  it("renderiza exactamente 3 elementos simétricos (Inicio, Entrenar al centro, Progreso)", () => {
     renderNav("/");
 
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(4);
-    expect(screen.getByRole("button", { name: "Inicio" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Rutinas" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Entrenar" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Progreso" })).toBeTruthy();
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0].getAttribute("aria-label")).toBe("Inicio");
+    expect(buttons[1].getAttribute("aria-label")).toBe("Entrenar");
+    expect(buttons[2].getAttribute("aria-label")).toBe("Progreso");
     expect(screen.queryByRole("button", { name: "Perfil" })).toBeNull();
   });
 

@@ -1,6 +1,5 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  Dumbbell,
   Home,
   TrendingUp,
   Zap,
@@ -39,7 +38,6 @@ type NavItem = {
 
 const NAV_ITEMS: readonly NavItem[] = [
   { id: "home", path: HOME_PATH, label: NAV_LABELS.home, ariaLabel: NAV_LABELS.home, icon: Home },
-  { id: "routines", path: ROUTINES_PATH, label: NAV_LABELS.routines, ariaLabel: NAV_LABELS.routines, icon: Dumbbell },
   { id: "train", path: TRAIN_PATH, label: NAV_LABELS.train, ariaLabel: NAV_LABELS.train, icon: Zap, primary: true },
   { id: "progress", path: PROGRESS_PATH, label: NAV_LABELS.progress, ariaLabel: NAV_LABELS.progress, icon: TrendingUp },
 ];
@@ -86,18 +84,16 @@ export function MobileNav() {
     >
       <nav
         aria-label="Navegación principal"
-        style={{ pointerEvents: "auto", marginInline: SPACE.md, marginBottom: SPACE.sm }}
+        className="mx-auto max-w-[260px]"
+        style={{ pointerEvents: "auto", marginBottom: SPACE.sm }}
       >
         <div
-          className="backdrop-blur-xl"
+          className="grid grid-cols-3 items-center backdrop-blur-xl"
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-around",
             borderRadius: RADIUS.pill,
-            padding: `${SPACE.xs} ${SPACE.md}`,
+            padding: `${SPACE.xs} ${SPACE.sm}`,
             backgroundColor: SCRIM.overlay,
-            borderTop: `1px solid ${GLASS.border}`,
+            border: `1px solid ${GLASS.border}`,
             boxShadow: GLASS.shadow,
           }}
         >
@@ -113,8 +109,8 @@ export function MobileNav() {
             const Icon = item.icon;
             if (item.primary) {
               return (
+                <div key={item.id} className="flex justify-center">
                 <button
-                  key={item.id}
                   type="button"
                   onClick={handleTrain}
                   aria-label={session ? NAV_LABELS.continueTraining : NAV_LABELS.train}
@@ -147,6 +143,7 @@ export function MobileNav() {
                     />
                   )}
                 </button>
+                </div>
               );
             }
             return (

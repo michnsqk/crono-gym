@@ -1,25 +1,36 @@
+/**
+ * TopMenuDrawer.tsx — Submenú Bottom Sheet estilo iOS 18 (Apple HIG OLED)
+ * con acceso unificado a Mi Perfil, Rutinas, Tienda y Clases, Rangos Anatómicos,
+ * Guía Rápida, Ajustes, Modo Avanzado y Cerrar sesión.
+ */
+
 import { useEffect, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Award,
   BookOpen,
   ChevronRight,
-  Scale,
+  Layers,
+  LogOut,
   Settings,
   Shield,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
-  User,
   X,
 } from "lucide-react";
+import { supabase } from "@lib/supabase";
+import { UserAvatar } from "@/components/common/UserAvatar";
+import { useAuth } from "@/context/AuthContext";
+import { ACCENT, GLASS, MOTION, SCRIM, SURFACE, TEXT, Z_INDEX } from "@/design/tokens";
 import { useAdvancedMode } from "@/hooks/useAdvancedMode";
 import { usePermissions } from "@/hooks/usePermissions";
-import { PROFILE_PATH, RANGES_PATH } from "@/components/shell/navItems";
+import { PROFILE_PATH, RANGES_PATH, ROUTINES_PATH } from "@/components/shell/navItems";
 
 interface TopMenuDrawerProps {
   open: boolean;
   onClose: () => void;
+  displayName?: string | null;
   onOpenStore?: () => void;
   onOpenTour?: () => void;
 }
@@ -27,10 +38,12 @@ interface TopMenuDrawerProps {
 export function TopMenuDrawer({
   open,
   onClose,
+  displayName,
   onOpenStore,
   onOpenTour,
 }: TopMenuDrawerProps) {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [advancedMode, setAdvancedMode] = useAdvancedMode();
   const permissions = usePermissions();
 
@@ -45,9 +58,23 @@ export function TopMenuDrawer({
 
   if (!open) return null;
 
+  const resolvedName =
+    (displayName ?? user?.displayName ?? user?.email?.split("@")[0] ?? "Atleta Cronos").trim() ||
+    "Atleta Cronos";
+
   const go = (path: string) => {
     onClose();
     navigate(path);
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Ignore offline/network signOut errors.
+    }
+    onClose();
+    navigate("/");
   };
 
   return (
@@ -56,231 +83,232 @@ export function TopMenuDrawer({
       aria-modal="true"
       aria-label="Menú principal"
       onClick={onClose}
-      className="fixed inset-0 z-[90] flex justify-end bg-black/72 backdrop-blur-md"
+      className="fixed inset-0 flex items-end justify-center backdrop-blur-xl"
+      style={{
+        zIndex: Z_INDEX.modal,
+        backgroundColor: SCRIM.overlay,
+      }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="cronos-drawer-transition flex h-full w-full max-w-[320px] flex-col overflow-y-auto border-l border-white/[0.10] bg-[#141416]/95 px-4 shadow-[-16px_0_48px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
+        className="w-full max-w-md max-h-[88vh] overflow-y-auto rounded-t-3xl border-t px-4 pt-3 shadow-2xl"
         style={{
-          paddingTop: "calc(env(safe-area-inset-top, 0px) + 16px)",
-          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
+          backgroundColor: SURFACE.l1,
+          borderColor: GLASS.border,
+          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)",
+          transition: `transform ${MOTION.normal} ${MOTION.easeOut}`,
         }}
       >
-        {/* iOS 18 Sheet Header */}
-        <div className="flex items-center justify-between px-1 pb-4">
-          <span className="text-[19px] font-bold tracking-tight text-white">
-            Menú
-          </span>
+        {/* Drag Handle */}
+        <div className="mb-3 flex justify-center" aria-hidden="true">
+          <div
+            className="h-1 w-10 rounded-full"
+            style={{ backgroundColor: GLASS.borderStrong }}
+          />
+        </div>
+
+        {/* Encabezado del usuario -> Mi Perfil */}
+        <div
+          className="flex items-center justify-between gap-2 border-b pb-3"
+          style={{ borderColor: GLASS.border }}
+        >
+          <button
+            type="button"
+            onClick={() => go(PROFILE_PATH)}
+            aria-label="Ver mi perfil"
+            className="flex min-h-12 min-w-0 flex-1 items-center gap-3 text-left transition-transform active:scale-[0.98]"
+          >
+            <UserAvatar name={resolvedName} size={42} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold tracking-tight" style={{ color: TEXT.primary }}>
+                {resolvedName}
+              </p>
+              <p className="truncate text-xs" style={{ color: TEXT.secondary }}>
+                Ver mi perfil
+              </p>
+            </div>
+            <ChevronRight size={16} aria-hidden="true" style={{ color: TEXT.tertiary }} />
+          </button>
+
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar menú"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.06] text-zinc-300 transition-transform duration-150 active:scale-95"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+            style={{
+              backgroundColor: SURFACE.l2,
+              borderColor: GLASS.border,
+              color: TEXT.secondary,
+            }}
           >
             <X size={17} strokeWidth={2.2} aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="flex flex-1 flex-col gap-5" aria-label="Accesos secundarios">
-          {/* Grupo 1: Cuenta y Biometría */}
-          <SettingsGroup title="Cuenta y Biometría">
-            <SettingsRow
-              icon={<User size={16} strokeWidth={2} />}
-              iconTone="neutral"
-              label="Mi Perfil"
-              subtitle="Cuenta, nombre y avatar"
-              onClick={() => go(PROFILE_PATH)}
-            />
-            <SettingsRow
-              icon={<Scale size={16} strokeWidth={2} />}
-              iconTone="crimson"
-              label="Biometría y Metas"
-              subtitle="Peso mensual, calorías y medidas"
-              onClick={() => go(`${PROFILE_PATH}?tab=biometric`)}
-            />
-            <SettingsRow
-              icon={<Settings size={16} strokeWidth={2} />}
-              iconTone="neutral"
-              label="Ajustes y Gimnasio"
-              subtitle="Unidades, barra, discos y datos"
-              onClick={() => go(`${PROFILE_PATH}?tab=preferences`)}
-              last
-            />
-          </SettingsGroup>
-
-          {/* Grupo 2: Club y Progreso */}
-          <SettingsGroup title="Club y Progreso">
-            <SettingsRow
-              icon={<ShoppingBag size={16} strokeWidth={2} />}
-              iconTone="crimson"
-              label="Tienda y Clases"
-              subtitle="Suplementos y reservas del club"
+        {/* Lista plana estilo Ajustes iOS (cero tarjetas anidadas) */}
+        <nav className="mt-2 flex flex-col" aria-label="Accesos secundarios">
+          <MenuRow
+            icon={<Layers size={16} strokeWidth={2} />}
+            label="Rutinas"
+            subtitle="Tus planes, días y catálogo"
+            onClick={() => go(ROUTINES_PATH)}
+          />
+          <MenuRow
+            icon={<ShoppingBag size={16} strokeWidth={2} />}
+            label="Tienda y Clases"
+            subtitle="Suplementos, reservas y recompensas"
+            onClick={() => {
+              onClose();
+              onOpenStore?.();
+            }}
+          />
+          <MenuRow
+            icon={<Award size={16} strokeWidth={2} />}
+            label="Rangos Anatómicos"
+            subtitle="Fuerza y volumen por músculo"
+            onClick={() => go(RANGES_PATH)}
+          />
+          {onOpenTour && (
+            <MenuRow
+              icon={<BookOpen size={16} strokeWidth={2} />}
+              label="Guía Rápida"
+              subtitle="Recorrido del sistema Cronos"
               onClick={() => {
                 onClose();
-                onOpenStore?.();
+                onOpenTour();
               }}
             />
-            <SettingsRow
-              icon={<Award size={16} strokeWidth={2} />}
-              iconTone="neutral"
-              label="Rangos Anatómicos"
-              subtitle="Fuerza y volumen por músculo"
-              onClick={() => go(RANGES_PATH)}
-              last={!onOpenTour}
-            />
-            {onOpenTour && (
-              <SettingsRow
-                icon={<BookOpen size={16} strokeWidth={2} />}
-                iconTone="neutral"
-                label="Guía Rápida"
-                onClick={() => {
-                  onClose();
-                  onOpenTour();
-                }}
-                last
-              />
-            )}
-          </SettingsGroup>
+          )}
+          <MenuRow
+            icon={<Settings size={16} strokeWidth={2} />}
+            label="Ajustes"
+            subtitle="Unidades, barra, discos y preferencias"
+            onClick={() => go(`${PROFILE_PATH}?tab=preferences`)}
+          />
 
-          {/* Grupo 3: Preferencias */}
-          <SettingsGroup title="Preferencias">
-            <div className="flex min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border border-white/[0.08] bg-white/[0.06] text-zinc-200">
-                  <SlidersHorizontal size={15} strokeWidth={2} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <div className="truncate text-[14px] font-medium tracking-tight text-white">
-                    Modo Avanzado
-                  </div>
-                  <div className="truncate text-[11px] text-zinc-400">
-                    MEV/MAV y Arquitecto
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={advancedMode}
-                aria-label="Modo Avanzado"
-                onClick={() => setAdvancedMode(!advancedMode)}
-                className="h-[30px] w-[50px] shrink-0 rounded-full p-[3px] transition-colors duration-200"
+          <div
+            className="flex min-h-12 items-center justify-between gap-3 border-b py-2.5"
+            style={{ borderColor: GLASS.border }}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border"
                 style={{
-                  backgroundColor: advancedMode ? "#FF3B30" : "rgba(255, 255, 255, 0.14)",
+                  backgroundColor: SURFACE.l2,
+                  borderColor: GLASS.border,
+                  color: TEXT.secondary,
                 }}
               >
-                <span
-                  className="block h-6 w-6 rounded-full bg-white shadow-sm transition-transform duration-200"
-                  style={{
-                    transform: advancedMode ? "translateX(20px)" : "translateX(0px)",
-                  }}
-                />
-              </button>
+                <SlidersHorizontal size={16} strokeWidth={2} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium" style={{ color: TEXT.primary }}>
+                  Modo Avanzado
+                </p>
+                <p className="truncate text-xs text-zinc-400">
+                  MEV/MAV y Arquitecto
+                </p>
+              </div>
             </div>
-          </SettingsGroup>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={advancedMode}
+              aria-label="Modo Avanzado"
+              onClick={() => setAdvancedMode(!advancedMode)}
+              className="h-8 w-12 shrink-0 rounded-full p-1 transition-colors"
+              style={{
+                backgroundColor: advancedMode ? ACCENT.base : SURFACE.l2,
+              }}
+            >
+              <span
+                className="block h-6 w-6 rounded-full shadow-sm transition-transform"
+                style={{
+                  backgroundColor: TEXT.primary,
+                  transform: advancedMode ? "translateX(16px)" : "translateX(0px)",
+                }}
+              />
+            </button>
+          </div>
 
-          {/* Grupo 4: Coach / Admin (solo con permisos) */}
-          {(permissions.canAccessCoach || permissions.canAccessAdmin) && (
-            <SettingsGroup title="Gestión">
-              {permissions.canAccessCoach && (
-                <SettingsRow
-                  icon={<Sparkles size={16} strokeWidth={2} />}
-                  iconTone="crimson"
-                  label="Portal Coach"
-                  onClick={() => go("/coach/portal")}
-                  last={!permissions.canAccessAdmin}
-                />
-              )}
-              {permissions.canAccessAdmin && (
-                <SettingsRow
-                  icon={<Shield size={16} strokeWidth={2} />}
-                  iconTone="crimson"
-                  label="Panel Admin"
-                  onClick={() => go("/admin")}
-                  last
-                />
-              )}
-            </SettingsGroup>
+          {permissions.canAccessCoach && (
+            <MenuRow
+              icon={<Sparkles size={16} strokeWidth={2} />}
+              label="Portal Coach"
+              subtitle="Expedientes y revisiones de técnica"
+              accentTone
+              onClick={() => go("/coach/portal")}
+            />
+          )}
+          {permissions.canAccessAdmin && (
+            <MenuRow
+              icon={<Shield size={16} strokeWidth={2} />}
+              label="Panel Admin"
+              subtitle="Operación del gimnasio y QR"
+              accentTone
+              onClick={() => go("/admin")}
+            />
           )}
         </nav>
+
+        {/* Acción separada para Cerrar sesión */}
+        <div className="mt-4 pt-2">
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border text-sm font-semibold transition-transform active:scale-[0.98]"
+            style={{
+              backgroundColor: ACCENT.subtle,
+              borderColor: ACCENT.border,
+              color: ACCENT.base,
+            }}
+          >
+            <LogOut size={16} aria-hidden="true" />
+            <span>Cerrar sesión</span>
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
-function SettingsGroup({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="flex flex-col gap-1.5">
-      <h2 className="m-0 px-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-zinc-500">
-        {title}
-      </h2>
-      <div className="overflow-hidden rounded-[16px] border border-white/[0.08] bg-[#1C1C20]/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function SettingsRow({
+function MenuRow({
   icon,
-  iconTone,
   label,
   subtitle,
+  accentTone = false,
   onClick,
-  last = false,
 }: {
   icon: ReactNode;
-  iconTone: "crimson" | "neutral";
   label: string;
-  subtitle?: string;
+  subtitle: string;
+  accentTone?: boolean;
   onClick: () => void;
-  last?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="group relative flex min-h-[50px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-white/[0.04] active:bg-white/[0.07]"
+      className="flex min-h-12 w-full items-center gap-3 border-b py-2.5 text-left transition-transform active:scale-[0.98]"
+      style={{ borderColor: GLASS.border }}
     >
       <span
-        aria-hidden="true"
-        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border ${
-          iconTone === "crimson"
-            ? "border-[#FF3B30]/25 bg-[#FF3B30]/15 text-[#FF453A]"
-            : "border-white/[0.08] bg-white/[0.06] text-zinc-200"
-        }`}
+        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border"
+        style={{
+          backgroundColor: accentTone ? ACCENT.subtle : SURFACE.l2,
+          borderColor: accentTone ? ACCENT.border : GLASS.border,
+          color: accentTone ? ACCENT.base : TEXT.secondary,
+        }}
       >
         {icon}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-medium tracking-tight text-white">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium tracking-tight" style={{ color: TEXT.primary }}>
           {label}
-        </span>
-        {subtitle && (
-          <span className="mt-0.5 block truncate text-[11px] text-zinc-400">
-            {subtitle}
-          </span>
-        )}
-      </span>
-      <ChevronRight
-        size={16}
-        strokeWidth={2}
-        className="shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5"
-        aria-hidden="true"
-      />
-      {!last && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-0 right-0 left-[56px] bg-white/[0.09]"
-          style={{ height: "0.5px" }}
-        />
-      )}
+        </p>
+        <p className="truncate text-xs text-zinc-400">{subtitle}</p>
+      </div>
+      <ChevronRight size={15} strokeWidth={2} aria-hidden="true" style={{ color: TEXT.tertiary }} />
     </button>
   );
 }

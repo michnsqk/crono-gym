@@ -26,8 +26,6 @@ import {
   Moon,
   FastForward,
   Minus,
-  Video,
-  Activity,
 } from "lucide-react";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { requestFloorSpot, submitMachineReport } from "@/services/gymOperationsService";
@@ -306,11 +304,11 @@ function SessionHeader({
             variant="ghost"
             onClick={onTerminate}
             aria-label="Terminar entrenamiento"
-            className="h-11 rounded-full px-3 text-xs font-semibold"
+            className="h-11 rounded-full px-4 text-xs font-semibold transition-transform active:scale-[0.98]"
             style={{
               minHeight: MOTION.minTouchTarget,
-              background: ACCENT.subtle,
-              color: ACCENT.text,
+              background: ACCENT.base,
+              color: TEXT.onAccent,
               border: `1px solid ${ACCENT.border}`,
             }}
           >
@@ -1797,7 +1795,7 @@ export function ActiveWorkout({
         <>
           <SessionHeader
             exerciseLabel={
-              selectedIndex >= 0 ? `${selectedIndex + 1} / ${items.length}` : ""
+              selectedIndex >= 0 ? `Ejercicio ${selectedIndex + 1} / ${items.length}` : ""
             }
             superset={selectedSuperset}
             startedAt={session?.startedAt ?? null}
@@ -1925,6 +1923,8 @@ export function ActiveWorkout({
                 }}
                 onReportMachine={() => setMachineReportOpen((prev) => !prev)}
                 onOpenEdgePose={() => setEdgePoseOpen(true)}
+                onAddApproximationWarmups={insertApproximationWarmups}
+                onOpenPrRecorder={() => setPrRecorderOpen(true)}
                 compactGif={compactGif}
                 onToggleCompactGif={() => setCompactGif((prev) => !prev)}
                 cues={selected.exercise.instructions}
@@ -2148,17 +2148,18 @@ export function ActiveWorkout({
               </div>
 
                   <div
+                    className="rounded-3xl border p-4"
                     style={{
-                      borderRadius: 24,
-                      padding: 14,
-                      background: "#1C1C1E",
-                      border: "1px solid rgba(255, 255, 255, 0.10)",
-                      boxShadow: "none",
+                      backgroundColor: SURFACE.l1,
+                      borderColor: GLASS.border,
                     }}
                   >
                     {/* Table Header */}
-                    <div className="mb-1 flex items-center justify-between gap-2 px-1">
-                      <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-neutral-500">
+                    <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                      <span
+                        className="text-xs font-bold uppercase tracking-wider"
+                        style={{ color: TEXT.tertiary }}
+                      >
                         Series
                       </span>
                       <button
@@ -2166,30 +2167,27 @@ export function ActiveWorkout({
                         onClick={() => setOverloadOpen(true)}
                         aria-label="Sobrecarga progresiva inteligente"
                         title="Sobrecarga progresiva inteligente"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-neutral-800 text-white"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+                        style={{
+                          backgroundColor: SURFACE.l2,
+                          borderColor: GLASS.border,
+                          color: TEXT.primary,
+                        }}
                       >
                         <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
                       </button>
                     </div>
-                    {/*
-                      Six numbers and two 32px controls, sized so the row still
-                      fits a 390px phone without the check and the remove
-                      touching: the two flexible columns shrink first, the
-                      controls never do.
-                    */}
                     <div
-                      className="grid grid-cols-[28px_1fr_1fr_44px] items-center gap-2.5 px-1.5 pb-1.5"
-                      style={{
-                        borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
-                        marginBottom: 4,
-                      }}
+                      className="grid grid-cols-[36px_1fr_1fr_44px] items-center gap-2.5 border-b px-1 pb-2"
+                      style={{ borderColor: GLASS.border }}
                     >
-                      <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>#</div>
-                      <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>KG/LB</div>
-                      <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>REPS</div>
-                      <div style={{ fontSize: "10px", fontWeight: 700, color: TEXT.tertiary, textTransform: "uppercase", letterSpacing: "0.08em", textAlign: "center" }}>✓</div>
+                      <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>#</div>
+                      <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>KG</div>
+                      <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>REPS</div>
+                      <div className="text-center font-mono text-xs font-bold uppercase" style={{ color: TEXT.tertiary }}>✓</div>
                     </div>
 
+                    <div className="divide-y divide-white/5">
                     {(() => {
                       const activeSetIdx = selected.sets.findIndex((s) => !s.completed);
                       return selected.sets.map((entry, index) => {
@@ -2237,6 +2235,7 @@ export function ActiveWorkout({
                         );
                       });
                     })()}
+                    </div>
 
                     {(() => {
                       const pendingIdx = selected.sets.findIndex((s) => !s.completed);
@@ -2262,18 +2261,22 @@ export function ActiveWorkout({
                         updateSet(selected.key, pendingIdx, { ...pendingEntry, reps: String(nextReps) });
                       };
                       return (
-                        <div className="mt-3 space-y-2.5">
+                        <div className="mt-4 space-y-2.5">
                           {pendingEntry && (
                             <div
-                              className="grid w-full grid-cols-4 gap-1.5"
+                              className="grid w-full grid-cols-4 gap-2"
                               role="group"
                               aria-label="Ajuste rápido a una mano"
                             >
                               <button
                                 type="button"
                                 onClick={() => nudgePendingWeight(-2.5)}
-                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                                className="inline-flex h-11 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                                style={{
+                                  backgroundColor: SURFACE.l2,
+                                  borderColor: GLASS.border,
+                                  color: TEXT.primary,
+                                }}
                               >
                                 <Minus size={11} aria-hidden="true" />
                                 2.5 kg
@@ -2281,8 +2284,12 @@ export function ActiveWorkout({
                               <button
                                 type="button"
                                 onClick={() => nudgePendingWeight(2.5)}
-                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                                className="inline-flex h-11 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                                style={{
+                                  backgroundColor: SURFACE.l2,
+                                  borderColor: GLASS.border,
+                                  color: TEXT.primary,
+                                }}
                               >
                                 <Plus size={11} aria-hidden="true" />
                                 2.5 kg
@@ -2290,8 +2297,12 @@ export function ActiveWorkout({
                               <button
                                 type="button"
                                 onClick={() => nudgePendingReps(-1)}
-                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                                className="inline-flex h-11 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                                style={{
+                                  backgroundColor: SURFACE.l2,
+                                  borderColor: GLASS.border,
+                                  color: TEXT.primary,
+                                }}
                               >
                                 <Minus size={11} aria-hidden="true" />
                                 1 rep
@@ -2299,88 +2310,52 @@ export function ActiveWorkout({
                               <button
                                 type="button"
                                 onClick={() => nudgePendingReps(1)}
-                                className="inline-flex h-10 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-white/10 px-1 font-mono text-[11px] font-semibold tabular-nums text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
+                                className="inline-flex h-11 items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border px-1 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                                style={{
+                                  backgroundColor: SURFACE.l2,
+                                  borderColor: GLASS.border,
+                                  color: TEXT.primary,
+                                }}
                               >
                                 <Plus size={11} aria-hidden="true" />
                                 1 rep
                               </button>
                             </div>
                           )}
-                          <div className="flex items-center gap-2.5">
-                            {matchSource && pendingEntry && pendingIdx >= 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateSet(selected.key, pendingIdx, {
-                                    ...pendingEntry,
-                                    weight: matchSource.weight,
-                                    reps: matchSource.reps,
-                                  })
-                                }
-                                className="inline-flex h-11 flex-1 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
-                                style={{ backgroundColor: "rgb(44, 44, 46)" }}
-                              >
-                                Igualar anterior
-                              </button>
-                            )}
+                          {matchSource && pendingEntry && pendingIdx >= 0 && (
                             <button
                               type="button"
-                              onClick={() => addSet(selected.key)}
-                              aria-label="+ Agregar serie"
-                              className="flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 px-3 text-xs font-semibold text-white transition-transform duration-150 active:scale-[0.98]"
-                              style={{
-                                background: SOLID.popover,
-                                borderColor: GLASS.border,
-                              }}
-                            >
-                              <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                              Agregar serie
-                            </button>
-                            <button
-                              type="button"
-                              onClick={insertApproximationWarmups}
-                              aria-label="Generar series de aproximación"
-                              title="Insertar series W al 50%, 70% y 85%"
-                              className="flex h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-3 font-mono text-xs font-semibold transition-transform duration-150 active:scale-[0.98]"
+                              onClick={() =>
+                                updateSet(selected.key, pendingIdx, {
+                                  ...pendingEntry,
+                                  weight: matchSource.weight,
+                                  reps: matchSource.reps,
+                                })
+                              }
+                              className="inline-flex h-11 w-full items-center justify-center whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
                               style={{
                                 backgroundColor: SURFACE.l2,
                                 borderColor: GLASS.border,
-                                color: TEXT.primary,
+                                color: TEXT.secondary,
                               }}
                             >
-                              + W
+                              Igualar anterior
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setPrRecorderOpen(true)}
-                              aria-label="Grabar serie para PR"
-                              title="Grabar video PR"
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-150 active:scale-[0.98]"
-                              style={{
-                                backgroundColor: SURFACE.l2,
-                                borderColor: GLASS.border,
-                                color: ACCENT.text,
-                              }}
-                            >
-                              <Video size={16} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEdgePoseOpen(true)}
-                              aria-label="Abrir Pose AI BETA"
-                              title="Conteo de reps y postura (BETA)"
-                              className="flex h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition-transform active:scale-[0.98]"
-                              style={{
-                                backgroundColor: SURFACE.l2,
-                                borderColor: GLASS.border,
-                                color: STATUS.warning.text,
-                              }}
-                            >
-                              <Activity size={14} aria-hidden="true" />
-                              <span>Pose</span>
-                            </button>
-                          </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => addSet(selected.key)}
+                            aria-label="+ Agregar serie"
+                            className="flex h-12 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border px-4 text-sm font-semibold transition-transform active:scale-[0.98]"
+                            style={{
+                              backgroundColor: SURFACE.l2,
+                              borderColor: GLASS.border,
+                              color: TEXT.primary,
+                            }}
+                          >
+                            <Plus size={15} strokeWidth={2} aria-hidden="true" />
+                            Agregar serie
+                          </button>
                         </div>
                       );
                     })()}

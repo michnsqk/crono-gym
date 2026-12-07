@@ -2,7 +2,9 @@ import { useMemo, useState } from "react";
 import { Check, Sparkles, Trash2 } from "lucide-react";
 import type { SetEntry } from "@/lib/workout/types";
 import type { OverloadTarget } from "@/lib/overload";
-import { GLASS, SCRIM, STATUS, SURFACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
+import { ACCENT, GLASS, SCRIM, STATUS, SURFACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
+
+const RPE_OPTIONS = [6, 7, 8, 9, 10] as const;
 
 export interface SetTrackerTableProps {
   index: number;
@@ -41,47 +43,47 @@ const SET_TYPE_OPTIONS: Array<{
     badge: "1",
     title: "Serie Normal (Working Set)",
     color: TEXT.primary,
-    bg: "rgba(44, 44, 46, 1)",
-    border: "rgba(255, 255, 255, 0.10)",
-    badgeBg: "#3F3F46",
-    badgeText: "#FFFFFF",
-    badgeBorder: "transparent",
+    bg: SURFACE.l2,
+    border: GLASS.border,
+    badgeBg: SURFACE.l2,
+    badgeText: TEXT.primary,
+    badgeBorder: GLASS.border,
     help: "Serie efectiva de trabajo con tu peso objetivo manteniendo entre 1 y 3 repeticiones en reserva (RIR 1–3).",
   },
   {
     kind: "warmup",
     badge: "W",
     title: "Calentamiento (Warm-up)",
-    color: "#FF9F0A",
-    bg: "rgba(255, 159, 10, 0.15)",
-    border: "rgba(255, 159, 10, 0.40)",
-    badgeBg: "rgba(255, 159, 10, 0.20)",
-    badgeText: "#FF9F0A",
-    badgeBorder: "rgba(255, 159, 10, 0.40)",
+    color: STATUS.warning.base,
+    bg: STATUS.warning.muted,
+    border: STATUS.warning.border,
+    badgeBg: STATUS.warning.muted,
+    badgeText: STATUS.warning.text,
+    badgeBorder: STATUS.warning.border,
     help: "Serie de aproximación con menor peso (40%–70%) para lubricar articulaciones y activar el sistema nervioso sin generar fatiga. No cuenta como serie efectiva.",
   },
   {
     kind: "failure",
     badge: "F",
     title: "Al Fallo Muscular (Failure)",
-    color: "#FF3B30",
-    bg: "rgba(255, 59, 48, 0.15)",
-    border: "rgba(255, 59, 48, 0.40)",
-    badgeBg: "rgba(255, 59, 48, 0.20)",
-    badgeText: "#FF3B30",
-    badgeBorder: "rgba(255, 59, 48, 0.40)",
+    color: ACCENT.base,
+    bg: ACCENT.subtle,
+    border: ACCENT.border,
+    badgeBg: ACCENT.subtle,
+    badgeText: ACCENT.text,
+    badgeBorder: ACCENT.border,
     help: "Serie llevada al límite donde no puedes completar ni una repetición más con buena técnica (RIR 0 / RPE 10). Úsala preferiblemente en la última serie del ejercicio.",
   },
   {
     kind: "drop",
     badge: "D",
     title: "Serie Descendente (Drop Set)",
-    color: "#BF5AF2",
-    bg: "rgba(191, 90, 242, 0.15)",
-    border: "rgba(191, 90, 242, 0.40)",
-    badgeBg: "rgba(191, 90, 242, 0.20)",
-    badgeText: "#BF5AF2",
-    badgeBorder: "rgba(191, 90, 242, 0.40)",
+    color: STATUS.pr.base,
+    bg: STATUS.pr.muted,
+    border: STATUS.pr.border,
+    badgeBg: STATUS.pr.muted,
+    badgeText: STATUS.pr.text,
+    badgeBorder: STATUS.pr.border,
     help: "Al terminar tus repeticiones cerca del fallo, reduces el peso inmediatamente entre un 20% y 30% y continúas sin descanso para maximizar el estrés metabólico.",
   },
 ];
@@ -99,7 +101,7 @@ export function SetTrackerTable({
   canRemove = false,
   totalSets = 1,
   isActiveSet = false,
-  hideRepeatedPrevious = false,
+  hideRepeatedPrevious: _hideRepeatedPrevious = false,
   e1rmKg = null,
   isPr = false,
 }: SetTrackerTableProps) {
@@ -157,57 +159,29 @@ export function SetTrackerTable({
     <div
       role="group"
       aria-label={`Serie ${setNumber}`}
-      className={isActiveSet ? "rounded-xl border border-white/15 px-1.5 py-2 transition-all" : "rounded-xl border border-transparent px-1.5 py-2 transition-all"}
+      className="grid grid-cols-[36px_1fr_1fr_44px] items-center gap-2.5 px-1 py-2.5"
       style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 6,
-        borderTop: index > 0 && !isActiveSet ? "1px solid rgba(255, 255, 255, 0.06)" : undefined,
-        borderColor: isPr && isCompleted ? STATUS.warning.base : undefined,
-        background: isPr && isCompleted
+        backgroundColor: isPr && isCompleted
           ? STATUS.warning.muted
           : isCompleted
-            ? "rgba(48, 209, 88, 0.06)"
+            ? STATUS.success.muted
             : isActiveSet
-              ? "rgba(255, 255, 255, 0.03)"
+              ? GLASS.fillSubtle
               : "transparent",
-        opacity: isCompleted && !isPr ? 0.72 : 1,
+        opacity: isCompleted && !isPr ? 0.78 : 1,
       }}
     >
-      <div className="grid grid-cols-[28px_1fr_1fr_44px] items-center gap-2.5">
-      {/* Serie Badge - Tap to open type selector */}
+      {/* Serie Circle - Tap to open contextual type, RPE, previous & delete sheet */}
       <button
         type="button"
         onClick={openTypeMenu}
         aria-label={`Serie ${setNumber} tipo: ${currentOption.title}. Toca para cambiar.`}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums transition-transform active:scale-[0.98]"
         style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 28,
-          height: 28,
-          borderRadius: 9,
           background: currentOption.bg,
           border: `1px solid ${currentOption.border}`,
           color: currentOption.color,
-          fontSize: "12px",
-          fontWeight: 700,
-          fontFamily: TYPE.mono.font,
-          fontVariantNumeric: "tabular-nums",
           cursor: "pointer",
-          flexShrink: 0,
-          transition:
-            "transform 150ms ease, box-shadow 150ms ease, background 150ms ease, border-color 150ms ease",
-        }}
-        className="active:scale-[0.95]"
-        onMouseDown={(e) => {
-          e.currentTarget.style.transform = "scale(0.92)";
-        }}
-        onMouseUp={(e) => {
-          e.currentTarget.style.transform = "scale(1)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.transform = "scale(1)";
         }}
       >
         {badgeLabel}
@@ -237,9 +211,10 @@ export function SetTrackerTable({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="rounded-3xl border border-white/12 p-4 shadow-2xl"
+            className="rounded-3xl border p-4 shadow-2xl"
             style={{
               backgroundColor: SURFACE.l1,
+              borderColor: GLASS.borderStrong,
               width: "100%",
               maxWidth: 520,
               maxHeight: "80vh",
@@ -270,17 +245,14 @@ export function SetTrackerTable({
                   setTypeMenuOpen(false);
                   setHelpKind(null);
                 }}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border font-semibold transition-transform active:scale-[0.98]"
                 style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 9999,
-                  border: "1px solid rgba(255,255,255,0.15)",
-                  background: "rgba(255,255,255,0.06)",
-                  color: "#D4D4D8",
-                  fontSize: 18,
+                  borderColor: GLASS.border,
+                  backgroundColor: SURFACE.l2,
+                  color: TEXT.secondary,
+                  fontSize: TYPE.headline.size,
                   lineHeight: 1,
                   cursor: "pointer",
-                  flexShrink: 0,
                 }}
               >
                 ×
@@ -295,10 +267,10 @@ export function SetTrackerTable({
                 return (
                   <div
                     key={opt.kind}
-                    className="rounded-2xl border border-white/8 p-3 transition-all"
+                    className="rounded-2xl border p-3 transition-all"
                     style={{
-                      borderColor: selected ? opt.border : "rgba(255,255,255,0.08)",
-                      background: selected ? "rgba(44,44,46,0.95)" : "#2C2C2E",
+                      borderColor: selected ? opt.border : GLASS.border,
+                      backgroundColor: SURFACE.l2,
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -331,7 +303,7 @@ export function SetTrackerTable({
                             background: opt.badgeBg,
                             color: opt.badgeText,
                             border: `1px solid ${opt.badgeBorder}`,
-                            fontSize: "12px",
+                            fontSize: TYPE.caption.size,
                             fontWeight: 700,
                             fontFamily: TYPE.mono.font,
                             flexShrink: 0,
@@ -339,7 +311,7 @@ export function SetTrackerTable({
                         >
                           {optionBadge}
                         </span>
-                        <span style={{ fontSize: "14px", fontWeight: 600, color: TEXT.primary }}>
+                        <span style={{ fontSize: TYPE.subhead.size, fontWeight: 600, color: TEXT.primary }}>
                           {opt.title}
                         </span>
                       </button>
@@ -350,20 +322,126 @@ export function SetTrackerTable({
                           e.stopPropagation();
                           setHelpKind((prev) => (prev === opt.kind ? null : opt.kind));
                         }}
-                        className="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/8 font-mono text-xs font-bold text-neutral-300"
-                        style={{ cursor: "pointer", flexShrink: 0 }}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-bold text-neutral-300"
+                        style={{
+                          borderColor: GLASS.border,
+                          backgroundColor: SURFACE.l1,
+                          cursor: "pointer",
+                        }}
                       >
                         ?
                       </button>
                     </div>
                     {helpOpen && (
-                      <div className="mt-2 border-t border-white/8 pt-2 text-xs leading-relaxed text-neutral-300">
+                      <div
+                        className="mt-2 border-t pt-2 text-xs leading-relaxed text-neutral-300"
+                        style={{ borderColor: GLASS.border }}
+                      >
                         {opt.help}
                       </div>
                     )}
                   </div>
                 );
               })}
+            </div>
+
+            <div className="mt-4 space-y-3 border-t pt-3" style={{ borderColor: GLASS.border }}>
+              <div>
+                <p className="mb-2 text-xs font-semibold" style={{ color: TEXT.secondary }}>
+                  Esfuerzo percibido (RPE)
+                </p>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {RPE_OPTIONS.map((rpeVal) => {
+                    const active = entry.rpe === String(rpeVal);
+                    return (
+                      <button
+                        key={rpeVal}
+                        type="button"
+                        aria-pressed={active}
+                        aria-label={`RPE ${rpeVal} serie ${setNumber}`}
+                        onClick={() => onChange(index, { ...entry, rpe: active ? "" : String(rpeVal) })}
+                        className="h-11 rounded-xl border font-mono text-xs font-bold tabular-nums transition-transform active:scale-[0.98]"
+                        style={{
+                          backgroundColor: active ? ACCENT.subtle : SURFACE.l2,
+                          borderColor: active ? ACCENT.border : GLASS.border,
+                          color: active ? ACCENT.text : TEXT.primary,
+                        }}
+                      >
+                        {rpeVal}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    aria-pressed={!entry.rpe}
+                    aria-label={`Sin RPE serie ${setNumber}`}
+                    onClick={() => onChange(index, { ...entry, rpe: "" })}
+                    className="h-11 rounded-xl border font-mono text-xs font-bold transition-transform active:scale-[0.98]"
+                    style={{
+                      backgroundColor: !entry.rpe ? SURFACE.l2 : SURFACE.base,
+                      borderColor: GLASS.border,
+                      color: TEXT.tertiary,
+                    }}
+                  >
+                    —
+                  </button>
+                </div>
+              </div>
+
+              {e1rmKg && (
+                <div className="flex items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 font-mono text-xs font-semibold tabular-nums"
+                    style={{
+                      backgroundColor: isPr ? STATUS.warning.muted : SURFACE.l2,
+                      color: isPr ? STATUS.warning.text : TEXT.secondary,
+                    }}
+                  >
+                    <Sparkles size={12} aria-hidden="true" />
+                    {isPr ? `PR · e1RM ${e1rmKg} kg` : `e1RM ${e1rmKg} kg`}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {hasPrevious && onFillFromPrevious && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleFillFromPrevious();
+                      setTypeMenuOpen(false);
+                    }}
+                    aria-label={`Rellenar con valores anteriores: ${previousText}`}
+                    className="h-11 flex-1 rounded-xl border px-3 font-mono text-xs font-semibold tabular-nums transition-transform active:scale-[0.98]"
+                    style={{
+                      backgroundColor: SURFACE.l2,
+                      borderColor: GLASS.border,
+                      color: TEXT.primary,
+                    }}
+                  >
+                    Usar anterior ({previousText})
+                  </button>
+                )}
+                {canRemove && totalSets > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTypeMenuOpen(false);
+                      handleRemove();
+                    }}
+                    aria-label={`Eliminar serie ${setNumber}`}
+                    className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                    style={{
+                      backgroundColor: STATUS.error.muted,
+                      borderColor: STATUS.error.border,
+                      color: STATUS.error.text,
+                    }}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    <span>Eliminar serie</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -380,20 +458,20 @@ export function SetTrackerTable({
         onFocus={(e) => {
           e.target.select();
         }}
-        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform duration-150"
+        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform"
         style={{
-          backgroundColor: "rgba(44, 44, 46, 0.90)",
-          border: "1px solid rgba(255, 255, 255, 0.10)",
+          backgroundColor: SURFACE.l2,
+          border: `1px solid ${GLASS.border}`,
           padding: "0 6px",
           color: TEXT.primary,
           outline: "none",
         }}
         onFocusCapture={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255, 59, 48, 0.6)";
-          e.currentTarget.style.boxShadow = "0 0 0 2px rgba(255, 59, 48, 0.25)";
+          e.currentTarget.style.borderColor = ACCENT.border;
+          e.currentTarget.style.boxShadow = `0 0 0 2px ${ACCENT.glow}`;
         }}
         onBlurCapture={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.10)";
+          e.currentTarget.style.borderColor = GLASS.border;
           e.currentTarget.style.boxShadow = "none";
         }}
       />
@@ -409,20 +487,20 @@ export function SetTrackerTable({
         onFocus={(e) => {
           e.target.select();
         }}
-        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform duration-150"
+        className="cronos-set-input h-12 w-full rounded-xl text-center font-mono text-base font-bold tabular-nums transition-transform"
         style={{
-          backgroundColor: "rgba(44, 44, 46, 0.90)",
-          border: "1px solid rgba(255, 255, 255, 0.10)",
+          backgroundColor: SURFACE.l2,
+          border: `1px solid ${GLASS.border}`,
           padding: "0 6px",
           color: TEXT.primary,
           outline: "none",
         }}
         onFocusCapture={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255, 59, 48, 0.6)";
-          e.currentTarget.style.boxShadow = "0 0 0 2px rgba(255, 59, 48, 0.25)";
+          e.currentTarget.style.borderColor = ACCENT.border;
+          e.currentTarget.style.boxShadow = `0 0 0 2px ${ACCENT.glow}`;
         }}
         onBlurCapture={(e) => {
-          e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.10)";
+          e.currentTarget.style.borderColor = GLASS.border;
           e.currentTarget.style.boxShadow = "none";
         }}
       />
@@ -441,90 +519,16 @@ export function SetTrackerTable({
           }
           onChange(index, { ...entry, completed: !entry.completed });
         }}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform duration-150 active:scale-[0.98]"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform active:scale-[0.98]"
         style={{
-          background: isCompleted ? "#30D158" : "#2C2C2E",
-          color: isCompleted ? "#000" : "rgba(255, 255, 255, 0.45)",
-          border: isCompleted ? "1px solid #30D158" : "1px solid rgba(255, 255, 255, 0.08)",
+          backgroundColor: isCompleted ? STATUS.success.base : SURFACE.l2,
+          color: isCompleted ? TEXT.onAccent : TEXT.tertiary,
+          border: `1px solid ${isCompleted ? STATUS.success.border : GLASS.border}`,
           cursor: "pointer",
-          boxShadow: isCompleted ? "0 0 14px rgba(48, 209, 88, 0.45)" : "none",
         }}
       >
         <Check size={16} strokeWidth={3} />
       </button>
-      </div>
-
-      {/* Bottom utility strip: Ant (single line, no truncation) + RPE + Discos + Eliminar (ml-auto) */}
-      <div className="flex items-center gap-2 pl-[38px]">
-        {hasPrevious && (
-          <button
-            type="button"
-            onClick={handleFillFromPrevious}
-            aria-label={`Rellenar con valores anteriores: ${previousText}`}
-            className="whitespace-nowrap font-mono text-[11px] tabular-nums text-neutral-400"
-            style={{
-              background: "transparent",
-              border: "none",
-              padding: 0,
-              cursor: "pointer",
-            }}
-          >
-            {hideRepeatedPrevious ? "Usar anterior" : `Ant: ${previousText}`}
-          </button>
-        )}
-
-        <div className="ml-auto flex items-center gap-1.5">
-          {isPr && isCompleted && e1rmKg ? (
-            <span
-              className="inline-flex animate-pulse items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] font-bold tabular-nums"
-              style={{
-                backgroundColor: STATUS.warning.muted,
-                borderColor: STATUS.warning.base,
-                color: STATUS.warning.text,
-              }}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              PR {e1rmKg} kg
-            </span>
-          ) : e1rmKg ? (
-            <span
-              className="rounded-lg px-1.5 py-1 font-mono text-[10px] tabular-nums"
-              style={{ color: TEXT.tertiary }}
-            >
-              1RM {e1rmKg}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            aria-label={`RPE serie ${setNumber}: ${entry.rpe || "—"}`}
-            className="rounded-lg px-2 py-1 font-mono text-[11px] tabular-nums transition-transform active:scale-[0.98]"
-            style={{
-              backgroundColor: SURFACE.l2,
-              border: `1px solid ${GLASS.border}`,
-              color: TEXT.tertiary,
-              cursor: "pointer",
-            }}
-          >
-            RPE {entry.rpe || "—"}
-          </button>
-          {canRemove && totalSets > 1 && (
-            <button
-              type="button"
-              onClick={handleRemove}
-              aria-label={`Eliminar serie ${setNumber}`}
-              title={`Eliminar serie ${setNumber}`}
-              className="inline-flex items-center justify-center rounded-lg p-1.5 text-neutral-400 transition-transform active:scale-[0.98]"
-              style={{
-                backgroundColor: SURFACE.l2,
-                border: `1px solid ${GLASS.border}`,
-                cursor: "pointer",
-              }}
-            >
-              <Trash2 size={12} strokeWidth={2} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

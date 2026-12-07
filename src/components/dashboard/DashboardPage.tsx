@@ -12,8 +12,8 @@
  */
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { RefreshCw, AlertTriangle, ChevronDown, Megaphone, Sparkles, Zap, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { RefreshCw, AlertTriangle, ChevronDown, Megaphone, Menu, Sparkles, Zap, X } from "lucide-react";
 import { useAdvancedMode } from "@/hooks/useAdvancedMode";
 import { WelcomeTourModal, hasSeenWelcomeTour } from "@/components/onboarding/WelcomeTourModal";
 import { NewUserQuestHud } from "@/components/onboarding/NewUserQuestHud";
@@ -24,6 +24,9 @@ const RequestRoutineModal = lazy(() =>
 const LazyCronosBottomSheet = lazy(() =>
   import("@/components/coach/CronosBottomSheet").then((m) => ({ default: m.CronosBottomSheet })),
 );
+const LazyTopMenuDrawer = lazy(() =>
+  import("@/components/shell/TopMenuDrawer").then((m) => ({ default: m.TopMenuDrawer })),
+);
 
 import { useDashboardHome } from "@/lib/dashboard/dashboardHomeModel";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -31,7 +34,7 @@ import { resolveTrainingIntent } from "@/lib/workout/trainingIntent";
 import { getWeekdayIndex } from "@/lib/dashboard/heroCardModel";
 import { draftFromRoutine } from "@/lib/routines/routineDayModel";
 import type { RoutineDay } from "@/lib/routines/routineDayModel";
-import { PROFILE_PATH, PROGRESS_PATH, TRAIN_PATH } from "@/components/shell/navItems";
+import { PROGRESS_PATH, TRAIN_PATH } from "@/components/shell/navItems";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { useAnnouncements } from "@/hooks/useAnnouncements";
@@ -171,6 +174,7 @@ export function DashboardPage({ userId }: DashboardPageProps) {
   const [requestOpen, setRequestOpen] = useState(false);
   const [advancedMode] = useAdvancedMode();
   const [coachOpen, setCoachOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
   const [storeOpen, setStoreOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(() => !hasSeenWelcomeTour());
@@ -371,19 +375,33 @@ export function DashboardPage({ userId }: DashboardPageProps) {
           >
             <Sparkles size={18} aria-hidden="true" />
           </button>
-          <Link
-            to={PROFILE_PATH}
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Abrir menú principal"
+            title="Menú"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+            style={{
+              backgroundColor: SURFACE.l1,
+              borderColor: GLASS.border,
+              color: TEXT.primary,
+            }}
+          >
+            <Menu size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
             aria-label="Abrir perfil"
             className="inline-flex h-11 w-11 items-center justify-center rounded-full border p-1 transition-transform active:scale-[0.98]"
             style={{
               backgroundColor: SURFACE.l1,
               borderColor: GLASS.border,
-              textDecoration: "none",
               color: TEXT.primary,
             }}
           >
             <UserAvatar name={data.displayName ?? userId} size={34} />
-          </Link>
+          </button>
         </div>
       </header>
 
@@ -782,6 +800,18 @@ export function DashboardPage({ userId }: DashboardPageProps) {
             open={coachOpen}
             onClose={() => setCoachOpen(false)}
             userId={userId}
+          />
+        </Suspense>
+      )}
+
+      {menuOpen && (
+        <Suspense fallback={null}>
+          <LazyTopMenuDrawer
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            displayName={data.displayName}
+            onOpenStore={() => setStoreOpen(true)}
+            onOpenTour={() => setTourOpen(true)}
           />
         </Suspense>
       )}
