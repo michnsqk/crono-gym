@@ -19,8 +19,10 @@
  */
 
 import { Navigate, createBrowserRouter } from "react-router-dom";
-import { Suspense, lazy } from "react";
+import { Suspense } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { RouteErrorFallback } from "@/components/shell/RouteErrorFallback";
+import { lazyWithChunkRecovery } from "@/lib/pwa/chunkRecovery";
 import {
   AuthGate,
   CoachView,
@@ -51,19 +53,19 @@ import {
  * for a screen reached from a single strip button. The lazy chunk lands on demand
  * and the skeleton keeps the shell visible while it streams in.
  */
-const LazyRoutinesPage = lazy(() =>
+const LazyRoutinesPage = lazyWithChunkRecovery(() =>
   import("@/components/routines/RoutinesPage").then((mod) => ({
     default: mod.RoutinesPage,
   })),
 );
 
-const LazyProfilePage = lazy(() =>
+const LazyProfilePage = lazyWithChunkRecovery(() =>
   import("@/components/profile/ProfilePage").then((mod) => ({
     default: mod.ProfilePage,
   })),
 );
 
-const ExerciseHub = lazy(() =>
+const ExerciseHub = lazyWithChunkRecovery(() =>
   import("@/components/hub/ExerciseHub").then((mod) => ({
     default: mod.ExerciseHub,
   })),
@@ -74,7 +76,7 @@ const ExerciseHub = lazy(() =>
  * rutinas y todo el catálogo del coach. Se carga bajo demanda en `/coach/portal`
  * para que el atleta libre que nunca lo abre no lo pague en el bundle inicial.
  */
-const LazyCoachPortal = lazy(() =>
+const LazyCoachPortal = lazyWithChunkRecovery(() =>
   import("@/components/coach/portal/CoachPortal").then((mod) => ({
     default: mod.CoachPortal,
   })),
@@ -84,43 +86,43 @@ const LazyCoachPortal = lazy(() =>
  * El hub de administración solo lo toca el staff. Carga diferida: nunca forma
  * parte del camino crítico de un atleta.
  */
-const LazyAdminHub = lazy(() =>
+const LazyAdminHub = lazyWithChunkRecovery(() =>
   import("@/components/admin/AdminHub").then((mod) => ({
     default: mod.AdminHub,
   })),
 );
 
-const LazyUiCatalogPage = lazy(() =>
+const LazyUiCatalogPage = lazyWithChunkRecovery(() =>
   import("@/components/dev/UiCatalogPage").then((mod) => ({
     default: mod.UiCatalogPage,
   })),
 );
 
-const LazyCoachPortalPreview = lazy(() =>
+const LazyCoachPortalPreview = lazyWithChunkRecovery(() =>
   import("@/components/dev/CoachPortalPreview").then((mod) => ({
     default: mod.CoachPortalPreview,
   })),
 );
 
-const LazyPublicMachinePage = lazy(() =>
+const LazyPublicMachinePage = lazyWithChunkRecovery(() =>
   import("@/components/workout/PublicMachinePage").then((mod) => ({
     default: mod.PublicMachinePage,
   })),
 );
 
-const LazySharedRoutinePage = lazy(() =>
+const LazySharedRoutinePage = lazyWithChunkRecovery(() =>
   import("@/components/routines/SharedRoutinePage").then((mod) => ({
     default: mod.SharedRoutinePage,
   })),
 );
 
-const LazyReceptionCheckinPage = lazy(() =>
+const LazyReceptionCheckinPage = lazyWithChunkRecovery(() =>
   import("@/components/attendance/ReceptionCheckinPage").then((mod) => ({
     default: mod.ReceptionCheckinPage,
   })),
 );
 
-const LazyInstallPwaPage = lazy(() =>
+const LazyInstallPwaPage = lazyWithChunkRecovery(() =>
   import("@/components/pwa/InstallPwaPage").then((mod) => ({
     default: mod.InstallPwaPage,
   })),
@@ -189,6 +191,7 @@ const legacyRoutinesRoute = {
 export const router = createBrowserRouter([
   {
     element: <AppShell />,
+    errorElement: <RouteErrorFallback />,
     children: [
       /*
        * Public QR landing page for physical gym equipment (`/maquina/CG-EQP-XXXX`).
@@ -221,6 +224,7 @@ export const router = createBrowserRouter([
       },
       {
         element: <AuthGate />,
+        errorElement: <RouteErrorFallback />,
         children: [
           { path: HOME_PATH, element: <HomeView /> },
           legacyHomeRoute,

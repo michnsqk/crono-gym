@@ -13,6 +13,7 @@ import "./index.css";
 import "./styles/text-scale.css";
 import { registerServiceWorker } from "./lib/pwa/registerServiceWorker";
 import { initPwaInstallCapture } from "./lib/pwa/installPrompt";
+import { installChunkRecoveryListeners } from "./lib/pwa/chunkRecovery";
 
 // The shell that starts without a connection. Not in development: a cached
 // module is a module that does not hot-reload.
@@ -40,6 +41,7 @@ initPwaInstallCapture();
 // unhandled rejection in the console. Rejections we caused still reach the
 // error boundary and the logger untouched.
 if (typeof window !== "undefined") {
+  installChunkRecoveryListeners();
   window.addEventListener("unhandledrejection", (event) => {
     const reason = event.reason;
     const message =

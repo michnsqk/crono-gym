@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { SURFACE, TEXT, TYPE } from "@/design/tokens";
+import { attemptChunkRecoveryReload, isChunkLoadError } from "@/lib/pwa/chunkRecovery";
 
 interface Props { children: ReactNode; }
 interface State { hasError: boolean; }
@@ -14,6 +15,9 @@ export class GlobalErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    if (isChunkLoadError(error) && attemptChunkRecoveryReload()) {
+      return;
+    }
     if (import.meta.env.DEV) return;
     void import("@/lib/observability/reportError").then((m) =>
       m.reportError(error, { componentStack: info.componentStack ?? "" }),
