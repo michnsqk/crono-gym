@@ -13,16 +13,16 @@
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { RefreshCw, AlertTriangle, Menu, ChevronDown, Megaphone, Zap, X } from "lucide-react";
+import { RefreshCw, AlertTriangle, ChevronDown, Megaphone, Sparkles, Zap, X } from "lucide-react";
 import { useAdvancedMode } from "@/hooks/useAdvancedMode";
 import { WelcomeTourModal, hasSeenWelcomeTour } from "@/components/onboarding/WelcomeTourModal";
 import { NewUserQuestHud } from "@/components/onboarding/NewUserQuestHud";
 
-const TopMenuDrawer = lazy(() =>
-  import("@/components/shell/TopMenuDrawer").then((m) => ({ default: m.TopMenuDrawer })),
-);
 const RequestRoutineModal = lazy(() =>
   import("@/components/coach/portal/RequestRoutineModal").then((m) => ({ default: m.RequestRoutineModal })),
+);
+const LazyCronosBottomSheet = lazy(() =>
+  import("@/components/coach/CronosBottomSheet").then((m) => ({ default: m.CronosBottomSheet })),
 );
 
 import { useDashboardHome } from "@/lib/dashboard/dashboardHomeModel";
@@ -48,17 +48,16 @@ import { UserAvatar } from "@/components/common/UserAvatar";
 import {
   ACCENT,
   GLASS,
+  SCRIM,
   SPACE,
   STATUS,
+  SURFACE,
   TEXT,
   TYPE,
+  Z_INDEX,
 } from "@/design/tokens";
 
-/**
- * Canvas contextual de Today (Command Center). No modifica SURFACE.base global.
- * Se apoya en negro profundo + glass existente para integrarse con AppShell/body.
- */
-const TODAY_CANVAS = "#000000";
+const TODAY_CANVAS = SURFACE.base;
 
 /** Videogame-loading-screen style tips for the empty feed state. */
 interface Tip {
@@ -171,7 +170,8 @@ export function DashboardPage({ userId }: DashboardPageProps) {
   const coachId: string | null = null;
   const [requestOpen, setRequestOpen] = useState(false);
   const [advancedMode] = useAdvancedMode();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [coachOpen, setCoachOpen] = useState(false);
+  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
   const [storeOpen, setStoreOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(() => !hasSeenWelcomeTour());
   const [metricsExpanded, setMetricsExpanded] = useState(() => advancedMode);
@@ -333,22 +333,25 @@ export function DashboardPage({ userId }: DashboardPageProps) {
   return (
     <div
       data-testid="today-command-center-root"
-      className="flex w-full min-w-0 max-w-full flex-col gap-4 overflow-x-hidden px-0.5 pt-0.5 pb-36 sm:gap-5 md:gap-6 md:px-6 md:pb-10"
+      className="flex w-full min-w-0 max-w-full flex-col gap-4 overflow-x-hidden px-0.5 pt-1 pb-8 sm:gap-5 md:gap-6 md:px-6 md:pb-10"
       style={{
         backgroundColor: TODAY_CANVAS,
       }}
     >
       <header
-        className="flex items-center justify-between gap-3 px-0.5 pt-0.5"
+        className="flex items-center justify-between gap-3 px-0.5"
         aria-label="Encabezado de Today"
       >
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[21px] font-bold leading-tight tracking-tight text-white sm:text-2xl">
+          <h1
+            className="text-xl font-bold leading-tight tracking-tight sm:text-2xl"
+            style={{ color: TEXT.primary }}
+          >
             {data.greeting}
           </h1>
           <p
-            className="mt-0.5 truncate"
-            style={{ ...TYPE.caption, color: TEXT.tertiary, margin: 0, textTransform: "capitalize" }}
+            className="mt-0.5 capitalize"
+            style={{ ...TYPE.caption, color: TEXT.secondary, margin: 0 }}
           >
             {todayLabel}
           </p>
@@ -356,17 +359,25 @@ export function DashboardPage({ userId }: DashboardPageProps) {
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Abrir menú principal"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/[0.10] bg-[#141416] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-transform duration-150 active:scale-95"
+            onClick={() => setCoachOpen(true)}
+            aria-label="Abrir Coach IA"
+            title="Coach IA"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+            style={{
+              backgroundColor: SURFACE.l1,
+              borderColor: GLASS.border,
+              color: ACCENT.base,
+            }}
           >
-            <Menu size={19} strokeWidth={2} aria-hidden="true" />
+            <Sparkles size={18} aria-hidden="true" />
           </button>
           <Link
             to={PROFILE_PATH}
             aria-label="Abrir perfil"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/[0.10] bg-[#141416] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-transform duration-150 active:scale-95"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border p-1 transition-transform active:scale-[0.98]"
             style={{
+              backgroundColor: SURFACE.l1,
+              borderColor: GLASS.border,
               textDecoration: "none",
               color: TEXT.primary,
             }}
@@ -376,84 +387,228 @@ export function DashboardPage({ userId }: DashboardPageProps) {
         </div>
       </header>
 
-      {/* 1. Avisos del Gimnasio (Estilo Apple + Google Pixel At-a-Glance con foto opcional) */}
-      {announcements.length > 0 && (
-        <section className="rounded-[22px] border border-white/[0.08] bg-[#141416] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span
-                className="inline-flex h-6 w-6 items-center justify-center rounded-lg"
-                style={{
-                  background: "rgba(255, 59, 48, 0.14)",
-                  border: "1px solid rgba(255, 59, 48, 0.22)",
-                }}
-              >
-                <Megaphone size={13} color={ACCENT.base} aria-hidden="true" />
-              </span>
-              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Avisos del Gimnasio
-              </span>
-            </div>
-            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-zinc-400">
-              {announcements.length}
-            </span>
-          </div>
-          <div className="divide-y divide-white/[0.06]">
-            {announcements.slice(0, 2).map((a) => (
-              <div
-                key={a.id}
-                className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold tracking-tight text-white">{a.title}</p>
-                  {a.body && <p className="mt-0.5 text-xs leading-relaxed text-zinc-400">{a.body}</p>}
-                </div>
-                {a.imageUrl && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAnnouncementImagePreview({ url: a.imageUrl!, title: a.title })
-                    }
-                    aria-label={`Ver imagen del aviso ${a.title}`}
-                    className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-black transition-transform active:scale-95"
-                  >
-                    <img
-                      src={a.imageUrl}
-                      alt={a.title}
-                      width={56}
-                      height={56}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover"
-                    />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* 2. CTA Principal en Thumb Zone */}
-      <button
-        type="button"
-        onClick={() => {
-          if (hasRoutine || todayPlan || data.isSessionActive || data.recoverableDraft) {
-            handlePrimary();
-          } else {
-            navigate("/rutinas");
-          }
-        }}
-        className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-[15px] font-bold leading-tight tracking-tight text-white transition-transform duration-150 active:scale-[0.98] sm:text-base"
+      {/* 1. Hero CTA Principal OLED */}
+      <section
+        aria-label="Entrenamiento de hoy"
+        className="flex flex-col gap-3 rounded-3xl border p-4"
         style={{
-          background: "linear-gradient(180deg, #FF4D42 0%, #E62E24 100%)",
-          boxShadow:
-            "0 10px 26px rgba(255, 59, 48, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
+          backgroundColor: SURFACE.l1,
+          borderColor: GLASS.border,
         }}
       >
-        <Zap size={18} className="shrink-0" fill="currentColor" aria-hidden="true" />
-        <span className="truncate">Empezar entrenamiento de hoy</span>
-      </button>
+        {data.loading ? (
+          <div className="space-y-3" aria-busy="true">
+            <div
+              className="h-5 w-32 animate-pulse rounded-lg"
+              style={{ backgroundColor: SURFACE.l2 }}
+            />
+            <div
+              className="h-7 w-48 animate-pulse rounded-lg"
+              style={{ backgroundColor: SURFACE.l2 }}
+            />
+            <div
+              className="h-12 w-full animate-pulse rounded-2xl"
+              style={{ backgroundColor: SURFACE.l2 }}
+            />
+          </div>
+        ) : (
+          <>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <span
+                  className="text-xs font-semibold uppercase tracking-wider"
+                  style={{ color: ACCENT.text }}
+                >
+                  {data.isSessionActive
+                    ? "Sesión en curso"
+                    : data.recoverableDraft
+                      ? "Sesión recuperable"
+                      : sessionState === "completed"
+                        ? "Entrenamiento completado"
+                        : "Tu sesión de hoy"}
+                </span>
+                <h2
+                  className="mt-1 text-lg font-bold leading-snug tracking-tight"
+                  style={{ color: TEXT.primary }}
+                >
+                  {data.activeSession?.title?.trim() ||
+                    resolveRoutineTitle(routine, data.dailyFocus.dayLabel)}
+                </h2>
+              </div>
+              {routine && routine.exerciseCount > 0 && (
+                <span
+                  className="shrink-0 rounded-full px-2.5 py-1 font-mono text-xs font-semibold tabular-nums"
+                  style={{
+                    backgroundColor: SURFACE.l2,
+                    color: TEXT.secondary,
+                  }}
+                >
+                  ~{Math.max(15, routine.estimatedDurationMin)} min
+                </span>
+              )}
+            </div>
+
+            {(data.dailyFocus.dayLabel || (routine && routine.exerciseCount > 0)) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {data.dailyFocus.dayLabel && (
+                  <span
+                    className="rounded-full px-3 py-1 text-xs font-medium"
+                    style={{
+                      backgroundColor: SURFACE.l2,
+                      color: TEXT.primary,
+                    }}
+                  >
+                    {data.dailyFocus.dayLabel}
+                  </span>
+                )}
+                {routine && routine.exerciseCount > 0 && (
+                  <span
+                    className="rounded-full px-3 py-1 font-mono text-xs tabular-nums"
+                    style={{
+                      backgroundColor: SURFACE.l2,
+                      color: TEXT.secondary,
+                    }}
+                  >
+                    {routine.exerciseCount} ejercicios
+                  </span>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (hasRoutine || todayPlan || data.isSessionActive || data.recoverableDraft) {
+                  handlePrimary();
+                } else {
+                  navigate("/rutinas");
+                }
+              }}
+              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold tracking-tight transition-transform active:scale-[0.98] sm:text-base"
+              style={{
+                backgroundColor: ACCENT.base,
+                color: TEXT.onAccent,
+                boxShadow: `0 10px 26px ${ACCENT.glow}`,
+              }}
+            >
+              <Zap size={18} className="shrink-0" fill="currentColor" aria-hidden="true" />
+              <span className="truncate">Empezar entrenamiento de hoy</span>
+            </button>
+          </>
+        )}
+      </section>
+
+      {/* 2. Avisos del Gimnasio (solo cuando hay activos, diseño compacto colapsable) */}
+      {announcements.length > 0 && (
+        <section
+          className="rounded-2xl border p-3.5"
+          style={{
+            backgroundColor: SURFACE.l1,
+            borderColor: GLASS.border,
+          }}
+        >
+          <button
+            type="button"
+            aria-expanded={announcementsOpen}
+            onClick={() => setAnnouncementsOpen((prev) => !prev)}
+            className="flex min-h-11 w-full items-center justify-between gap-2 text-left transition-transform active:scale-[0.98]"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                style={{
+                  backgroundColor: ACCENT.subtle,
+                  border: `1px solid ${ACCENT.border}`,
+                  color: ACCENT.base,
+                }}
+              >
+                <Megaphone size={14} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <span
+                  className="block font-mono text-xs font-semibold uppercase tracking-wider"
+                  style={{ color: TEXT.secondary }}
+                >
+                  Avisos del Gimnasio
+                </span>
+                {!announcementsOpen && (
+                  <>
+                    <p className="truncate text-sm font-semibold" style={{ color: TEXT.primary }}>
+                      {announcements[0].title}
+                    </p>
+                    {announcements[0].body && (
+                      <p className="truncate text-xs" style={{ color: TEXT.secondary }}>
+                        {announcements[0].body}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                className="rounded-full px-2 py-0.5 font-mono text-xs font-semibold tabular-nums"
+                style={{
+                  backgroundColor: SURFACE.l2,
+                  color: TEXT.secondary,
+                }}
+              >
+                {announcements.length}
+              </span>
+              <ChevronDown
+                size={16}
+                className={`transition-transform ${announcementsOpen ? "rotate-180" : "rotate-0"}`}
+                style={{ color: TEXT.secondary }}
+                aria-hidden="true"
+              />
+            </div>
+          </button>
+
+          {announcementsOpen && (
+            <div className="mt-3 space-y-2.5 border-t pt-3" style={{ borderColor: GLASS.border }}>
+              {announcements.slice(0, 3).map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-start justify-between gap-3 rounded-xl p-2.5"
+                  style={{ backgroundColor: SURFACE.l2 }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold tracking-tight" style={{ color: TEXT.primary }}>
+                      {a.title}
+                    </p>
+                    {a.body && (
+                      <p className="mt-0.5 text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
+                        {a.body}
+                      </p>
+                    )}
+                  </div>
+                  {a.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAnnouncementImagePreview({ url: a.imageUrl!, title: a.title })
+                      }
+                      aria-label={`Ver imagen del aviso ${a.title}`}
+                      className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border transition-transform active:scale-[0.98]"
+                      style={{ backgroundColor: SURFACE.base, borderColor: GLASS.border }}
+                    >
+                      <img
+                        src={a.imageUrl}
+                        alt={a.title}
+                        width={56}
+                        height={56}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 2b. Modo Tutorial / Misiones iniciales (se oculta al descartar) */}
       <NewUserQuestHud
@@ -510,18 +665,27 @@ export function DashboardPage({ userId }: DashboardPageProps) {
           type="button"
           aria-expanded={metricsExpanded}
           onClick={() => setMetricsExpanded((prev) => !prev)}
-          className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-[22px] border border-white/[0.08] bg-[#141416] px-4 py-3 text-left text-sm font-semibold tracking-tight text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-transform duration-150 active:scale-[0.98]"
+          className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm font-semibold tracking-tight transition-transform active:scale-[0.98]"
+          style={{
+            backgroundColor: SURFACE.l1,
+            borderColor: GLASS.border,
+            color: TEXT.primary,
+          }}
         >
           <span>Ver resumen de rendimiento</span>
           <div className="flex items-center gap-2">
-            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums text-zinc-300">
+            <span
+              className="rounded-full px-2.5 py-1 font-mono text-xs font-semibold tabular-nums"
+              style={{ backgroundColor: SURFACE.l2, color: TEXT.secondary }}
+            >
               {weeklyCompleted}/{weeklyGoal} ses.
             </span>
             <ChevronDown
               size={17}
-              className={`text-zinc-400 transition-transform duration-200 ${
+              className={`transition-transform ${
                 metricsExpanded ? "rotate-180" : "rotate-0"
               }`}
+              style={{ color: TEXT.secondary }}
               aria-hidden="true"
             />
           </div>
@@ -612,14 +776,15 @@ export function DashboardPage({ userId }: DashboardPageProps) {
         )}
       </section>
 
-      <Suspense fallback={null}>
-        <TopMenuDrawer
-          open={menuOpen}
-          onClose={() => setMenuOpen(false)}
-          onOpenStore={() => setStoreOpen(true)}
-          onOpenTour={() => setTourOpen(true)}
-        />
-      </Suspense>
+      {coachOpen && (
+        <Suspense fallback={null}>
+          <LazyCronosBottomSheet
+            open={coachOpen}
+            onClose={() => setCoachOpen(false)}
+            userId={userId}
+          />
+        </Suspense>
+      )}
 
       <WelcomeTourModal open={tourOpen} onClose={() => setTourOpen(false)} />
 
@@ -628,16 +793,23 @@ export function DashboardPage({ userId }: DashboardPageProps) {
           role="dialog"
           aria-modal="true"
           aria-label="Tienda y Clases del Gimnasio"
-          className="fixed inset-0 z-[95] flex items-end justify-center bg-black/85 p-4 sm:items-center"
+          className="fixed inset-0 flex items-end justify-center p-4 sm:items-center"
+          style={{ zIndex: Z_INDEX.modal, backgroundColor: SCRIM.modal }}
         >
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-white/10 bg-[#09090B] p-4">
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border p-4"
+            style={{ backgroundColor: SURFACE.base, borderColor: GLASS.border }}
+          >
             <div className="mb-3 flex items-center justify-between">
-              <span className="text-base font-bold text-white">Tienda y Clases</span>
+              <span className="text-base font-bold" style={{ color: TEXT.primary }}>
+                Tienda y Clases
+              </span>
               <button
                 type="button"
                 onClick={() => setStoreOpen(false)}
                 aria-label="Cerrar tienda"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#1C1C1E] text-zinc-300"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full"
+                style={{ backgroundColor: SURFACE.l1, color: TEXT.secondary }}
               >
                 <X size={18} />
               </button>
@@ -653,21 +825,24 @@ export function DashboardPage({ userId }: DashboardPageProps) {
           aria-modal="true"
           aria-label={`Imagen del aviso: ${announcementImagePreview.title}`}
           onClick={() => setAnnouncementImagePreview(null)}
-          className="fixed inset-0 z-[98] flex items-center justify-center bg-black/90 p-4 backdrop-blur-xl"
+          className="fixed inset-0 flex items-center justify-center p-4 backdrop-blur-xl"
+          style={{ zIndex: Z_INDEX.modal, backgroundColor: SCRIM.modal }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md overflow-hidden rounded-3xl border border-white/[0.06] bg-[#1C1C1E] p-3"
+            className="w-full max-w-md overflow-hidden rounded-3xl border p-3"
+            style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
           >
             <div className="mb-2.5 flex items-center justify-between gap-2 px-1">
-              <span className="truncate text-sm font-semibold tracking-tight text-white">
+              <span className="truncate text-sm font-semibold tracking-tight" style={{ color: TEXT.primary }}>
                 {announcementImagePreview.title}
               </span>
               <button
                 type="button"
                 onClick={() => setAnnouncementImagePreview(null)}
                 aria-label="Cerrar imagen del aviso"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#2C2C2E] text-zinc-300"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full"
+                style={{ backgroundColor: SURFACE.l2, color: TEXT.secondary }}
               >
                 <X size={16} />
               </button>
@@ -679,7 +854,8 @@ export function DashboardPage({ userId }: DashboardPageProps) {
               height={600}
               loading="lazy"
               decoding="async"
-              className="max-h-[75vh] w-full rounded-2xl bg-black object-contain"
+              className="max-h-[75vh] w-full rounded-2xl object-contain"
+              style={{ backgroundColor: SURFACE.base }}
             />
           </div>
         </div>

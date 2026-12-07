@@ -15,7 +15,7 @@
 
 import type { CSSProperties } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { SURFACE } from "@/design/tokens";
+import { GLASS, SURFACE, TEXT } from "@/design/tokens";
 import { useActiveSession } from "@/context/ActiveSessionContext";
 import { useAuth } from "@/context/AuthContext";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
@@ -99,7 +99,7 @@ export function AppShell() {
       */}
        <div
         key={pathname}
-        className={`cronos-route${reducedMotion ? "" : " cronos-route--animate"} pb-28 md:pb-0${isImmersive ? " !pb-0" : ""}`}
+        className={`cronos-route${reducedMotion ? "" : " cronos-route--animate"} pb-[calc(8rem+env(safe-area-inset-bottom,0px))] md:pb-0${isImmersive ? " !pb-0" : ""}`}
       >
         <Outlet />
       </div>
@@ -113,7 +113,12 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => void applySafeUpdate()}
-            className="h-10 rounded-full border border-white/15 bg-[#1C1C1E] px-4 text-xs font-semibold text-white shadow-lg active:scale-[0.98]"
+            className="h-11 rounded-full border px-4 text-xs font-semibold shadow-lg transition-transform active:scale-[0.98]"
+            style={{
+              backgroundColor: SURFACE.l1,
+              borderColor: GLASS.borderStrong,
+              color: TEXT.primary,
+            }}
           >
             Actualización lista · Aplicar sin perder tu sesión
           </button>
@@ -133,7 +138,9 @@ export function AppShell() {
               </div>
             </>
           )}
-          <CoachFloatingButton />
+          <div className="hidden md:block">
+            <CoachFloatingButton />
+          </div>
           <MobileNav />
         </>
       )}

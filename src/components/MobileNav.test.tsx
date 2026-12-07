@@ -42,7 +42,7 @@ function renderNav(initialPath = "/") {
   );
 }
 
-describe("MobileNav — dock minimalista de 3 opciones", () => {
+describe("MobileNav — dock minimalista de 3 destinos + FAB central", () => {
   beforeEach(() => {
     sessionMock.mockReturnValue({ session: null, isActive: false });
   });
@@ -52,17 +52,22 @@ describe("MobileNav — dock minimalista de 3 opciones", () => {
     vi.clearAllMocks();
   });
 
-  it("renderiza exactamente 3 acciones dentro de un contenedor compacto max-w-[230px]", () => {
+  it("renderiza exactamente 3 destinos (Inicio, Rutinas, Progreso) + FAB Entrenar y oculta Perfil", () => {
     renderNav("/");
 
-    const nav = screen.getByRole("navigation", { name: "Navegación principal" });
-    expect(nav.className).toContain("max-w-[230px]");
-
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(4);
     expect(screen.getByRole("button", { name: "Inicio" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rutinas" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Entrenar" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Progreso" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Perfil" })).toBeNull();
+  });
+
+  it("marca Progreso como activo también cuando el usuario visita /rangos", () => {
+    renderNav("/rangos");
+    const progressBtn = screen.getByRole("button", { name: "Progreso" });
+    expect(progressBtn.getAttribute("aria-current")).toBe("page");
   });
 
   it("navega a /rutinas con el botón central cuando no hay sesión y a /entrenar cuando hay sesión activa", () => {

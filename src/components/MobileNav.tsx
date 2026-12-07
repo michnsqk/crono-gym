@@ -3,14 +3,16 @@ import {
   Dumbbell,
   Home,
   TrendingUp,
-  User,
   Zap,
 } from "lucide-react";
 import { useActiveSession } from "@/context/ActiveSessionContext";
+import { useImmersiveEditorActive } from "@/components/shell/immersiveEditorStore";
 import {
   ACCENT,
+  GLASS,
   MOTION,
   RADIUS,
+  SCRIM,
   SPACE,
   SURFACE,
   TEXT,
@@ -20,7 +22,6 @@ import { NAV_LABELS } from "@/lib/i18n";
 import { hapticLight, hapticMedium } from "@/lib/pwa/haptics";
 import {
   HOME_PATH,
-  PROFILE_PATH,
   PROGRESS_PATH,
   RANGES_PATH,
   ROUTINES_PATH,
@@ -41,7 +42,6 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: "routines", path: ROUTINES_PATH, label: NAV_LABELS.routines, ariaLabel: NAV_LABELS.routines, icon: Dumbbell },
   { id: "train", path: TRAIN_PATH, label: NAV_LABELS.train, ariaLabel: NAV_LABELS.train, icon: Zap, primary: true },
   { id: "progress", path: PROGRESS_PATH, label: NAV_LABELS.progress, ariaLabel: NAV_LABELS.progress, icon: TrendingUp },
-  { id: "profile", path: PROFILE_PATH, label: NAV_LABELS.profile, ariaLabel: NAV_LABELS.profile, icon: User },
 ];
 
 function isActivePath(pathname: string, itemPath: string) {
@@ -52,8 +52,11 @@ export function MobileNav() {
   const navigate = useNavigate();
   const location = useLocation();
   const { session } = useActiveSession();
+  const isEditorImmersive = useImmersiveEditorActive();
 
   const pathname = location.pathname;
+
+  if (isEditorImmersive) return null;
 
   const go = (path: string) => {
     hapticLight();
@@ -83,25 +86,30 @@ export function MobileNav() {
     >
       <nav
         aria-label="Navegación principal"
-        style={{ pointerEvents: "auto", marginInline: SPACE.md, marginBottom: SPACE.md }}
+        style={{ pointerEvents: "auto", marginInline: SPACE.md, marginBottom: SPACE.sm }}
       >
         <div
-          className="backdrop-blur-xl bg-black/70 border-t border-white/10"
+          className="backdrop-blur-xl"
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-around",
             borderRadius: RADIUS.pill,
-            padding: `${SPACE.xs} ${SPACE.sm}`,
+            padding: `${SPACE.xs} ${SPACE.md}`,
+            backgroundColor: SCRIM.overlay,
+            borderTop: `1px solid ${GLASS.border}`,
+            boxShadow: GLASS.shadow,
           }}
         >
           {NAV_ITEMS.map((item) => {
             const active =
-              item.path === PROGRESS_PATH
-                ? pathname === PROGRESS_PATH ||
-                  pathname === RANGES_PATH ||
-                  pathname.startsWith(RANGES_PATH + "/")
-                : isActivePath(pathname, item.path);
+              item.path === HOME_PATH
+                ? pathname === "/" || isActivePath(pathname, HOME_PATH)
+                : item.path === PROGRESS_PATH
+                  ? pathname === PROGRESS_PATH ||
+                    pathname === RANGES_PATH ||
+                    pathname.startsWith(RANGES_PATH + "/")
+                  : isActivePath(pathname, item.path);
             const Icon = item.icon;
             if (item.primary) {
               return (
@@ -110,10 +118,10 @@ export function MobileNav() {
                   type="button"
                   onClick={handleTrain}
                   aria-label={session ? NAV_LABELS.continueTraining : NAV_LABELS.train}
-                  className="shrink-0 transition-transform duration-150 active:scale-[0.95]"
+                  className="shrink-0 transition-transform active:scale-[0.98]"
                   style={{
                     position: "relative",
-                    top: -18,
+                    top: -16,
                     height: 54,
                     width: 54,
                     borderRadius: RADIUS.pill,
@@ -123,7 +131,7 @@ export function MobileNav() {
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    boxShadow: `0 8px 24px ${ACCENT.base}55`,
+                    boxShadow: `0 8px 24px ${ACCENT.glow}`,
                     cursor: "pointer",
                   }}
                 >
@@ -131,7 +139,11 @@ export function MobileNav() {
                   {session && (
                     <span
                       aria-hidden="true"
-                      className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-white ring-2 ring-black animate-pulse"
+                      className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full animate-pulse"
+                      style={{
+                        backgroundColor: TEXT.primary,
+                        boxShadow: `0 0 0 2px ${SURFACE.base}`,
+                      }}
                     />
                   )}
                 </button>
@@ -144,7 +156,7 @@ export function MobileNav() {
                 onClick={() => go(item.path)}
                 aria-current={active ? "page" : undefined}
                 aria-label={item.ariaLabel}
-                className="flex-1 min-w-0 text-[10px] transition-transform duration-150 active:scale-[0.95]"
+                className="flex-1 min-w-0 text-xs transition-transform active:scale-[0.98]"
                 style={{
                   display: "flex",
                   flexDirection: "column",
@@ -160,7 +172,7 @@ export function MobileNav() {
                   cursor: "pointer",
                 }}
               >
-                <Icon size={19} aria-hidden="true" />
+                <Icon size={20} aria-hidden="true" />
                 <span className="truncate">{item.label}</span>
               </button>
             );
