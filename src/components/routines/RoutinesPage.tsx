@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, AlertCircle, Loader2, ChevronRight, Compass, Dumbbell } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Plus, AlertCircle, Loader2, ChevronRight, Compass, Dumbbell, Sparkles } from "lucide-react";
 import { BiomechanicalGripStanceModal } from "@/components/workout/BiomechanicalGripStanceModal";
 import { GymMachinesAtlasModal } from "@/components/workout/GymMachinesAtlasModal";
 import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
@@ -18,7 +18,11 @@ import { RoutineCard } from "./RoutineCard";
 import { RoutineEditor } from "./RoutineEditor";
 import { draftFromRoutine, displayDayLabel } from "@/lib/routines/routineDayModel";
 import type { SaveResult } from "@/lib/routines/saveRoutine";
-import { ACCENT, DANGER, GLASS, MOTION, RADIUS, SCRIM, SPACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
+import { ACCENT, DANGER, GLASS, MOTION, RADIUS, SCRIM, SPACE, SURFACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
+
+const LazyCronosBottomSheet = lazy(() =>
+  import("@/components/coach/CronosBottomSheet").then((m) => ({ default: m.CronosBottomSheet })),
+);
 import { hapticLight } from "@/lib/haptics";
 import { ROUTINES_UI_LABELS, translateBodyPart, translateTarget } from "@/lib/i18n";
 import { coachEcosystemService, sanitizeCoachName } from "@/lib/coach/coachEcosystemService";
@@ -79,6 +83,7 @@ export function RoutinesPage() {
   const [advancedMode] = useAdvancedMode();
   const [simpleQuickOpen, setSimpleQuickOpen] = useState(false);
   const [biomechanicsOpen, setBiomechanicsOpen] = useState(false);
+  const [coachOpen, setCoachOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const qrMachineParam = searchParams.get("machine");
   const [machinesAtlasOpen, setMachinesAtlasOpen] = useState(() => Boolean(qrMachineParam));
@@ -569,31 +574,41 @@ export function RoutinesPage() {
             >
               {ROUTINES_UI_LABELS.title}
             </h1>
-            <button
-              type="button"
-              onClick={() => {
-                hapticLight();
-                openNew();
-              }}
-              aria-label={ROUTINES_UI_LABELS.newRoutine}
-              className="transition-transform duration-150 active:scale-95"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: MOTION.minTouchTarget,
-                height: MOTION.minTouchTarget,
-                borderRadius: RADIUS.pill,
-                border: "1px solid rgba(255, 255, 255, 0.12)",
-                background: "#141416",
-                boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.06)",
-                color: TEXT.primary,
-                cursor: "pointer",
-                flexShrink: 0,
-              }}
-            >
-              <Plus size={20} strokeWidth={2.25} aria-hidden="true" />
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticLight();
+                  setCoachOpen(true);
+                }}
+                aria-label="Abrir Cronos Intelligence"
+                title="Cronos Intelligence"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+                style={{
+                  borderColor: GLASS.border,
+                  backgroundColor: SURFACE.l1,
+                  color: ACCENT.base,
+                }}
+              >
+                <Sparkles size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticLight();
+                  openNew();
+                }}
+                aria-label={ROUTINES_UI_LABELS.newRoutine}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+                style={{
+                  borderColor: GLASS.border,
+                  backgroundColor: SURFACE.l1,
+                  color: TEXT.primary,
+                }}
+              >
+                <Plus size={20} strokeWidth={2.25} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </header>
       )}
@@ -1118,6 +1133,15 @@ export function RoutinesPage() {
         ownerName={profile?.display_name || "Atleta Cronos"}
         onClose={() => setSharingRoutine(null)}
       />
+      {coachOpen && (
+        <Suspense fallback={null}>
+          <LazyCronosBottomSheet
+            open={coachOpen}
+            onClose={() => setCoachOpen(false)}
+            userId={userId}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

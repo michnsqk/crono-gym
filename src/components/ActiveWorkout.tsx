@@ -218,21 +218,21 @@ function SessionHeader({
       style={{
         position: "sticky",
         top: 0,
-        zIndex: 40,
+        zIndex: Z_INDEX.sticky,
         width: "100%",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         gap: 8,
         padding: `calc(10px + env(safe-area-inset-top, 0px)) 12px 10px 12px`,
-        background: "rgba(0, 0, 0, 0.85)",
-        backdropFilter: "blur(20px)",
-        WebkitBackdropFilter: "blur(20px)",
-        borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+        background: SCRIM.overlay,
+        backdropFilter: GLASS.blurMedium,
+        WebkitBackdropFilter: GLASS.blurMedium,
+        borderBottom: `1px solid ${GLASS.border}`,
       }}
     >
-      {/* Left: Live Timer Capsule + Progress Text */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+      {/* Left: Live Timer Capsule */}
+      <div className="flex shrink-0 items-center gap-2">
         {startedAt && (
           <div
             style={{
@@ -240,9 +240,9 @@ function SessionHeader({
               alignItems: "center",
               gap: 6,
               padding: "5px 9px",
-              borderRadius: 9999,
-              background: "rgba(48, 209, 88, 0.15)",
-              border: "1px solid rgba(48, 209, 88, 0.3)",
+              borderRadius: RADIUS.pill,
+              backgroundColor: STATUS.success.muted,
+              border: `1px solid ${STATUS.success.border}`,
             }}
           >
             <span
@@ -251,38 +251,29 @@ function SessionHeader({
                 width: 8,
                 height: 8,
                 borderRadius: "50%",
-                background: "#30D158",
+                backgroundColor: STATUS.success.base,
               }}
               aria-hidden="true"
             />
             <span
-              style={{
-                fontFamily: TYPE.mono.font,
-                fontSize: TYPE.caption.size,
-                fontWeight: 600,
-                fontVariantNumeric: "tabular-nums",
-                color: "#30D158",
-                whiteSpace: "nowrap",
-              }}
+              className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap"
+              style={{ color: STATUS.success.text }}
             >
               {elapsedStr}
             </span>
           </div>
         )}
+      </div>
+
+      {/* Center: Compact exercise counter + superset badge with safe px-2 spacing */}
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2">
         {exerciseLabel && (
-          <div
-            style={{
-              fontSize: "11px",
-              fontWeight: 600,
-              fontFamily: TYPE.mono.font,
-              fontVariantNumeric: "tabular-nums",
-              color: TEXT.secondary,
-              whiteSpace: "nowrap",
-              flexShrink: 0,
-            }}
+          <span
+            className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap"
+            style={{ color: TEXT.secondary }}
           >
             {exerciseLabel}
-          </div>
+          </span>
         )}
         {superset && (
           <SupersetBadge
@@ -295,19 +286,14 @@ function SessionHeader({
       </div>
 
       {/* Right: Settings + Terminar Button */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+      <div className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
           aria-label={GEAR}
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
           style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 36,
-            height: 36,
-            borderRadius: RADIUS.round,
-            border: `1px solid ${GLASS.border}`,
-            background: "rgba(255, 255, 255, 0.05)",
+            borderColor: GLASS.border,
+            backgroundColor: SURFACE.l2,
             color: TEXT.secondary,
             cursor: "pointer",
           }}
@@ -320,21 +306,16 @@ function SessionHeader({
             variant="ghost"
             onClick={onTerminate}
             aria-label="Terminar entrenamiento"
-          style={{
-            height: 36,
-            minHeight: 36,
-            minWidth: 36,
-            padding: "0 12px",
-            borderRadius: 9999,
-            background: "rgba(255, 59, 48, 0.12)",
-            color: ACCENT.text,
-            border: `1px solid ${ACCENT.border}`,
-            fontSize: "13px",
-            fontWeight: 600,
-          }}
-        >
-          Terminar
-        </GlassButton>
+            className="h-11 rounded-full px-3 text-xs font-semibold"
+            style={{
+              minHeight: MOTION.minTouchTarget,
+              background: ACCENT.subtle,
+              color: ACCENT.text,
+              border: `1px solid ${ACCENT.border}`,
+            }}
+          >
+            Terminar
+          </GlassButton>
         )}
       </div>
     </header>
@@ -1816,7 +1797,7 @@ export function ActiveWorkout({
         <>
           <SessionHeader
             exerciseLabel={
-              selectedIndex >= 0 ? `Ejercicio ${selectedIndex + 1} de ${items.length}` : ""
+              selectedIndex >= 0 ? `${selectedIndex + 1} / ${items.length}` : ""
             }
             superset={selectedSuperset}
             startedAt={session?.startedAt ?? null}
@@ -1943,6 +1924,7 @@ export function ActiveWorkout({
                   });
                 }}
                 onReportMachine={() => setMachineReportOpen((prev) => !prev)}
+                onOpenEdgePose={() => setEdgePoseOpen(true)}
                 compactGif={compactGif}
                 onToggleCompactGif={() => setCompactGif((prev) => !prev)}
                 cues={selected.exercise.instructions}

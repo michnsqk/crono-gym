@@ -227,9 +227,7 @@ function kindChip(n: number, _label: string): HTMLElement {
 }
 
 function removeButton(n: number): HTMLElement {
-  fireEvent.click(kindChip(n, SET_TYPE_LABELS.normal));
-  const dialog = screen.getByRole("dialog", { name: "Selector de tipo de serie" });
-  return within(dialog).getByLabelText(`Eliminar serie ${n}`);
+  return within(setRow(n)).getByLabelText(`Eliminar serie ${n}`);
 }
 
 function completeButton(n: number): HTMLElement {
@@ -696,7 +694,7 @@ describe("ActiveWorkout draft persistence", () => {
     );
     fireEvent.click(screen.getByText("Recuperar"));
 
-    await waitFor(() => expect(screen.getByText("Ejercicio 2 de 2")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("2 / 2")).toBeTruthy());
     expect(screen.getByText("Press de banca")).toBeTruthy();
 
     await waitFor(() => expect(vi.mocked(saveDraft)).toHaveBeenCalled());
@@ -798,13 +796,11 @@ describe("ActiveWorkout previous session", () => {
     expect(screen.getByText(/^Ant: 220.5×5/)).toBeTruthy();
   });
 
-  it("can fill a set from the previous values via the set contextual menu", () => {
+  it("can fill a set from the previous values via the set previous-performance button", () => {
     globalThis.__cronosPerformance = trained;
     renderWorkout();
-    fireEvent.click(kindChip(1, SET_TYPE_LABELS.normal));
-    const dialog = screen.getByRole("dialog", { name: "Selector de tipo de serie" });
     fireEvent.click(
-      within(dialog).getByRole("button", {
+      within(setRow(1)).getByRole("button", {
         name: /Rellenar con valores anteriores:/,
       }),
     );
@@ -873,16 +869,16 @@ describe("ActiveWorkout layout", () => {
     ).toBeTruthy();
   });
 
-  it("keeps the exercise dock compact with 3 primary actions and opens secondary tools in an iOS sheet", () => {
+  it("keeps the exercise dock compact with 3 primary actions + Más and opens secondary tools in an iOS sheet", () => {
     renderWorkout();
 
     const dock = screen.getByRole("toolbar", { name: "Acciones del ejercicio" });
     const dockButtons = within(dock).getAllByRole("button");
-    expect(dockButtons).toHaveLength(3);
+    expect(dockButtons).toHaveLength(4);
     expect(dock.textContent).toContain("/ 3 series");
-    expect(dock.className).toContain("rounded-full");
+    expect(within(dock).getByRole("button", { name: "Tutorial" })).toBeTruthy();
+    expect(within(dock).getByRole("button", { name: "Reemplazar" })).toBeTruthy();
     expect(within(dock).getByRole("button", { name: /Ajustar descanso/ })).toBeTruthy();
-    expect(within(dock).getByRole("button", { name: "Calculadora de discos" })).toBeTruthy();
     const moreBtn = within(dock).getByRole("button", { name: "Más herramientas" });
     expect(moreBtn).toBeTruthy();
 
@@ -890,17 +886,16 @@ describe("ActiveWorkout layout", () => {
     expect(screen.queryByRole("dialog", { name: "Herramientas del ejercicio" })).toBeNull();
     fireEvent.click(moreBtn);
     const toolsSheet = screen.getByRole("dialog", { name: "Herramientas del ejercicio" });
-    expect(within(toolsSheet).getByRole("button", { name: "Demo" })).toBeTruthy();
-    expect(within(toolsSheet).getByRole("button", { name: "Avance" })).toBeTruthy();
-    expect(within(toolsSheet).getByRole("button", { name: "Cambiar" })).toBeTruthy();
     expect(within(toolsSheet).getByRole("button", { name: "+ Calentamiento (W)" })).toBeTruthy();
-    expect(within(toolsSheet).getByRole("button", { name: "Postura / Agarre" })).toBeTruthy();
+    expect(within(toolsSheet).getByRole("button", { name: "Calculadora de discos" })).toBeTruthy();
+    expect(within(toolsSheet).getByRole("button", { name: "Postura IA" })).toBeTruthy();
     expect(
       within(toolsSheet).getByRole("button", { name: SET_LOGGER_LABELS.guideAriaLabel }),
     ).toBeTruthy();
     expect(
       within(toolsSheet).getByRole("button", { name: "Pedir Spot o ayuda al coach en piso" }),
     ).toBeTruthy();
+    expect(within(toolsSheet).getByRole("button", { name: "Notas de Sesión" })).toBeTruthy();
     expect(
       within(toolsSheet).getByRole("button", { name: "Reportar falla en esta máquina" }),
     ).toBeTruthy();
@@ -918,42 +913,24 @@ describe("ActiveWorkout layout", () => {
     expect(screen.getByText(SET_TYPE_GUIDES.warmup)).toBeTruthy();
   });
 
-  it("keeps each set row on 1 clean line and places RPE + delete inside the # contextual sheet", () => {
+  it("keeps each set row clean without inline Discos button and exposes RPE + Eliminar serie", () => {
     renderWorkout();
 
-    // No repeated per-set Discos, RPE or delete buttons inline on each row
     const row1 = setRow(1);
     expect(within(row1).queryByRole("button", { name: /Calcular discos/i })).toBeNull();
-    expect(within(row1).queryByRole("button", { name: /Eliminar serie/i })).toBeNull();
-    expect(within(row1).getAllByRole("button")).toHaveLength(2); // # badge + ✓ check
-
-    // Tapping # opens contextual menu with RPE options and Eliminar serie
-    fireEvent.click(kindChip(1, SET_TYPE_LABELS.normal));
-    const dialog = screen.getByRole("dialog", { name: "Selector de tipo de serie" });
-    const rpe8 = within(dialog).getByRole("button", { name: "RPE 8 serie 1" });
-    fireEvent.click(rpe8);
-    expect(rpe8.getAttribute("aria-pressed")).toBe("true");
-    expect(within(dialog).getByRole("button", { name: "Eliminar serie 1" })).toBeTruthy();
+    expect(within(row1).getByRole("button", { name: /RPE serie 1/i })).toBeTruthy();
+    expect(within(row1).getByRole("button", { name: "Eliminar serie 1" })).toBeTruthy();
   });
 
-  it("renders PreWorkoutCheckinCard as a collapsed 1-line banner and opens the sheet on demand", () => {
+  it("renders PreWorkoutCheckinCard with readiness inputs and allows dismissing it", () => {
     renderWorkout();
 
-    // Collapsed 1-line banner instead of the giant expanded form
-    expect(screen.getByLabelText("Banner de check-in rápido")).toBeTruthy();
-    expect(screen.queryByRole("dialog", { name: "Check-in rápido pre-entreno" })).toBeNull();
-    expect(screen.queryByText("Energía (1–5)")).toBeNull();
+    const card = screen.getByLabelText("Check-in rápido pre-entreno");
+    expect(card).toBeTruthy();
+    expect(within(card).getByText("Energía (1–5)")).toBeTruthy();
 
-    // Tapping opens the quick check-in iOS sheet
-    fireEvent.click(screen.getByRole("button", { name: "Abrir check-in rápido de 5 segundos" }));
-    const sheet = screen.getByRole("dialog", { name: "Check-in rápido pre-entreno" });
-    expect(within(sheet).getByText("Energía (1–5)")).toBeTruthy();
-
-    // Closing returns to the banner and Omitir hides it completely
-    fireEvent.click(within(sheet).getByRole("button", { name: "Cerrar check-in" }));
-    expect(screen.queryByRole("dialog", { name: "Check-in rápido pre-entreno" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Omitir check-in previo" }));
-    expect(screen.queryByLabelText("Banner de check-in rápido")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Omitir check-in previo" }));
+    expect(screen.queryByLabelText("Check-in rápido pre-entreno")).toBeNull();
   });
 
   it("collapses the recommendation to one line once the load is applied", () => {
@@ -987,10 +964,6 @@ describe("ActiveWorkout colour hygiene", () => {
     fireEvent.click(screen.getByRole("button", { name: "Más herramientas" }));
     expect(classNames(container)).not.toMatch(/(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i);
     fireEvent.click(screen.getByRole("button", { name: "Cerrar herramientas" }));
-
-    // Open Check-in sheet and re-check
-    fireEvent.click(screen.getByRole("button", { name: "Abrir check-in rápido de 5 segundos" }));
-    expect(classNames(container)).not.toMatch(/(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i);
   });
 
   it("leaves only the neutral ramp as a colour utility", () => {
@@ -1052,37 +1025,37 @@ describe("ActiveWorkout supersets", () => {
 
   it("moves on to the partner when a set is completed", () => {
     renderWorkout(superset());
-    expect(screen.getByText("Ejercicio 1 de 2")).toBeTruthy();
+    expect(screen.getByText("1 / 2")).toBeTruthy();
 
     fireEvent.click(completeButton(1));
 
     // The strip moves by itself: looking up the partner is work the athlete
     // should not have to do in the middle of a rest.
-    expect(screen.getByText("Ejercicio 2 de 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
   });
 
   it("comes back around to the first exercise of the group", () => {
     renderWorkout(superset());
 
     fireEvent.click(completeButton(1));
-    expect(screen.getByText("Ejercicio 2 de 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
 
     // A superset is a rotation, and the rotation is what makes the two
     // exercises alternate instead of run one after the other.
     fireEvent.click(completeButton(1));
-    expect(screen.getByText("Ejercicio 1 de 2")).toBeTruthy();
+    expect(screen.getByText("1 / 2")).toBeTruthy();
   });
 
   it("stays put when the partner has no work left", () => {
     renderWorkout(superset(1, 1));
 
     fireEvent.click(completeButton(1));
-    expect(screen.getByText("Ejercicio 2 de 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
 
     // The first exercise is finished, so the rotation has nowhere left to go:
     // moving on would send the athlete back to an exercise they completed.
     fireEvent.click(completeButton(1));
-    expect(screen.getByText("Ejercicio 2 de 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
   });
 
   it("stays put when the exercise is not in a group", () => {
@@ -1095,7 +1068,7 @@ describe("ActiveWorkout supersets", () => {
 
     // Nothing here says "these two go together", so the session does not
     // pretend that they do.
-    expect(screen.getByText("Ejercicio 1 de 2")).toBeTruthy();
+    expect(screen.getByText("1 / 2")).toBeTruthy();
   });
 
   it("names the group in the header, where the athlete is looking", () => {
@@ -1121,14 +1094,14 @@ describe("ActiveWorkout supersets", () => {
   });
 });
 
-describe("compact set footer and live PR pill", () => {
-  it("omits the 4-button quick-adjust bar, keeps + Agregar serie + subtle Igualar anterior, and shows Nuevo PR badge", () => {
+describe("1-hand quick-adjust bar and live PR pill", () => {
+  it("renders 1-hand quick-adjust bar, + Agregar serie, Igualar anterior, and shows Nuevo PR badge", () => {
     globalThis.__cronosPerformance = {
       squat: { ...EMPTY_PERFORMANCE, bestSet: { weight: 80, reps: 6, rpe: 8, is_warmup: false } },
     };
     renderWorkout(planned(null, 2));
 
-    expect(screen.queryByRole("group", { name: "Ajuste rápido a una mano" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Ajuste rápido a una mano" })).toBeTruthy();
     expect(addSetButton()).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Igualar anterior" }));

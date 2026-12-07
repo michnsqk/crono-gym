@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   Award,
@@ -11,15 +12,17 @@ import {
   Info,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Pin,
   Play,
   Plus,
   RefreshCw,
   Shield,
   Target,
+  X,
 } from "lucide-react";
 import type { EquipmentEntry } from "@/data/equipmentCatalog";
-import { ACCENT, GLASS, SURFACE, TEXT, TYPE } from "@/design/tokens";
+import { ACCENT, GLASS, SCRIM, SURFACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
 import { SET_LOGGER_LABELS } from "@/lib/i18n";
 import { resolveMedia } from "@/lib/media/mediaResolver";
 import { useMediaSrc } from "@/lib/media/useMediaSrc";
@@ -62,6 +65,7 @@ export interface ExerciseStageProps {
   onOpenPlates?: () => void;
   onRequestSpot?: () => void;
   onReportMachine?: () => void;
+  onOpenEdgePose?: () => void;
   compactGif?: boolean;
   onToggleCompactGif?: () => void;
   cues?: readonly string[];
@@ -94,6 +98,7 @@ export function ExerciseStage({
   onOpenPlates,
   onRequestSpot,
   onReportMachine,
+  onOpenEdgePose,
   compactGif = false,
   onToggleCompactGif,
   cues,
@@ -101,6 +106,7 @@ export function ExerciseStage({
   onChangeStationNote,
   stationNoteSyncState = "idle",
 }: ExerciseStageProps) {
+  const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
   const media = resolveMedia("exercise-gif", exercise.id, exercise.gif_url);
   const { src, failed, onLoad, onError } = useMediaSrc(media);
   const cleanLocation = cleanEquipmentLabel(locationLabel);
@@ -306,9 +312,9 @@ export function ExerciseStage({
         </div>
       )}
       {!compactGif && topCues.length > 0 && (
-        <ul className="w-full space-y-0.5 px-2 text-left text-xs" style={{ color: TEXT.secondary }}>
+        <ul className="w-full space-y-1 px-2 text-left text-xs" style={{ color: TEXT.secondary }}>
           {topCues.map((cue, idx) => (
-            <li key={idx} className="truncate">
+            <li key={idx} className="whitespace-normal leading-snug">
               • {cue}
             </li>
           ))}
@@ -359,94 +365,175 @@ export function ExerciseStage({
         </div>
       )}
 
-      {/* Unified Apple HIG dock: primary 3-up row (Tutorial | Notas | Reemplazar) + wrapped secondary pills, zero scrollbar */}
+      {/* Barra limpia: 3 acciones principales (Tutorial | Reemplazar | Descanso) + botón Más ••• */}
       <div
-        className="flex w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/10 p-1.5"
-        style={{ backgroundColor: "rgb(28, 28, 30)" }}
+        role="toolbar"
+        aria-label="Acciones del ejercicio"
+        className="flex w-full items-center gap-1.5 rounded-2xl border p-1.5"
+        style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
       >
         <span className="sr-only">
           {completedSets} / {totalSets} series
         </span>
         <PrimaryDockButton
-          label="Demo"
+          label="Tutorial"
           onClick={onDemo ?? (() => {})}
           icon={<Play size={14} strokeWidth={2} aria-hidden="true" />}
         >
           Tutorial
         </PrimaryDockButton>
         <PrimaryDockButton
-          label="Avance"
-          onClick={onAdvance ?? (() => {})}
-          icon={<Target size={14} strokeWidth={2} aria-hidden="true" />}
-        >
-          Notas
-        </PrimaryDockButton>
-        <PrimaryDockButton
-          label="Cambiar"
+          label="Reemplazar"
           onClick={onChangeExercise}
           icon={<ArrowRight size={14} strokeWidth={2} aria-hidden="true" />}
         >
           Reemplazar
         </PrimaryDockButton>
-        <DockButton
-          label="Ajustar"
+        <PrimaryDockButton
+          label={`Ajustar descanso (${formatClock(restSeconds)})`}
           onClick={onAdjustRest}
           icon={<RefreshCw size={13} strokeWidth={2} aria-hidden="true" />}
         >
           <span className="font-mono tabular-nums">{formatClock(restSeconds)}</span>
-        </DockButton>
-        <DockButton
-          label="+ Calentamiento (W)"
-          onClick={onAddWarmup}
-          icon={<Plus size={13} strokeWidth={2} aria-hidden="true" />}
+        </PrimaryDockButton>
+        <button
+          type="button"
+          aria-label="Más herramientas"
+          onClick={() => setToolsSheetOpen(true)}
+          className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+          style={{
+            backgroundColor: SURFACE.l2,
+            borderColor: GLASS.border,
+            color: TEXT.primary,
+          }}
         >
-          Calentamiento
-        </DockButton>
-        {onOpenPlates && (
-          <DockButton
-            label="Calculadora de discos"
-            onClick={onOpenPlates}
-            icon={<Disc size={13} strokeWidth={2} aria-hidden="true" />}
-          >
-            Discos
-          </DockButton>
-        )}
-        <DockButton
-          label="Postura / Agarre"
-          onClick={onOpenBiomechanics ?? (() => {})}
-          icon={<Compass size={13} strokeWidth={2} aria-hidden="true" />}
-        >
-          Postura
-        </DockButton>
-        {totalSets > 0 && (
-          <DockButton
-            label={SET_LOGGER_LABELS.guideAriaLabel}
-            active={guidesOpen}
-            onClick={onToggleGuides}
-            icon={<Info size={13} strokeWidth={2} aria-hidden="true" />}
-          >
-            Guía
-          </DockButton>
-        )}
-        {onRequestSpot && (
-          <DockButton
-            label="Pedir Spot o ayuda al coach en piso"
-            onClick={onRequestSpot}
-            icon={<Bell size={13} strokeWidth={2} aria-hidden="true" />}
-          >
-            Spot
-          </DockButton>
-        )}
-        {onReportMachine && (
-          <DockButton
-            label="Reportar falla en esta máquina"
-            onClick={onReportMachine}
-            icon={<AlertTriangle size={13} strokeWidth={2} aria-hidden="true" />}
-          >
-            Reportar falla
-          </DockButton>
-        )}
+          <MoreHorizontal size={15} aria-hidden="true" />
+          <span>Más</span>
+        </button>
       </div>
+
+      {toolsSheetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Herramientas del ejercicio"
+          className="fixed inset-0 flex items-end justify-center p-4"
+          style={{ zIndex: Z_INDEX.modal, backgroundColor: SCRIM.modal }}
+          onClick={() => setToolsSheetOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-3 rounded-3xl border p-4 shadow-2xl"
+            style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.borderStrong }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold" style={{ color: TEXT.primary }}>
+                Herramientas · {displayName}
+              </h3>
+              <button
+                type="button"
+                aria-label="Cerrar herramientas"
+                onClick={() => setToolsSheetOpen(false)}
+                className="flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-[0.98]"
+                style={{
+                  backgroundColor: SURFACE.l2,
+                  borderColor: GLASS.border,
+                  color: TEXT.primary,
+                }}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <SheetActionButton
+                label="+ Calentamiento"
+                ariaLabel="+ Calentamiento (W)"
+                icon={<Plus size={15} aria-hidden="true" />}
+                onClick={() => {
+                  onAddWarmup();
+                  setToolsSheetOpen(false);
+                }}
+              />
+              {onOpenPlates && (
+                <SheetActionButton
+                  label="Calculadora de Discos"
+                  ariaLabel="Calculadora de discos"
+                  icon={<Disc size={15} aria-hidden="true" />}
+                  onClick={() => {
+                    onOpenPlates();
+                    setToolsSheetOpen(false);
+                  }}
+                />
+              )}
+              <SheetActionButton
+                label="Postura IA"
+                ariaLabel="Postura IA"
+                icon={<Activity size={15} aria-hidden="true" />}
+                onClick={() => {
+                  setToolsSheetOpen(false);
+                  if (onOpenEdgePose) onOpenEdgePose();
+                  else onOpenBiomechanics?.();
+                }}
+              />
+              <SheetActionButton
+                label="Guía de Máquina"
+                ariaLabel={SET_LOGGER_LABELS.guideAriaLabel}
+                active={guidesOpen}
+                icon={<Info size={15} aria-hidden="true" />}
+                onClick={() => {
+                  onToggleGuides();
+                  setToolsSheetOpen(false);
+                }}
+              />
+              {onOpenBiomechanics && (
+                <SheetActionButton
+                  label="Agarre / Biomecánica"
+                  ariaLabel="Postura / Agarre"
+                  icon={<Compass size={15} aria-hidden="true" />}
+                  onClick={() => {
+                    onOpenBiomechanics();
+                    setToolsSheetOpen(false);
+                  }}
+                />
+              )}
+              {onAdvance && (
+                <SheetActionButton
+                  label="Notas de Sesión"
+                  ariaLabel="Notas de Sesión"
+                  icon={<Target size={15} aria-hidden="true" />}
+                  onClick={() => {
+                    onAdvance();
+                    setToolsSheetOpen(false);
+                  }}
+                />
+              )}
+              {onRequestSpot && (
+                <SheetActionButton
+                  label="Pedir Spotter"
+                  ariaLabel="Pedir Spot o ayuda al coach en piso"
+                  icon={<Bell size={15} aria-hidden="true" />}
+                  onClick={() => {
+                    onRequestSpot();
+                    setToolsSheetOpen(false);
+                  }}
+                />
+              )}
+              {onReportMachine && (
+                <SheetActionButton
+                  label="Reportar Falla"
+                  ariaLabel="Reportar falla en esta máquina"
+                  icon={<AlertTriangle size={15} aria-hidden="true" />}
+                  onClick={() => {
+                    onReportMachine();
+                    setToolsSheetOpen(false);
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -468,46 +555,51 @@ function PrimaryDockButton({
       aria-label={label}
       onClick={onClick}
       title={label}
-      className="flex h-11 flex-[1_1_30%] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-xs font-medium text-white transition-transform duration-150 active:scale-[0.98]"
-      style={{ backgroundColor: "rgb(44, 44, 46)" }}
+      className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-2 text-xs font-medium transition-transform active:scale-[0.98]"
+      style={{
+        backgroundColor: SURFACE.l2,
+        borderColor: GLASS.border,
+        color: TEXT.primary,
+      }}
     >
       <span aria-hidden="true" className="flex shrink-0 items-center">
         {icon}
       </span>
-      <span>{children}</span>
+      <span className="truncate">{children}</span>
     </button>
   );
 }
 
-function DockButton({
+function SheetActionButton({
   label,
+  ariaLabel,
   icon,
-  onClick,
   active = false,
-  children,
+  onClick,
 }: {
   label: string;
+  ariaLabel: string;
   icon: JSX.Element;
-  onClick: () => void;
   active?: boolean;
-  children: ReactNode;
+  onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      aria-label={label}
+      aria-label={ariaLabel}
       aria-pressed={active || undefined}
       onClick={onClick}
-      title={label}
-      className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 px-2.5 text-xs font-medium transition-transform duration-150 active:scale-[0.98] ${
-        active ? "bg-white/15 text-white" : "text-neutral-200"
-      }`}
-      style={active ? undefined : { backgroundColor: "rgb(28, 28, 30)" }}
+      className="flex h-11 items-center gap-2 rounded-xl border px-3 text-left text-xs font-semibold transition-transform active:scale-[0.98]"
+      style={{
+        backgroundColor: active ? ACCENT.subtle : SURFACE.l2,
+        borderColor: active ? ACCENT.border : GLASS.border,
+        color: TEXT.primary,
+      }}
     >
-      <span aria-hidden="true" className="flex shrink-0 items-center">
+      <span aria-hidden="true" className="flex shrink-0 items-center" style={{ color: ACCENT.text }}>
         {icon}
       </span>
-      {children}
+      <span className="truncate">{label}</span>
     </button>
   );
 }

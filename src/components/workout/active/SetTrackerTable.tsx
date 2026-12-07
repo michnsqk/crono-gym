@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, Disc, Sparkles, Trash2 } from "lucide-react";
+import { Check, Sparkles, Trash2 } from "lucide-react";
 import type { SetEntry } from "@/lib/workout/types";
 import type { OverloadTarget } from "@/lib/overload";
 import { GLASS, SCRIM, STATUS, SURFACE, TEXT, TYPE, Z_INDEX } from "@/design/tokens";
@@ -95,7 +95,7 @@ export function SetTrackerTable({
   onChange,
   onRemove,
   onFillFromPrevious,
-  onOpenPlates,
+  onOpenPlates: _onOpenPlates,
   canRemove = false,
   totalSets = 1,
   isActiveSet = false,
@@ -497,9 +497,9 @@ export function SetTrackerTable({
           <button
             type="button"
             aria-label={`RPE serie ${setNumber}: ${entry.rpe || "—"}`}
-            className="rounded-lg px-2 py-1 font-mono text-[11px] tabular-nums transition-transform duration-150 active:scale-[0.98]"
+            className="rounded-lg px-2 py-1 font-mono text-[11px] tabular-nums transition-transform active:scale-[0.98]"
             style={{
-              background: "rgba(255, 255, 255, 0.05)",
+              backgroundColor: SURFACE.l2,
               border: `1px solid ${GLASS.border}`,
               color: TEXT.tertiary,
               cursor: "pointer",
@@ -507,33 +507,15 @@ export function SetTrackerTable({
           >
             RPE {entry.rpe || "—"}
           </button>
-          {onOpenPlates && (
-            <button
-              type="button"
-              onClick={() => onOpenPlates(index, entry.weight)}
-              aria-label={`Calcular discos serie ${setNumber}`}
-              title="Calcular discos por lado"
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition-transform duration-150 active:scale-[0.98]"
-              style={{
-                background: "rgba(255, 255, 255, 0.05)",
-                border: `1px solid ${GLASS.border}`,
-                color: TEXT.secondary,
-                cursor: "pointer",
-              }}
-            >
-              <Disc size={11} strokeWidth={2} aria-hidden="true" />
-              <span>Discos</span>
-            </button>
-          )}
           {canRemove && totalSets > 1 && (
             <button
               type="button"
               onClick={handleRemove}
               aria-label={`Eliminar serie ${setNumber}`}
               title={`Eliminar serie ${setNumber}`}
-              className="inline-flex items-center justify-center rounded-lg p-1.5 text-neutral-400 transition-transform duration-150 active:scale-[0.98]"
+              className="inline-flex items-center justify-center rounded-lg p-1.5 text-neutral-400 transition-transform active:scale-[0.98]"
               style={{
-                background: "rgba(255, 255, 255, 0.04)",
+                backgroundColor: SURFACE.l2,
                 border: `1px solid ${GLASS.border}`,
                 cursor: "pointer",
               }}
