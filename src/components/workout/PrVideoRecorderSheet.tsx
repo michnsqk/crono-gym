@@ -6,9 +6,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Download, Share2, Square, Video, X } from "lucide-react";
+import { Camera, Download, Send, Share2, Square, Upload, Video, X } from "lucide-react";
 import { ACCENT, GLASS, SCRIM, STATUS, SURFACE, TEXT, Z_INDEX } from "@/design/tokens";
 import { hapticMedium, hapticSuccess } from "@/lib/pwa/haptics";
+import { submitTechniqueVideoReview } from "@/services/techniqueReviewService";
 
 export interface PrVideoRecorderSheetProps {
   isOpen: boolean;
@@ -17,6 +18,10 @@ export interface PrVideoRecorderSheetProps {
   repsLabel: string;
   rpeLabel?: string | null;
   e1rmKg?: number | null;
+  userId?: string | null;
+  exerciseId?: string;
+  weightKg?: number | null;
+  reps?: number | null;
   onClose: () => void;
 }
 
@@ -27,6 +32,10 @@ export function PrVideoRecorderSheet({
   repsLabel,
   rpeLabel,
   e1rmKg,
+  userId,
+  exerciseId,
+  weightKg,
+  reps,
   onClose,
 }: PrVideoRecorderSheetProps) {
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
@@ -41,6 +50,9 @@ export function PrVideoRecorderSheet({
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [sendingCoach, setSendingCoach] = useState(false);
+  const [coachSentMsg, setCoachSentMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const stopHardware = useCallback(() => {
     if (rafRef.current !== null) {
@@ -226,6 +238,52 @@ export function PrVideoRecorderSheet({
     link.click();
   };
 
+  const handleSelectVideoFile = (file: File | undefined) => {
+    if (!file) return;
+    if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+    setRecordedBlob(file);
+    setRecordedUrl(URL.createObjectURL(file));
+    setCoachSentMsg(null);
+    setErrorMsg(null);
+  };
+
+  const handleSendToCoach = async () => {
+    if (!recordedBlob || !userId) {
+      setErrorMsg("Inicia sesión para enviar tu video a revisión técnica del coach.");
+      return;
+    }
+    setSendingCoach(true);
+    setCoachSentMsg(null);
+    const parsedWeight =
+      typeof weightKg === "number" && Number.isFinite(weightKg)
+        ? weightKg
+        : Number.parseFloat(weightLabel) || null;
+    const parsedReps =
+      typeof reps === "number" && Number.isFinite(reps)
+        ? reps
+        : Number.parseInt(repsLabel, 10) || null;
+
+    const res = await submitTechniqueVideoReview({
+      athleteId: userId,
+      exerciseId: exerciseId ?? exerciseName,
+      exerciseName,
+      videoBlob: recordedBlob,
+      weightKg: parsedWeight,
+      reps: parsedReps,
+    });
+    setSendingCoach(false);
+    if (res.ok) {
+      hapticSuccess();
+      setCoachSentMsg(
+        res.offline
+          ? "Guardado localmente · se enviará al coach al recuperar conexión."
+          : "Video enviado a la bandeja técnica de tu coach.",
+      );
+    } else {
+      setErrorMsg(res.error ?? "No se pudo enviar al coach.");
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -301,31 +359,64 @@ export function PrVideoRecorderSheet({
           </p>
         )}
 
-        <div className="flex items-center gap-2">
+        {coachSentMsg && (
+          <p
+            className="rounded-xl border px-3 py-2 text-xs font-medium"
+            style={{
+              backgroundColor: STATUS.success.muted,
+              borderColor: STATUS.success.border,
+              color: STATUS.success.text,
+            }}
+            role="status"
+          >
+            {coachSentMsg}
+          </p>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="video/*"
+          className="hidden"
+          onChange={(e) => handleSelectVideoFile(e.target.files?.[0])}
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
           {!recordedUrl ? (
-            <button
-              type="button"
-              disabled={!cameraReady && !recording}
-              onClick={recording ? stopRecording : startRecording}
-              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-transform duration-150 active:scale-[0.98] disabled:opacity-40"
-              style={{
-                backgroundColor: recording ? SURFACE.l2 : ACCENT.base,
-                color: TEXT.onAccent,
-                border: `1px solid ${recording ? GLASS.borderStrong : ACCENT.border}`,
-              }}
-            >
-              {recording ? (
-                <>
-                  <Square size={15} aria-hidden="true" />
-                  <span>Detener</span>
-                </>
-              ) : (
-                <>
-                  <Camera size={16} aria-hidden="true" />
-                  <span>Grabar serie</span>
-                </>
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={!cameraReady && !recording}
+                onClick={recording ? stopRecording : startRecording}
+                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-transform active:scale-[0.98] disabled:opacity-40"
+                style={{
+                  backgroundColor: recording ? SURFACE.l2 : ACCENT.base,
+                  color: TEXT.onAccent,
+                  border: `1px solid ${recording ? GLASS.borderStrong : ACCENT.border}`,
+                }}
+              >
+                {recording ? (
+                  <>
+                    <Square size={15} aria-hidden="true" />
+                    <span>Detener</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera size={16} aria-hidden="true" />
+                    <span>Grabar serie</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.primary }}
+              >
+                <Upload size={15} aria-hidden="true" />
+                <span>Subir clip</span>
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -334,8 +425,9 @@ export function PrVideoRecorderSheet({
                   if (recordedUrl) URL.revokeObjectURL(recordedUrl);
                   setRecordedUrl(null);
                   setRecordedBlob(null);
+                  setCoachSentMsg(null);
                 }}
-                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-transform duration-150 active:scale-[0.98]"
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-transform active:scale-[0.98]"
                 style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.primary }}
               >
                 <Camera size={15} aria-hidden="true" />
@@ -343,8 +435,22 @@ export function PrVideoRecorderSheet({
               </button>
               <button
                 type="button"
+                disabled={sendingCoach}
+                onClick={() => void handleSendToCoach()}
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-transform active:scale-[0.98] disabled:opacity-40"
+                style={{
+                  backgroundColor: SURFACE.l2,
+                  borderColor: STATUS.success.border,
+                  color: STATUS.success.text,
+                }}
+              >
+                <Send size={14} aria-hidden="true" />
+                <span>{sendingCoach ? "Enviando…" : "Enviar a Coach"}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleShareOrDownload()}
-                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-transform duration-150 active:scale-[0.98]"
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-transform active:scale-[0.98]"
                 style={{ backgroundColor: ACCENT.base, color: TEXT.onAccent }}
               >
                 {typeof navigator !== "undefined" && typeof navigator.share === "function" ? (

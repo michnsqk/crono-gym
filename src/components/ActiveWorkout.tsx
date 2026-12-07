@@ -27,6 +27,7 @@ import {
   FastForward,
   Minus,
   Video,
+  Activity,
 } from "lucide-react";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { requestFloorSpot, submitMachineReport } from "@/services/gymOperationsService";
@@ -95,6 +96,9 @@ import { RestTimer } from "./RestTimer";
 
 const LazyPrVideoRecorderSheet = lazy(() =>
   import("./workout/PrVideoRecorderSheet").then((m) => ({ default: m.PrVideoRecorderSheet })),
+);
+const LazyEdgePoseCoachSheet = lazy(() =>
+  import("./workout/EdgePoseCoachSheet").then((m) => ({ default: m.EdgePoseCoachSheet })),
 );
 import { SET_LOGGER_LABELS, UNDO_LABELS } from "../lib/i18n";
 import { toWarmupColumn } from "../lib/workout/setKind";
@@ -511,6 +515,7 @@ export function ActiveWorkout({
   const [machineReportOpen, setMachineReportOpen] = useState(false);
   const [compactGif, setCompactGif] = useState(false);
   const [prRecorderOpen, setPrRecorderOpen] = useState(false);
+  const [edgePoseOpen, setEdgePoseOpen] = useState(false);
   /** The overload modal, and the rank sheet that explains the next goal. */
   const [overloadOpen, setOverloadOpen] = useState(false);
   const [rankSheetOpen, setRankSheetOpen] = useState(false);
@@ -2378,6 +2383,21 @@ export function ActiveWorkout({
                             >
                               <Video size={16} aria-hidden="true" />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => setEdgePoseOpen(true)}
+                              aria-label="Abrir Pose AI BETA"
+                              title="Conteo de reps y postura (BETA)"
+                              className="flex h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-semibold transition-transform active:scale-[0.98]"
+                              style={{
+                                backgroundColor: SURFACE.l2,
+                                borderColor: GLASS.border,
+                                color: STATUS.warning.text,
+                              }}
+                            >
+                              <Activity size={14} aria-hidden="true" />
+                              <span>Pose</span>
+                            </button>
                           </div>
                         </div>
                       );
@@ -2465,7 +2485,24 @@ export function ActiveWorkout({
             <Suspense fallback={null}>
               <LazyPrVideoRecorderSheet
                 isOpen={prRecorderOpen}
+                userId={userId}
+                exerciseId={selected.exercise.id}
                 exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+                weightKg={
+                  Number.parseFloat(
+                    selected.sets.find((s) => !s.completed)?.weight ||
+                      selected.sets[0]?.weight ||
+                      "0",
+                  ) || null
+                }
+                reps={
+                  Number.parseInt(
+                    selected.sets.find((s) => !s.completed)?.reps ||
+                      selected.sets[0]?.reps ||
+                      "0",
+                    10,
+                  ) || null
+                }
                 weightLabel={
                   selected.sets.find((s) => !s.completed)?.weight ||
                   selected.sets[0]?.weight ||
@@ -2483,6 +2520,29 @@ export function ActiveWorkout({
                   ]?.e1rmKg ?? null
                 }
                 onClose={() => setPrRecorderOpen(false)}
+              />
+            </Suspense>
+          )}
+          {edgePoseOpen && (
+            <Suspense fallback={null}>
+              <LazyEdgePoseCoachSheet
+                isOpen={edgePoseOpen}
+                exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+                onClose={() => setEdgePoseOpen(false)}
+                onApplyReps={(detectedReps) => {
+                  const targetIdx = Math.max(
+                    0,
+                    selected.sets.findIndex((s) => !s.completed),
+                  );
+                  const existing = selected.sets[targetIdx];
+                  if (existing) {
+                    updateSet(selected.key, targetIdx, {
+                      ...existing,
+                      reps: String(detectedReps),
+                    });
+                    setNotice(`Aplicadas ${detectedReps} reps detectadas en Serie ${targetIdx + 1}.`);
+                  }
+                }}
               />
             </Suspense>
           )}

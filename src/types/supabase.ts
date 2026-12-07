@@ -1199,6 +1199,33 @@ export type Database = {
           },
         ]
       }
+      reward_points_ledger: {
+        Row: {
+          created_at: string
+          delta_points: number
+          id: string
+          reason: string
+          ref_id: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          delta_points: number
+          id?: string
+          reason: string
+          ref_id?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          delta_points?: number
+          id?: string
+          reason?: string
+          ref_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       role_audit_log: {
         Row: {
           action: string
@@ -1556,8 +1583,11 @@ export type Database = {
           created_at: string
           exercise_name: string
           id: string
+          muscle_focus: string | null
           station_label: string
           status: string
+          strength_tier: string | null
+          time_window: string | null
           user_id: string | null
         }
         Insert: {
@@ -1565,8 +1595,11 @@ export type Database = {
           created_at?: string
           exercise_name: string
           id: string
+          muscle_focus?: string | null
           station_label?: string
           status?: string
+          strength_tier?: string | null
+          time_window?: string | null
           user_id?: string | null
         }
         Update: {
@@ -1574,9 +1607,57 @@ export type Database = {
           created_at?: string
           exercise_name?: string
           id?: string
+          muscle_focus?: string | null
           station_label?: string
           status?: string
+          strength_tier?: string | null
+          time_window?: string | null
           user_id?: string | null
+        }
+        Relationships: []
+      }
+      technique_video_reviews: {
+        Row: {
+          athlete_id: string
+          coach_audio_path: string | null
+          coach_feedback: string | null
+          coach_id: string | null
+          created_at: string
+          exercise_id: string
+          exercise_name: string
+          id: string
+          reps: number | null
+          status: string
+          video_path: string
+          weight_kg: number | null
+        }
+        Insert: {
+          athlete_id: string
+          coach_audio_path?: string | null
+          coach_feedback?: string | null
+          coach_id?: string | null
+          created_at?: string
+          exercise_id: string
+          exercise_name?: string
+          id?: string
+          reps?: number | null
+          status?: string
+          video_path: string
+          weight_kg?: number | null
+        }
+        Update: {
+          athlete_id?: string
+          coach_audio_path?: string | null
+          coach_feedback?: string | null
+          coach_id?: string | null
+          created_at?: string
+          exercise_id?: string
+          exercise_name?: string
+          id?: string
+          reps?: number | null
+          status?: string
+          video_path?: string
+          weight_kg?: number | null
         }
         Relationships: []
       }
@@ -1770,6 +1851,14 @@ export type Database = {
       }
       is_coach: { Args: never; Returns: boolean }
       my_roles: { Args: never; Returns: string[] }
+      redeem_reward_points: {
+        Args: {
+          p_notes?: string
+          p_points_cost: number
+          p_product_id: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       announcement_kind: "promo" | "notice" | "event"

@@ -57,6 +57,9 @@ export interface SpotRequest {
   stationLabel: string;
   status: "pending" | "attending" | "done";
   createdAt: string;
+  timeWindow?: string | null;
+  strengthTier?: string | null;
+  muscleFocus?: string | null;
 }
 
 export interface AdminAuditEntry {
@@ -311,6 +314,9 @@ export async function requestFloorSpot(input: {
   athleteName: string;
   exerciseName: string;
   stationLabel: string;
+  timeWindow?: string;
+  strengthTier?: string;
+  muscleFocus?: string;
 }): Promise<SpotRequest> {
   const entry: SpotRequest = {
     id: `spot-${Date.now()}`,
@@ -328,6 +334,9 @@ export async function requestFloorSpot(input: {
       athlete_name: entry.athleteName,
       exercise_name: entry.exerciseName,
       station_label: entry.stationLabel,
+      time_window: entry.timeWindow ?? null,
+      strength_tier: entry.strengthTier ?? null,
+      muscle_focus: entry.muscleFocus ?? null,
       status: "pending",
     });
   } catch {
@@ -354,6 +363,9 @@ export async function listSpotRequests(): Promise<SpotRequest[]> {
         stationLabel: String(r.station_label ?? "Piso"),
         status: (r.status as SpotRequest["status"]) ?? "pending",
         createdAt: String(r.created_at ?? new Date().toISOString()),
+        timeWindow: typeof r.time_window === "string" ? r.time_window : null,
+        strengthTier: typeof r.strength_tier === "string" ? r.strength_tier : null,
+        muscleFocus: typeof r.muscle_focus === "string" ? r.muscle_focus : null,
       }));
       writeLocal(KEYS.spots, mapped);
       return mapped;

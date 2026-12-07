@@ -23,7 +23,10 @@ import {
 } from "@/services/smartGymService";
 import { LiveOccupancyCard } from "@/components/club/LiveOccupancyCard";
 import { GymPlaylistCard } from "@/components/club/GymPlaylistCard";
-import { ACCENT, STATUS, SURFACE, TEXT } from "@/design/tokens";
+import { GymBuddyCard } from "@/components/club/GymBuddyCard";
+import { RewardsMarketplaceCard } from "@/components/club/RewardsMarketplaceCard";
+import { CronosWrappedSheet } from "@/components/club/CronosWrappedSheet";
+import { ACCENT, GLASS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import { useProfile } from "@/hooks/useProfile";
 import type { ClassBookingRow, PurchaseTicketRow } from "@/types/supabase";
 
@@ -66,6 +69,7 @@ export function GymClubHubSection({
   const [bookings, setBookings] = useState<ClassBookingRow[]>([]);
   const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([]);
   const [myTickets, setMyTickets] = useState<PurchaseTicketRow[]>([]);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const [ticket, setTicket] = useState<string | null>(null);
   const [bookingMsg, setBookingMsg] = useState<string | null>(null);
 
@@ -460,6 +464,37 @@ export function GymClubHubSection({
     </section>
 
     <LiveOccupancyCard />
+    <GymBuddyCard
+      userId={userId}
+      athleteAlias={profile?.display_name || "Socio Cronos"}
+    />
+    <RewardsMarketplaceCard userId={userId} />
+    <div
+      className="flex items-center justify-between gap-3 rounded-2xl border p-4"
+      style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
+    >
+      <div className="min-w-0">
+        <p className="text-sm font-bold" style={{ color: TEXT.primary }}>
+          Cronos Wrapped Mensual
+        </p>
+        <p className="text-xs" style={{ color: TEXT.secondary }}>
+          Resumen OLED de tonelaje, equivalencias reales y récords.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => setWrappedOpen(true)}
+        className="h-11 shrink-0 rounded-xl px-4 text-xs font-semibold transition-transform active:scale-[0.98]"
+        style={{ backgroundColor: ACCENT.base, color: TEXT.onAccent }}
+      >
+        Ver Cronos Wrapped
+      </button>
+    </div>
+    <CronosWrappedSheet
+      isOpen={wrappedOpen}
+      userId={userId}
+      onClose={() => setWrappedOpen(false)}
+    />
     <GymPlaylistCard userId={userId} mode="athlete" />
     </div>
   );

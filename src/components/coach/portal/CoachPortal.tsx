@@ -16,6 +16,7 @@ import { AppleSelect } from "@/components/ui/AppleSelect";
 import { CoachAthleteSearch, type CoachAthlete } from "./CoachAthleteSearch";
 import { AthleteCRM } from "./AthleteCRM";
 import { VipRoutineBuilder } from "./VipRoutineBuilder";
+import { TechniqueReviewsInbox } from "./TechniqueReviewsInbox";
 import { getExerciseDisplayName } from "@/utils/exerciseTranslation";
 import { translateBodyPart } from "@/lib/i18n";
 import {
@@ -53,7 +54,7 @@ import { equipmentMap } from "@/data/equipmentMap";
 import { equipmentCatalog } from "@/data/equipmentCatalog";
 import { ACCENT, GLASS, STATUS, TEXT } from "@/design/tokens";
 
-type CoachTab = "clients" | "expediente" | "templates" | "exercises";
+type CoachTab = "clients" | "expediente" | "reviews" | "templates" | "exercises";
 type ExerciseRow = {
   id: string;
   name: string;
@@ -250,6 +251,7 @@ export function PortalPanel({
             [
               ["clients", "Clientes"],
               ["expediente", "Expedientes"],
+              ["reviews", "Técnica"],
               ["templates", "Plantillas"],
               ["exercises", "Ejercicios"],
             ] as const
@@ -368,6 +370,7 @@ export function PortalPanel({
           </section>
         )}
 
+        {tab === "reviews" && <TechniqueReviewsInbox coachId={userId} />}
         {tab === "templates" && (
           <TemplatesPanel
             templates={ecosystem.templates}

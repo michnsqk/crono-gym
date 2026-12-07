@@ -15,6 +15,7 @@ import { ExerciseRequestsManager } from "./sections/ExerciseRequestsManager";
 import { OperationsRoiSection } from "./sections/OperationsRoiSection";
 import { PwaQrShareCard } from "./sections/PwaQrShareCard";
 import { MachineQrDownloadCard } from "./sections/MachineQrDownloadCard";
+import { RewardsAdminSection } from "./sections/RewardsAdminSection";
 import { LiveOccupancyCard } from "@/components/club/LiveOccupancyCard";
 import { GymPlaylistCard } from "@/components/club/GymPlaylistCard";
 
@@ -25,6 +26,7 @@ const TABS = [
   ["usuarios", "Usuarios"],
   ["ejercicios", "Catálogo"],
   ["operacion", "Operación"],
+  ["recompensas", "Recompensas"],
   ["playlist", "Playlist BETA"],
   ["qr", "QR App"],
 ] as const;
@@ -142,6 +144,7 @@ export function AdminHub() {
               <OperationsRoiSection />
             </div>
           )}
+          {tab === "recompensas" && <RewardsAdminSection />}
           {tab === "playlist" && <GymPlaylistCard userId={userId} mode="admin" />}
           {tab === "qr" && (
             <div className="space-y-4">

@@ -22,14 +22,20 @@ import {
   MOTION,
   RADIUS,
   SPACE,
+  STATUS,
+  SURFACE,
   TEXT,
   TYPE,
   SCRIM,
   Z_INDEX,
 } from "../../design/tokens";
+import { supabase } from "@lib/supabase";
 import { SUMMARY_PENDING_LABELS } from "../../lib/i18n";
 import { getExerciseDisplayName } from "@/utils/exerciseTranslation";
+import { getTonnageEquivalence } from "@/lib/workout/cronosWrappedEngine";
 import { WorkoutShareStudio } from "./WorkoutShareStudio";
+
+const POST_JOINTS = ["Hombro", "Rodilla", "Espalda baja", "Muñeca", "Codo"] as const;
 
 export interface WorkoutSummaryModalProps {
   isOpen: boolean;
@@ -63,6 +69,9 @@ export function WorkoutSummaryModal({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<SummaryTab>("resumen");
+  const [postEnergy, setPostEnergy] = useState<number | null>(null);
+  const [postSleep, setPostSleep] = useState<number>(7);
+  const [postJoints, setPostJoints] = useState<string[]>([]);
   /**
    * What the athlete decided about the unchecked rows.
    *
@@ -122,6 +131,10 @@ export function WorkoutSummaryModal({
   const volumeLabel = weightUnit === "kg"
     ? `${totalVolumeKg.toFixed(1)} kg`
     : `${kgToLb(totalVolumeKg).toFixed(1)} lbs`;
+  const tonnageEquivalence = useMemo(
+    () => getTonnageEquivalence(totalVolumeKg),
+    [totalVolumeKg],
+  );
 
   const prExercises = useMemo(
     () =>
@@ -172,6 +185,41 @@ export function WorkoutSummaryModal({
         ),
       };
       await queueAndSync(payload);
+      if (postEnergy !== null || postJoints.length > 0) {
+        const checkedOn = completedAt.slice(0, 10);
+        try {
+          window.localStorage.setItem(
+            `cronos:last_post_checkin_v1:${userId}`,
+            JSON.stringify({
+              checkedOn,
+              phase: "post",
+              energy: postEnergy ?? 3,
+              sleepHours: postSleep,
+              jointDiscomfort: postJoints,
+            }),
+          );
+        } catch {
+          // Ignore storage quota failure.
+        }
+        try {
+          void Promise.resolve(
+            supabase.from("session_checkins").upsert(
+              {
+                user_id: userId,
+                checked_on: checkedOn,
+                phase: "post",
+                energy: postEnergy ?? 3,
+                sleep_hours: postSleep,
+                soreness: postEnergy !== null && postEnergy <= 2 ? 4 : 2,
+                joint_discomfort: postJoints,
+              },
+              { onConflict: "user_id,checked_on" },
+            ),
+          ).catch(() => {});
+        } catch {
+          // Fail-silent offline or mocked environments.
+        }
+      }
       setSaved(true);
       onSaved();
     } catch {
@@ -180,7 +228,7 @@ export function WorkoutSummaryModal({
     } finally {
       setSaving(false);
     }
-  }, [countedExercises, userId, routineId, startedAt, completedAt, onSaved]);
+  }, [countedExercises, userId, routineId, startedAt, completedAt, onSaved, postEnergy, postSleep, postJoints]);
 
   const shareInput = useMemo(
     () =>
@@ -483,6 +531,119 @@ export function WorkoutSummaryModal({
               </ul>
             </div>
           )}
+
+          <div
+            style={{
+              padding: SPACE.sm,
+              borderRadius: RADIUS.control,
+              border: `1px solid ${STATUS.warning.border}`,
+              background: STATUS.warning.muted,
+              color: STATUS.warning.text,
+              fontSize: TYPE.caption.size,
+              fontWeight: 600,
+            }}
+          >
+            {tonnageEquivalence.headline}
+          </div>
+
+          <div
+            aria-label="Check-in post-entreno 3 segundos"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: SPACE.xs,
+              padding: SPACE.sm,
+              borderRadius: RADIUS.card,
+              border: `1px solid ${GLASS.border}`,
+              background: SURFACE.l1,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: TYPE.caption.size, fontWeight: 700, color: TEXT.primary }}>
+                Check-in post-entreno (rápido)
+              </span>
+              <span style={{ fontSize: TYPE.caption.size, color: TEXT.tertiary }}>
+                Alimenta tu IA
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: SPACE.xs, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: TYPE.caption.size, color: TEXT.secondary }}>Energía:</span>
+              {[1, 2, 3, 4, 5].map((lvl) => {
+                const active = postEnergy === lvl;
+                return (
+                  <button
+                    key={lvl}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setPostEnergy(lvl)}
+                    style={{
+                      minWidth: MOTION.minTouchTarget,
+                      minHeight: MOTION.minTouchTarget,
+                      borderRadius: RADIUS.control,
+                      border: `1px solid ${active ? ACCENT.border : GLASS.border}`,
+                      background: active ? ACCENT.subtle : SURFACE.l2,
+                      color: active ? ACCENT.text : TEXT.primary,
+                      fontFamily: TYPE.mono.font,
+                      fontVariantNumeric: "tabular-nums",
+                      fontSize: TYPE.caption.size,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {lvl}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-pressed={postSleep <= 5}
+                onClick={() => setPostSleep((prev) => (prev <= 5 ? 7 : 5))}
+                style={{
+                  minHeight: MOTION.minTouchTarget,
+                  padding: `0 ${SPACE.sm}px`,
+                  borderRadius: RADIUS.control,
+                  border: `1px solid ${postSleep <= 5 ? STATUS.warning.border : GLASS.border}`,
+                  background: postSleep <= 5 ? STATUS.warning.muted : SURFACE.l2,
+                  color: postSleep <= 5 ? STATUS.warning.text : TEXT.secondary,
+                  fontSize: TYPE.caption.size,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                {postSleep <= 5 ? "Sueño bajo" : "Sueño OK"}
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: SPACE.xs, flexWrap: "wrap" }}>
+              {POST_JOINTS.map((joint) => {
+                const selected = postJoints.includes(joint);
+                return (
+                  <button
+                    key={joint}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() =>
+                      setPostJoints((prev) =>
+                        prev.includes(joint) ? prev.filter((j) => j !== joint) : [...prev, joint],
+                      )
+                    }
+                    style={{
+                      minHeight: MOTION.minTouchTarget,
+                      padding: `0 ${SPACE.sm}px`,
+                      borderRadius: RADIUS.pill,
+                      border: `1px solid ${selected ? STATUS.warning.border : GLASS.border}`,
+                      background: selected ? STATUS.warning.muted : SURFACE.l2,
+                      color: selected ? STATUS.warning.text : TEXT.secondary,
+                      fontSize: TYPE.caption.size,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {joint}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div
             style={{
