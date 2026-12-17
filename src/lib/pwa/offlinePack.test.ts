@@ -81,7 +81,7 @@ describe("offlinePack", () => {
       add: async (url: string) => {
         added.push(url);
       },
-      keys: async () => added.map((url) => ({ url: `https://cronogym.vercel.app${url}` })),
+      keys: async () => added.map((url) => ({ url: `https://mycronosgym.com${url}` })),
     };
 
     Object.defineProperty(window, "caches", {

@@ -2,15 +2,15 @@
   "specVersion": "1.0",
   "name": "Cronos Gym",
   "description": "Plataforma inteligente de entrenamiento de fuerza, sobrecarga progresiva y gestión de gimnasio.",
-  "url": "https://cronogym.vercel.app/",
+  "url": "https://mycronosgym.com/",
   "entries": [
     {
       "id": "cronos-gym-webapp",
       "name": "Cronos Gym Web Application",
       "description": "Seguimiento de entrenamiento, rutinas biomecánicas, rangos anatómicos y asistente Cronos IA.",
-      "url": "https://cronogym.vercel.app/",
+      "url": "https://mycronosgym.com/",
       "type": "web-application",
-      "docs": "https://cronogym.vercel.app/llms.txt"
+      "docs": "https://mycronosgym.com/llms.txt"
     }
   ]
 }

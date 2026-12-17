@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Download, FileText, QrCode, Smartphone } from "lucide-react";
 import { ACCENT, GLASS, SURFACE, TEXT } from "@/design/tokens";
+import { APP_BASE_URL } from "@/lib/appUrl";
 
-const DEFAULT_PWA_URL = "https://cronogym.vercel.app/instalar";
-const DEFAULT_CHECKIN_URL = "https://cronogym.vercel.app/checkin?gate=cronos-main";
+const DEFAULT_PWA_URL = `${APP_BASE_URL}/instalar`;
+const DEFAULT_CHECKIN_URL = `${APP_BASE_URL}/checkin?gate=cronos-main`;
 
 /** Builds a valid 1-page A4/Letter-proportioned PDF embedding a JPEG image buffer. */
 function buildSingleImagePdf(jpegBytes: Uint8Array, imgWidth: number, imgHeight: number): Blob {

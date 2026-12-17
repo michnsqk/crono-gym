@@ -1,4 +1,5 @@
 import QRCode from "qrcode";
+import { APP_BASE_URL } from "@/lib/appUrl";
 import { supabase } from "@lib/supabase";
 import type { ClassBookingRow, GymAttendanceRow } from "@/types/supabase";
 
@@ -268,9 +269,7 @@ export async function markBookingAttended(bookingId: string): Promise<boolean> {
 }
 
 export function openPrintableAttendanceQrSheet(baseOrigin?: string): void {
-  const origin =
-    baseOrigin ||
-    (typeof window !== "undefined" ? window.location.origin : "https://cronogym.vercel.app");
+  const origin = (baseOrigin || APP_BASE_URL).replace(/\/+$/, "");
   const checkinUrl = `${origin}/checkin?gate=cronos-main`;
   const popup = window.open("", "_blank");
   if (!popup) return;

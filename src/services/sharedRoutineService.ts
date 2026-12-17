@@ -1,4 +1,5 @@
 import { supabase } from "@lib/supabase";
+import { APP_BASE_URL } from "@/lib/appUrl";
 import type { RoutineWithExercises } from "@/hooks/useGymData";
 import {
   draftFromRoutine,
@@ -90,8 +91,7 @@ export async function createOrGetSharedRoutine(
   userId: string,
   ownerName: string,
 ): Promise<{ code: string; url: string } | null> {
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://cronogym.vercel.app";
+  const origin = APP_BASE_URL;
   const payload = buildSharedRoutinePayload(routine);
   const cleanOwner = ownerName.trim() || "Atleta Cronos";
 

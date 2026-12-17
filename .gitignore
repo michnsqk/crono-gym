@@ -8,9 +8,13 @@
 /tsconfig.tsbuildinfo
 
 # Environment
+/.env
 /.env.local
 /.env.*.local
 /.env.e2e
+/public/flows/
+/public/screens/
+/public/recordings/
 
 # Playwright results
 /playwright-report/

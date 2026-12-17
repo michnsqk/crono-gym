@@ -32,7 +32,7 @@ describe("RouteErrorFallback", () => {
     sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(Date.now()));
     routeErrorMock.mockReturnValue(
       new TypeError(
-        "Failed to fetch dynamically imported module: https://cronogym.vercel.app/assets/RoutinesPage-123.js",
+        "Failed to fetch dynamically imported module: https://mycronosgym.com/assets/RoutinesPage-123.js",
       ),
     );
 

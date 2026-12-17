@@ -12,6 +12,7 @@
  * be tested without a browser.
  */
 
+import { APP_BASE_URL } from "@/lib/appUrl";
 import { ACCENT, SURFACE, TEXT } from "../../design/tokens";
 
 /** The board every card is composed on, in design pixels (4:5 post or 9:16 Instagram Story). */
@@ -224,7 +225,7 @@ function footer(
     color: p.inkFaint,
     maxWidth: 580,
   });
-  text(ctx, "cronogym.vercel.app", SHARE_CARD_WIDTH - 88, y + 6, {
+  text(ctx, APP_BASE_URL.replace(/^https?:\/\//i, ""), SHARE_CARD_WIDTH - 88, y + 6, {
     size: 26,
     weight: 700,
     color: p.accent,

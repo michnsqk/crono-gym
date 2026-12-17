@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { Download, FileText, Printer, QrCode } from "lucide-react";
 import { equipmentMap } from "@/data/equipmentMap";
+import { APP_BASE_URL } from "@/lib/appUrl";
 import { AppleSelect } from "@/components/ui/AppleSelect";
 import { ACCENT, GLASS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import { hapticLight, hapticSuccess } from "@/lib/pwa/haptics";
@@ -35,8 +36,7 @@ export function MachineQrDownloadCard() {
   const [pdfProgress, setPdfProgress] = useState<string>("");
   const [pdfError, setPdfError] = useState<string | null>(null);
 
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://cronogym.vercel.app";
+  const origin = APP_BASE_URL;
   const targetUrl = `${origin}/maquina/${selectedId}`;
   const machineName = equipmentMap[selectedId]?.name ?? selectedId;
 
