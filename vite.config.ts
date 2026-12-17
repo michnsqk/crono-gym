@@ -79,12 +79,16 @@ export default defineConfig({
   esbuild: {
     drop: ["console", "debugger"],
   },
+  css: {
+    devSourcemap: false,
+  },
   server: {
     port: 5173,
     strictPort: true,
   },
   build: {
     sourcemap: false,
+    emptyOutDir: true,
     rollupOptions: {
       output: {
         manualChunks(id: string) {

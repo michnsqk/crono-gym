@@ -1,4 +1,5 @@
-﻿# Dependencies
+
+# Dependencies
 /node_modules
 
 # Build output
@@ -10,42 +11,15 @@
 # Environment
 /.env.local
 /.env.*.local
-/.env.e2e
-
-# Playwright results
-/playwright-report/
-/test-results/
 
 # Editor / OS
 .DS_Store
 Thumbs.db
 
-# AI Assistants & Agent Configs (ocultos en GitHub)
-/.kilo/
-.kilo/
-/.claude/
-.claude/
-/.gemini/
-.gemini/
-/.antigravity/
-.antigravity/
-/.chatgpt/
-.chatgpt/
-/.openai/
-.openai/
-/.cursor/
-.cursor/
-/.windsurf/
-.windsurf/
-/.codex/
-.codex/
-/.copilot/
-.copilot/
-.aider*
-CLAUDE.md
-GEMINI.md
-AGENTS.md
-DOCUMENTATION/taxonomy-audit/*gemini*
+# Kilo Rules (permitir versionar reglas)
+/.kilo/*
+!.kilo/rules/
+!.kilo/rules/**
 
 # Supabase CLI scratch
 /supabase/.temp/
@@ -57,5 +31,3 @@ supabase/.branches/
 # Vercel local configuration
 .vercel/
 
-# Playwright MCP artifacts
-.playwright-mcp/
