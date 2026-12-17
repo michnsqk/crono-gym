@@ -111,7 +111,7 @@ const ALLOWED_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 const DEFAULT_DAYS_PER_WEEK = 3;
-const DEFAULT_APP_URL = "https://cronogym-aldo11cdmxs-projects.vercel.app";
+const DEFAULT_APP_URL = "https://mycronosgym.com";
 
 // --------------------------------------------------------------------- types
 
@@ -223,7 +223,7 @@ async function handleRequest(
   });
 }
 
-export const handler = withCorsFloor("coach-assistant", handleRequest);
+export const handler = withCorsFloor("coach-assistant", handleRequest, "POST, OPTIONS");
 
 if (import.meta.main) {
   Deno.serve(handler);

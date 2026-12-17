@@ -298,6 +298,9 @@ Deno.test("answers a preflight from the configured origin only", async () => {
     );
     assertEquals(allowed.status, 204);
     assertEquals(allowed.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN);
+    assertEquals(allowed.headers.get("Access-Control-Allow-Methods"), "POST, OPTIONS");
+    assertEquals(allowed.headers.get("Access-Control-Max-Age"), "86400");
+    assertEquals(allowed.headers.get("Vary"), "Origin");
 
     const foreign = await handler(
       new Request("https://function.test/", {
@@ -307,6 +310,16 @@ Deno.test("answers a preflight from the configured origin only", async () => {
     );
     // No allow-origin header: the browser is expected to refuse the response.
     assertEquals(foreign.headers.get("Access-Control-Allow-Origin"), null);
+    assertEquals(foreign.headers.get("Vary"), "Origin");
+
+    Deno.env.set("ALLOWED_ORIGIN", "*");
+    const wildcard = await handler(
+      new Request("https://function.test/", {
+        method: "OPTIONS",
+        headers: { Origin: "https://any.example/" },
+      }),
+    );
+    assertEquals(wildcard.headers.get("Access-Control-Allow-Origin"), "https://any.example");
   } finally {
     stub.restore();
     clearEnv();

@@ -576,7 +576,11 @@ async function recordAttempt(admin: AdminClient, coachId: string, succeeded: boo
  * Only when run as the entry point. `supabase functions serve` and `deploy` both execute
  * this file directly, so the guard does not affect either.
  */
-export const handler = withCorsFloor("coach-auth", handleRequest);
+export const handler = withCorsFloor(
+  "coach-auth",
+  handleRequest,
+  "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+);
 
 if (import.meta.main) {
   Deno.serve(handler);

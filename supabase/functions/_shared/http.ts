@@ -31,27 +31,23 @@
  */
 
 /**
- * The single origin this repository's functions answer for.
+ * The frontend origins this repository's functions answer for.
  *
  * Read from the environment rather than set to `*`. With a bearer-token API a wildcard
  * lets any page on the internet make a signed-in user's browser spend their quota,
- * and the response would be readable there too. The value is the app's deployed origin,
- * so a preview deploy has to add its own.
+ * and the response would be readable there too. The value is a comma-separated list
+ * of deployed origins; a wildcard is honored only when explicitly configured.
  */
 export function allowedOrigin(): string | null {
   return Deno.env.get("ALLOWED_ORIGIN") ?? null;
 }
 
 function configuredOrigins(): Set<string> {
-  const configured = (allowedOrigin() ?? "")
+  return new Set((allowedOrigin() ?? "")
     .split(",")
     .map((origin) => origin.trim())
-    .filter(Boolean);
-  return new Set([
-    ...configured,
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-  ]);
+    .map((origin) => origin.replace(/\/$/, ""))
+    .filter(Boolean));
 }
 
 /**
@@ -73,16 +69,22 @@ export const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
  * that does not match is treated as absent. Sending it unconditionally would be
  * harmless but dishonest -- it would assert an origin match that never happened.
  */
-export function corsHeaders(request: Request): Record<string, string> {
-  const requestOrigin = request.headers.get("Origin") ?? "";
+export function corsHeaders(
+  request: Request,
+  methods = "POST, OPTIONS",
+): Record<string, string> {
+  const requestOrigin = (request.headers.get("Origin") ?? "").replace(/\/$/, "");
   const origins = configuredOrigins();
-  const allow = requestOrigin && origins.has(requestOrigin) ? requestOrigin : "";
+  const allow = requestOrigin && (origins.has(requestOrigin) || origins.has("*"))
+    ? requestOrigin
+    : "";
 
   return {
-    ...(allow && requestOrigin === allow ? { "Access-Control-Allow-Origin": allow } : {}),
+    ...(allow ? { "Access-Control-Allow-Origin": allow } : {}),
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": methods,
     "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
     // Deny caching of an answer that was paid for and is user-specific.
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -102,7 +104,9 @@ export function corsHeaders(request: Request): Record<string, string> {
 export function originAllowed(request: Request): boolean {
   const origin = request.headers.get("Origin");
   if (!origin) return true;
-  return configuredOrigins().has(origin);
+  const normalizedOrigin = origin.replace(/\/$/, "");
+  const origins = configuredOrigins();
+  return origins.has(normalizedOrigin) || origins.has("*");
 }
 
 /**
@@ -154,11 +158,12 @@ export function jsonResponse(
 export function withCorsFloor(
   name: string,
   logic: (request: Request, cors: Record<string, string>) => Promise<Response>,
+  methods = "POST, OPTIONS",
 ): (request: Request) => Promise<Response> {
   return async function guarded(request: Request): Promise<Response> {
     // Computed outside the try because the catch needs it. It only reads two headers and
     // one env var, and it is the same call the inner function makes first thing.
-    const cors = corsHeaders(request);
+    const cors = corsHeaders(request, methods);
 
     try {
       return await logic(request, cors);

@@ -2,11 +2,14 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 
-const BASE_URL = "https://cronogym.vercel.app";
+const BASE_URL = (process.env.APP_URL ?? "https://mycronosgym.com").replace(/\/+$/, "");
 const FLOWS_DIR = "C:\\Users\\yayog\\cronos-gym-dem\\public\\flows";
 const AUTH_FILE = path.join(__dirname, ".auth-state.json");
-const EMAIL = process.env.E2E_TEST_EMAIL || "michnsqk07@gmail.com";
-const PASSWORD = process.env.E2E_TEST_PASSWORD || "michel11cdmx";
+const EMAIL = process.env.E2E_TEST_EMAIL;
+const PASSWORD = process.env.E2E_TEST_PASSWORD;
+if (!EMAIL || !PASSWORD) {
+  throw new Error("Missing credentials: set E2E_TEST_EMAIL and E2E_TEST_PASSWORD.");
+}
 
 async function smoothScroll(page, totalPx, steps = 28, stepMs = 35) {
   const delta = totalPx / steps;

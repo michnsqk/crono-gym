@@ -26,7 +26,7 @@ describe("chunkRecovery", () => {
     expect(
       isChunkLoadError(
         new TypeError(
-          "Failed to fetch dynamically imported module: https://cronogym.vercel.app/assets/Dashboard-abc.js",
+          "Failed to fetch dynamically imported module: https://mycronosgym.com/assets/Dashboard-abc.js",
         ),
       ),
     ).toBe(true);

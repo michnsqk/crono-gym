@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { MACHINE_GUIDE_CATALOG, type MachineGuideEntry } from "@/data/machineGuideCatalog";
 import { equipmentMap } from "@/data/equipmentMap";
+import { APP_BASE_URL } from "@/lib/appUrl";
 import { getExercisesForMachine, getMachineExerciseCount } from "@/lib/catalog/machineExercisesResolver";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
 import {
@@ -73,8 +74,8 @@ export function GymMachinesAtlasModal({
   }, [selectedMachine]);
 
   const machineQrUrl = useMemo(() => {
-    if (!selectedMachine || typeof window === "undefined") return "";
-    return `${window.location.origin}/maquina/${encodeURIComponent(
+    if (!selectedMachine) return "";
+    return `${APP_BASE_URL}/maquina/${encodeURIComponent(
       selectedMachine.equipmentId,
     )}`;
   }, [selectedMachine]);

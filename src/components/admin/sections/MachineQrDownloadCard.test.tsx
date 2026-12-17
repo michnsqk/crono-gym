@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { APP_BASE_URL } from "@/lib/appUrl";
 import { MachineQrDownloadCard } from "./MachineQrDownloadCard";
 import * as gymOps from "@/services/gymOperationsService";
 
@@ -53,6 +54,7 @@ describe("MachineQrDownloadCard", () => {
     expect(card.className).toContain("overflow-hidden");
 
     const urlNode = screen.getByText(/\/maquina\/CG-EQP-0001$/i);
+    expect(urlNode.textContent).toBe(`${APP_BASE_URL}/maquina/CG-EQP-0001`);
     expect(urlNode.className).toContain("truncate");
     expect(urlNode.className).toContain("max-w-full");
 

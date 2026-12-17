@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://cronogym.vercel.app/sitemap.xml
+Sitemap: https://mycronosgym.com/sitemap.xml

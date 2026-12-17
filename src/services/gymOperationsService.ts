@@ -16,6 +16,7 @@ import { supabase } from "@lib/supabase";
 import { equipmentMap } from "@/data/equipmentMap";
 import { MACHINE_GUIDE_CATALOG } from "@/data/machineGuideCatalog";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
+import { APP_BASE_URL } from "@/lib/appUrl";
 import { buildMultiPageImagePdf, type PdfImagePage } from "@/lib/pdf/imagePdfBuilder";
 import { CRONOS_ATTACHMENTS_GUIDE } from "@/lib/workout/biomechanicalGripStance";
 import { downloadCsvFile, escapeCsvCell } from "@/utils/workoutCsvCodec";
@@ -680,7 +681,7 @@ export async function downloadMachineQrSheetPdf(options?: {
     throw new Error("La generación de PDF requiere un navegador activo");
   }
 
-  const origin = options?.baseOrigin ?? window.location.origin;
+  const origin = (options?.baseOrigin ?? APP_BASE_URL).replace(/\/+$/, "");
   const items = await resolvePrintableStationItems(origin);
   if (items.length === 0) {
     throw new Error("No hay estaciones activas disponibles para exportar");
@@ -861,7 +862,7 @@ export async function downloadMachineQrSheetPdf(options?: {
 
 export function openPrintableMachineQrSheet(baseOrigin?: string): void {
   if (typeof window === "undefined") return;
-  const origin = baseOrigin ?? window.location.origin;
+  const origin = (baseOrigin ?? APP_BASE_URL).replace(/\/+$/, "");
   const w = window.open("", "_blank");
   if (!w) return;
 
