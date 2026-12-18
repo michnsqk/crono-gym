@@ -55,4 +55,3 @@ jobs:
           protocol: ftps
           local-dir: ./dist/
           server-dir: ./
-          dry-run: true
