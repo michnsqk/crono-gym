@@ -37,6 +37,7 @@ const TRAINED: CoachContext = {
     experienceLevel: "intermediate",
     activityLevel: "moderate",
     goal: "gain_muscle",
+    goals: ["gain_muscle", "strength"],
     unitSystem: "metric",
     injuries: "Dolor lumbar leve en sentadilla",
     daysPerWeek: 4,
@@ -124,8 +125,22 @@ describe("toAssistantContext with full data", () => {
 
   it("maps the profile onto training focus and level", () => {
     expect(wire.currentGoal).toBe("volume");
+    expect(wire.goal).toBe("gain_muscle");
+    expect(wire.goals).toEqual(["gain_muscle", "strength"]);
     expect(wire.experienceLevel).toBe("intermediate");
     expect(wire.bodyWeightKg).toBe(61.4);
+  });
+
+  it("falls back to the scalar goal when the stored array is absent", () => {
+    const legacy: CoachContext = {
+      ...TRAINED,
+      profile: { ...TRAINED.profile!, goal: "strength", goals: undefined },
+    };
+    const legacyWire = toAssistantContext(legacy, GYM);
+
+    expect(legacyWire.goal).toBe("strength");
+    expect(legacyWire.goals).toEqual(["strength"]);
+    expect(legacyWire.currentGoal).toBe("volume");
   });
 
   it("derives per-muscle weekly volume, not whole-body session counts", () => {
@@ -255,7 +270,7 @@ describe("profile extras projection", () => {
     const wire = toAssistantContext(
       {
         ...TRAINED,
-        profile: { ...TRAINED.profile!, goal: "maintain" },
+        profile: { ...TRAINED.profile!, goal: "maintain", goals: ["maintain"] },
       },
       GYM,
     );
@@ -326,7 +341,7 @@ describe("goal mapping", () => {
     // unknown -- and it must not be a throw on the render path.
     const future = {
       ...TRAINED,
-      profile: { ...TRAINED.profile!, goal: "longevity" },
+      profile: { ...TRAINED.profile!, goal: "longevity", goals: undefined },
     } as unknown as CoachContext;
 
     expect(() => toAssistantContext(future, GYM)).not.toThrow();

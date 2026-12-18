@@ -5,47 +5,32 @@
  * minor check surfaced before anything else is submitted. Steps are validated
  * individually: a user can move forward and come back.
  *
- * The unit toggle is a display preference only. Weight/height are always
- * stored metric; `toDisplayUnits`/`fromDisplayUnits` handle the edges.
+ * Body metrics are captured and stored in kg and cm.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Info } from "lucide-react";
 import {
   ACTIVITY_FACTORS,
   ageFrom,
   calorieFloor,
-  cmToIn,
   computeEnergyTargets,
-  feetInchesToInches,
-  fromDisplayUnits,
-  kgToLb,
-  lbToKg,
-  toDisplayUnits,
-  validateProfileInput,
+  getProfileGoals,
   type BiologicalSex,
   type Profile,
-  type UnitSystem,
+  type ProfileGoal,
 } from "../lib/profile";
 import { ACTIVITY_LABELS, EXPERIENCE_LABELS, GOAL_LABELS } from "../lib/i18n";
+import { validateOnboardingStep, type OnboardingStep } from "../lib/onboardingValidation";
 
-/**
- * Local onboarding draft. Kept separate from `Profile` so the imperial input
- * fields can hold partial values (null = not answered yet) without widening
- * the stored profile shape.
- */
 interface Draft {
-  unitSystem: UnitSystem;
   birthDate: string;
   sex: BiologicalSex | null;
   weightKg: number | null;
   heightCm: number | null;
-  weightLb: number | null;
-  feet: number | null;
-  inches: number | null;
   experience: Profile["experience_level"];
   activity: Profile["activity_level"];
-  goal: Profile["goal"];
+  goals: ProfileGoal[];
   weeklyDaysTarget: number;
   preferredSessionMinutes: number;
   trainingLocation: "commercial_gym" | "home_gym" | "dumbbells_only";
@@ -79,14 +64,26 @@ const TRAINING_LOCATIONS: {
 
 type DraftPatch = (patch: Partial<Draft>) => void;
 
+const STEP_FOR_ERROR: Record<string, number> = {
+  birthDate: 0,
+  sex: 0,
+  heightCm: 1,
+  weightKg: 1,
+  experience: 2,
+  activity: 2,
+  goals: 2,
+  weeklyDaysTarget: 2,
+  preferredSessionMinutes: 2,
+  trainingLocation: 2,
+};
+
 interface OnboardingProps {
   profile: Profile;
   onSave: (patch: Partial<Profile>) => Promise<boolean>;
   onFinish: () => void;
 }
 
-const STEPS = [
-  { key: "units", title: "Unidades", subtitle: "Cómo quieres ver tus medidas" },
+const STEPS: { key: OnboardingStep; title: string; subtitle: string }[] = [
   { key: "about", title: "Sobre ti", subtitle: "Datos básicos para calcular tu energía" },
   { key: "body", title: "Medidas", subtitle: "Altura y peso de referencia" },
   { key: "training", title: "Entrenamiento", subtitle: "Tu experiencia y objetivo" },
@@ -99,16 +96,16 @@ const EXPERIENCE: { value: Profile["experience_level"]; label: string; hint: str
   { value: "advanced", label: EXPERIENCE_LABELS.advanced, hint: "Más de 3 años" },
 ];
 
-const GOALS: { value: Profile["goal"]; label: string }[] = [
-  { value: "lose_weight", label: GOAL_LABELS.lose_weight },
-  { value: "gain_muscle", label: GOAL_LABELS.gain_muscle },
-  { value: "strength", label: GOAL_LABELS.strength },
-  { value: "maintain", label: GOAL_LABELS.maintain },
-  { value: "endurance", label: GOAL_LABELS.endurance },
+const GOALS: { value: ProfileGoal; label: string; description: string }[] = [
+  { value: "lose_weight", label: GOAL_LABELS.lose_weight, description: "Reducir grasa de forma gradual." },
+  { value: "gain_muscle", label: GOAL_LABELS.gain_muscle, description: "Aumentar masa muscular." },
+  { value: "strength", label: GOAL_LABELS.strength, description: "Mejorar tus cargas en los ejercicios." },
+  { value: "maintain", label: GOAL_LABELS.maintain, description: "Conservar tu composición y rendimiento." },
+  { value: "endurance", label: GOAL_LABELS.endurance, description: "Mejorar tu capacidad y aguante." },
 ];
 
 const ACTIVITY: { value: Profile["activity_level"]; label: string }[] = [
-{ value: "sedentary", label: ACTIVITY_LABELS.sedentary },
+  { value: "sedentary", label: ACTIVITY_LABELS.sedentary },
   { value: "light", label: ACTIVITY_LABELS.light },
   { value: "moderate", label: ACTIVITY_LABELS.moderate },
   { value: "active", label: ACTIVITY_LABELS.active },
@@ -119,21 +116,18 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showStepErrors, setShowStepErrors] = useState(false);
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const saveLock = useRef(false);
 
-  // Local draft so navigating back and forth never loses input.
   const [draft, setDraft] = useState<Draft>({
-    unitSystem: profile.unit_system as UnitSystem,
     birthDate: profile.birth_date ?? "",
     sex: profile.sex as BiologicalSex | null,
     weightKg: profile.weight_kg,
     heightCm: profile.height_cm,
-    // Imperial inputs, kept separately to avoid precision loss.
-    weightLb: profile.weight_kg !== null ? kgToLb(profile.weight_kg) : null,
-    feet: 0,
-    inches: 0,
     experience: profile.experience_level as Profile["experience_level"],
     activity: profile.activity_level as Profile["activity_level"],
-    goal: profile.goal as Profile["goal"],
+    goals: getProfileGoals(profile.goal, profile.goals),
     weeklyDaysTarget: profile.weekly_days_target ?? 4,
     preferredSessionMinutes: profile.preferred_session_minutes ?? 60,
     trainingLocation: (profile.training_location ?? "commercial_gym") as Draft["trainingLocation"],
@@ -144,41 +138,16 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
   /** Patch helper so step components never see the raw setter. */
   function patchDraft(patch: Partial<Draft>) {
     setDraft((d) => ({ ...d, ...patch }));
+    setError(null);
   }
 
   const step = STEPS[stepIndex];
-
-  /**
- * Resolves the canonical metric height.
-   *
-   * In imperial mode the feet/inches split is authoritative; in metric mode the
-   * direct cm field is. A half-filled imperial pair falls back to `heightCm` so
-   * a user typing "5" in feet does not briefly report a 5-inch height.
-   */
-  const effectiveHeightCm = useMemo(() => {
-    if (draft.unitSystem === "imperial") {
-      const feet = draft.feet ?? 0;
-      const inches = draft.inches ?? 0;
-      if (feet > 0 || inches > 0) {
-        return fromDisplayUnits(
-          { weight: draft.weightLb ?? 0, height: feetInchesToInches(feet, inches) },
-          "imperial",
-        ).height;
-      }
-    }
-    return draft.heightCm;
-  }, [draft.unitSystem, draft.feet, draft.inches, draft.heightCm, draft.weightLb]);
-
-  const effectiveWeightKg = useMemo(
-    () =>
-      draft.unitSystem === "imperial" && draft.weightLb !== null
-        ? lbToKg(draft.weightLb)
-        : draft.weightKg,
-    [draft.unitSystem, draft.weightLb, draft.weightKg],
-  );
+  const effectiveHeightCm = draft.heightCm;
+  const effectiveWeightKg = draft.weightKg;
 
   const age = ageFrom(draft.birthDate || null);
   const needsGuardian = age !== null && age < 18;
+  const primaryGoal = draft.goals[0] ?? profile.goal;
 
   const energy = useMemo(
     () =>
@@ -188,91 +157,101 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
         height_cm: effectiveHeightCm,
         weight_kg: effectiveWeightKg,
         activity_level: draft.activity,
-        goal: draft.goal,
+        goal: primaryGoal,
+        goals: draft.goals,
       }),
-    [draft.birthDate, draft.sex, effectiveHeightCm, effectiveWeightKg, draft.activity, draft.goal],
+    [draft.birthDate, draft.sex, effectiveHeightCm, effectiveWeightKg, draft.activity, primaryGoal, draft.goals],
   );
 
-  /** Validation for the current step; earlier steps must already be satisfied. */
-  const stepValid = useMemo(() => {
-    switch (step.key) {
-      case "units":
-        return true;
-      case "about": {
-        const result = validateProfileInput({
-          birthDate: draft.birthDate,
-          sex: draft.sex,
-          heightCm: draft.heightCm,
-          weightKg: draft.weightKg,
-          guardianConsent: draft.guardianConsent,
-        });
-        // Only birth date and sex are required here; body metrics come next.
-        return Boolean(draft.birthDate) && draft.sex !== null && !result.errors.birthDate && !result.errors.sex;
-      }
-      case "body":
-        return (
-          effectiveHeightCm !== null &&
-          effectiveHeightCm >= 100 &&
-          effectiveHeightCm <= 250 &&
-          effectiveWeightKg !== null &&
-          effectiveWeightKg >= 25 &&
-          effectiveWeightKg <= 400
-        );
-      case "training":
-        return true;
-      case "summary":
-        return true;
-      default:
-        return true;
-    }
-  }, [step.key, draft.birthDate, draft.sex, draft.guardianConsent, draft.heightCm, draft.weightKg, effectiveHeightCm, effectiveWeightKg]);
+  const stepErrors = useMemo(
+    () => validateOnboardingStep(draft, step.key),
+    [draft, step.key],
+  );
+  const stepValid = Object.keys(stepErrors).length === 0;
+  const visibleErrors = showStepErrors ? stepErrors : {};
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    document.getElementById(`onboarding-${focusTarget}`)?.focus();
+    setFocusTarget(null);
+  }, [focusTarget, stepIndex]);
 
   async function handleNext() {
     setError(null);
-    if (!stepValid) return;
+    const errors = validateOnboardingStep(draft, step.key);
+    const firstError = Object.keys(errors)[0];
+    if (firstError) {
+      setShowStepErrors(true);
+      if (step.key === "summary") {
+        setStepIndex(STEP_FOR_ERROR[firstError] ?? 0);
+      }
+      setFocusTarget(firstError);
+      return;
+    }
 
     if (step.key === "summary") {
+      if (saveLock.current) return;
+      const finalErrors = validateOnboardingStep(draft, "summary");
+      const finalError = Object.keys(finalErrors)[0];
+      if (finalError) {
+        setShowStepErrors(true);
+        setStepIndex(STEP_FOR_ERROR[finalError] ?? 0);
+        setFocusTarget(finalError);
+        return;
+      }
+      saveLock.current = true;
       setSaving(true);
-      const ok = await onSave({
-        unit_system: draft.unitSystem,
-        birth_date: draft.birthDate,
-        sex: draft.sex,
-        height_cm: effectiveHeightCm,
-        weight_kg: effectiveWeightKg,
-        experience_level: draft.experience,
-        activity_level: draft.activity,
-        goal: draft.goal,
-        weekly_days_target: draft.weeklyDaysTarget,
-        preferred_session_minutes: draft.preferredSessionMinutes,
-        training_location: draft.trainingLocation,
-        injuries_or_notes: draft.injuriesOrNotes.trim() || null,
-        guardian_consent_at: draft.guardianConsent ? new Date().toISOString() : null,
-        onboarding_completed_at: new Date().toISOString(),
-      });
-      setSaving(false);
+      let ok = false;
+      try {
+        ok = await onSave({
+          unit_system: "metric",
+          birth_date: draft.birthDate,
+          sex: draft.sex,
+          height_cm: effectiveHeightCm,
+          weight_kg: effectiveWeightKg,
+          experience_level: draft.experience,
+          activity_level: draft.activity,
+          goal: draft.goals[0],
+          goals: draft.goals,
+          weekly_days_target: draft.weeklyDaysTarget,
+          preferred_session_minutes: draft.preferredSessionMinutes,
+          training_location: draft.trainingLocation,
+          injuries_or_notes: draft.injuriesOrNotes.trim() || null,
+          guardian_consent_at: draft.guardianConsent ? new Date().toISOString() : null,
+          onboarding_completed_at: new Date().toISOString(),
+        });
+      } catch {
+        ok = false;
+      } finally {
+        saveLock.current = false;
+        setSaving(false);
+      }
       if (!ok) {
-        setError("No se pudo guardar tu perfil. Revisa los datos e inténtalo de nuevo.");
+        setError("No se pudo guardar tu perfil. Tus respuestas siguen aquí; comprueba tu conexión y reintenta.");
         return;
       }
       onFinish();
       return;
     }
+    setShowStepErrors(false);
     setStepIndex((i) => Math.min(i + 1, STEPS.length - 1));
   }
 
   const display = useMemo(() => {
     if (effectiveWeightKg === null || effectiveHeightCm === null) return null;
-    return toDisplayUnits(
-      { weight: effectiveWeightKg, height: effectiveHeightCm },
-      draft.unitSystem,
-    );
-  }, [effectiveWeightKg, effectiveHeightCm, draft.unitSystem]);
+    return {
+      weight: effectiveWeightKg,
+      height: effectiveHeightCm,
+      weightLabel: "kg",
+      heightLabel: "cm",
+    };
+  }, [effectiveWeightKg, effectiveHeightCm]);
 
   return (
     <div className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center px-4 py-8 sm:px-6 sm:py-10">
       <header className="mb-6 sm:mb-8">
         <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-neutral-300">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#D70015]" aria-hidden="true" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[#FF3B30]" aria-hidden="true" />
           Paso {stepIndex + 1} de {STEPS.length}
         </div>
         <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
@@ -283,20 +262,13 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
         </p>
         <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
           <div
-            className="h-full rounded-full bg-[#D70015] transition-all duration-300 ease-out"
+            className="h-full rounded-full bg-[#FF3B30] transition-all duration-300 ease-out"
             style={{ width: `${((stepIndex + 1) / STEPS.length) * 100}%` }}
           />
         </div>
       </header>
 
       <div className="rounded-[28px] border border-white/10 bg-[#0A0A0C]/95 p-5 shadow-2xl backdrop-blur-xl sm:p-7">
-        {step.key === "units" && (
-          <StepUnits
-            value={draft.unitSystem}
-            onChange={(unitSystem) => setDraft((d) => ({ ...d, unitSystem }))}
-          />
-        )}
-
         {step.key === "about" && (
           <StepAbout
             birthDate={draft.birthDate}
@@ -304,27 +276,21 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
             age={age}
             needsGuardian={needsGuardian}
             guardianConsent={draft.guardianConsent}
+            errors={visibleErrors}
             onChange={patchDraft}
           />
         )}
 
         {step.key === "body" && (
           <StepBody
-            unitSystem={draft.unitSystem}
             draft={draft}
             setDraft={setDraft}
-            heightCm={effectiveHeightCm}
-            weightKg={effectiveWeightKg}
-            displayLabels={
-              display
-                ? { weight: display.weightLabel, height: display.heightLabel }
-                : { weight: "kg", height: "cm" }
-            }
+            errors={visibleErrors}
           />
         )}
 
         {step.key === "training" && (
-          <StepTraining draft={draft} setDraft={setDraft} />
+          <StepTraining draft={draft} setDraft={setDraft} errors={visibleErrors} />
         )}
 
         {step.key === "summary" && (
@@ -337,15 +303,22 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
         )}
 
         {error && (
-          <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-            {error}
+          <div role="alert" className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-3 text-sm text-[#FF3B30]">
+            <span>{error}</span>
+            <button type="button" onClick={handleNext} disabled={saving} className="shrink-0 rounded-lg border border-[#FF3B30]/30 px-3 py-1.5 font-semibold disabled:opacity-50">
+              Reintentar
+            </button>
           </div>
         )}
 
         <footer className="mt-7 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setStepIndex((i) => Math.max(i - 1, 0))}
+            onClick={() => {
+              setShowStepErrors(false);
+              setError(null);
+              setStepIndex((i) => Math.max(i - 1, 0));
+            }}
             disabled={stepIndex === 0}
             className="flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-medium text-neutral-200 transition hover:bg-white/[0.08] active:scale-[0.98] disabled:opacity-30"
           >
@@ -354,12 +327,14 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
           <button
             type="button"
             onClick={handleNext}
-            disabled={!stepValid || saving}
-            className="flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-[#D70015] px-6 py-2 text-xs font-semibold text-white shadow-lg shadow-[#D70015]/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
+            disabled={saving || (showStepErrors && !stepValid)}
+            aria-disabled={!stepValid || saving}
+            aria-busy={saving}
+            className="flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-[#FF3B30] px-6 py-2 text-xs font-semibold text-white shadow-lg shadow-[#FF3B30]/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
           >
             {step.key === "summary" ? (
               <>
-                <Check className="h-4 w-4" /> {saving ? "Guardando…" : "Finalizar"}
+                <Check className="h-4 w-4" /> {saving ? "Guardando..." : "Finalizar"}
               </>
             ) : (
               <>
@@ -377,50 +352,13 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
 
 // ---------------------------------------------------------------- steps
 
-function StepUnits({
-  value,
-  onChange,
-}: {
-  value: UnitSystem;
-  onChange: (v: UnitSystem) => void;
-}) {
-  return (
-    <fieldset>
-      <legend className="text-sm font-semibold">Sistema de unidades</legend>
-      <p className="mt-1 text-xs text-neutral-500">
-        Solo afecta a cómo se muestran las medidas. Guardamos siempre en kg y cm.
-      </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {([
-          { value: "metric", label: "Métrico", hint: "kg · cm" },
-          { value: "imperial", label: "Imperial", hint: "lb · in" },
-        ] as const).map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => onChange(option.value)}
-            aria-pressed={value === option.value}
-            className={`rounded-xl border px-4 py-3 text-left transition ${
-              value === option.value
-                ? "border-accent bg-accent/10"
-                : "border-white/10 hover:border-white/20"
-            }`}
-          >
-            <span className="block text-sm font-medium">{option.label}</span>
-            <span className="block text-xs text-neutral-500">{option.hint}</span>
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
 function StepAbout({
   birthDate,
   sex,
   age,
   needsGuardian,
   guardianConsent,
+  errors,
   onChange,
 }: {
   birthDate: string;
@@ -428,6 +366,7 @@ function StepAbout({
   age: number | null;
   needsGuardian: boolean;
   guardianConsent: boolean;
+  errors: Record<string, string>;
   onChange: DraftPatch;
 }) {
   // Auto-apply text scale for age >= 45
@@ -439,34 +378,39 @@ function StepAbout({
   return (
     <fieldset className="space-y-5">
       <div>
-        <label htmlFor="birth-date" className="mb-1 block text-xs text-neutral-400">
+        <label htmlFor="onboarding-birthDate" className="mb-1 block text-xs text-neutral-400">
           Fecha de nacimiento
         </label>
         <input
-          id="birth-date"
+          id="onboarding-birthDate"
           type="date"
           value={birthDate}
           onChange={(event) => onChange({ birthDate: event.target.value })}
-          className="w-full rounded-lg border border-white/10 bg-transparent px-3 py-2 text-base focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+          aria-invalid={Boolean(errors.birthDate)}
+          aria-describedby={errors.birthDate ? "onboarding-birthDate-error" : undefined}
+          className={`w-full rounded-lg border bg-transparent px-3 py-2 text-base focus:outline-none focus:ring-1 ${
+            errors.birthDate
+              ? "border-[#FF3B30] focus:border-[#FF3B30] focus:ring-[#FF3B30]"
+              : "border-white/10 focus:border-accent focus:ring-accent"
+          }`}
         />
-        {age !== null && age < 13 && (
-          <p className="mt-1.5 text-xs text-red-400">
-            La edad mínima para usar la app es 13 años.
-          </p>
-        )}
+        <FieldError id="onboarding-birthDate-error" message={errors.birthDate} />
       </div>
 
       {needsGuardian && (
         <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
           <input
+            id="onboarding-guardianConsent"
             type="checkbox"
             checked={guardianConsent}
             onChange={(e) => onChange({ guardianConsent: e.target.checked })}
+            aria-invalid={Boolean(errors.birthDate)}
+            aria-describedby={errors.birthDate ? "onboarding-birthDate-error" : undefined}
             className="mt-0.5 accent-accent"
           />
           <span>
             <span className="block text-xs text-amber-200">
-              Menor de 18 años detected
+              Menor de 18 años
             </span>
             <span className="block text-[11px] leading-relaxed text-amber-100/70">
               Necesitas el consentimiento de un adulto responsable. Al continuar
@@ -477,12 +421,12 @@ function StepAbout({
       )}
 
       <div>
-        <span className="mb-1.5 block text-xs text-neutral-400">Sexo biológico</span>
+        <span id="onboarding-sex-label" className="mb-1.5 block text-xs text-neutral-400">Sexo biológico</span>
         <p className="mb-2 text-[11px] text-neutral-500">
           Se usa únicamente en la fórmula de energía (Mifflin-St Jeor). Puedes elegir
           &quot;Prefiero no decirlo&quot;.
         </p>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-3" role="group" aria-labelledby="onboarding-sex-label">
           {([
             { value: "male", label: "Hombre" },
             { value: "female", label: "Mujer" },
@@ -490,88 +434,66 @@ function StepAbout({
           ] as const).map((option) => (
             <button
               key={option.value}
+              id={option.value === "male" ? "onboarding-sex" : undefined}
               type="button"
               onClick={() => onChange({ sex: option.value })}
               aria-pressed={sex === option.value}
+              aria-invalid={option.value === "male" ? Boolean(errors.sex) : undefined}
+              aria-describedby={option.value === "male" && errors.sex ? "onboarding-sex-error" : undefined}
               className={`rounded-lg border px-3 py-2 text-xs transition ${
                 sex === option.value
                   ? "border-accent bg-accent/10 text-accent"
-                  : "border-white/10 text-neutral-300 hover:border-white/20"
+                  : errors.sex
+                    ? "border-[#FF3B30]/70 text-neutral-300 hover:border-[#FF3B30]"
+                    : "border-white/10 text-neutral-300 hover:border-white/20"
               }`}
             >
               {option.label}
             </button>
           ))}
         </div>
+        <FieldError id="onboarding-sex-error" message={errors.sex} />
       </div>
     </fieldset>
   );
 }
 
 function StepBody({
-  unitSystem,
   draft,
   setDraft,
-  heightCm,
-  weightKg,
-  displayLabels,
+  errors,
 }: {
-  unitSystem: UnitSystem;
   draft: Draft;
   setDraft: React.Dispatch<React.SetStateAction<Draft>>;
-  heightCm: number | null;
-  weightKg: number | null;
-  displayLabels: { weight: string; height: string };
+  errors: Record<string, string>;
 }) {
-  const imperial = unitSystem === "imperial";
-  const heightHint =
-    heightCm !== null ? (imperial ? `${cmToIn(heightCm)} in` : `${heightCm} cm`) : null;
-
   return (
     <fieldset className="space-y-5">
       <div>
         <span className="mb-1 block text-xs text-neutral-400">
-          Altura {imperial ? "(pies y pulgadas)" : "(cm)"}
+          Altura (cm)
         </span>
-        {imperial ? (
-          <div className="grid grid-cols-2 gap-3">
-            <NumberField
-              label="Pies"
-              value={draft.feet}
-              onChange={(feet) => setDraft((d) => ({ ...d, feet }))}
-            />
-            <NumberField
-              label="Pulgadas"
-              value={draft.inches}
-              onChange={(inches) => setDraft((d) => ({ ...d, inches }))}
-            />
-          </div>
-        ) : (
-          <NumberField
-            label="Altura"
-            value={draft.heightCm}
-            onChange={(v) => setDraft((d) => ({ ...d, heightCm: v }))}
-          />
-        )}
-        {heightHint && <p className="mt-1.5 text-[11px] text-neutral-500">≈ {heightHint}</p>}
+        <NumberField
+          id="onboarding-heightCm"
+          label="Altura en centímetros"
+          value={draft.heightCm}
+          error={errors.heightCm}
+          onChange={(v) => setDraft((d) => ({ ...d, heightCm: v }))}
+        />
+        <FieldError id="onboarding-heightCm-error" message={errors.heightCm} />
       </div>
 
       <div>
-        <span className="mb-1 block text-xs text-neutral-400">
-          Peso actual ({displayLabels.weight})
-        </span>
+        <span className="mb-1 block text-xs text-neutral-400">Peso actual (kg)</span>
         <NumberField
-          label="Peso"
-          value={imperial ? draft.weightLb : draft.weightKg}
-          onChange={(v) =>
-            setDraft((d) =>
-              imperial ? { ...d, weightLb: v } : { ...d, weightKg: v },
-            )
-          }
+          id="onboarding-weightKg"
+          label="Peso en kilogramos"
+          value={draft.weightKg}
+          error={errors.weightKg}
+          onChange={(v) => setDraft((d) => ({ ...d, weightKg: v }))}
         />
-        {weightKg !== null && (
-          <p className="mt-1.5 text-[11px] text-neutral-500">≈ {weightKg} kg</p>
-        )}
+        <FieldError id="onboarding-weightKg-error" message={errors.weightKg} />
+        {draft.weightKg !== null && <p className="mt-1.5 text-[11px] text-neutral-500">{draft.weightKg} kg</p>}
       </div>
     </fieldset>
   );
@@ -580,120 +502,183 @@ function StepBody({
 function StepTraining({
   draft,
   setDraft,
+  errors,
 }: {
   draft: Draft;
   setDraft: React.Dispatch<React.SetStateAction<Draft>>;
+  errors: Record<string, string>;
 }) {
+  function toggleGoal(value: ProfileGoal) {
+    setDraft((current) => {
+      if (current.goals.includes(value)) {
+        return current.goals.length > 1
+          ? { ...current, goals: current.goals.filter((goal) => goal !== value) }
+          : current;
+      }
+      return current.goals.length < 3
+        ? { ...current, goals: [...current.goals, value] }
+        : current;
+    });
+  }
+
   return (
     <fieldset className="space-y-5">
       <div>
-        <span className="mb-1.5 block text-xs text-neutral-400">Nivel de experiencia</span>
-        <div className="space-y-2">
-          {EXPERIENCE.map((option) => (
+        <span id="onboarding-experience-label" className="mb-1.5 block text-xs text-neutral-400">Nivel de experiencia</span>
+        <div className="space-y-2" role="group" aria-labelledby="onboarding-experience-label">
+          {EXPERIENCE.map((option, index) => (
             <ChoiceRow
               key={option.value}
+              id={index === 0 ? "onboarding-experience" : undefined}
               label={option.label}
               hint={option.hint}
               selected={draft.experience === option.value}
+              invalid={index === 0 && Boolean(errors.experience)}
+              describedBy={index === 0 && errors.experience ? "onboarding-experience-error" : undefined}
               onSelect={() => setDraft((d) => ({ ...d, experience: option.value }))}
             />
           ))}
         </div>
+        <FieldError id="onboarding-experience-error" message={errors.experience} />
       </div>
 
       <div>
-        <span className="mb-1.5 block text-xs text-neutral-400">Actividad diaria</span>
-        <div className="space-y-2">
-          {ACTIVITY.map((option) => (
+        <span id="onboarding-activity-label" className="mb-1.5 block text-xs text-neutral-400">Actividad diaria</span>
+        <div className="space-y-2" role="group" aria-labelledby="onboarding-activity-label">
+          {ACTIVITY.map((option, index) => (
             <ChoiceRow
               key={option.value}
+              id={index === 0 ? "onboarding-activity" : undefined}
               label={option.label}
               hint={`Factor ×${ACTIVITY_FACTORS[option.value]}`}
               selected={draft.activity === option.value}
+              invalid={index === 0 && Boolean(errors.activity)}
+              describedBy={index === 0 && errors.activity ? "onboarding-activity-error" : undefined}
               onSelect={() => setDraft((d) => ({ ...d, activity: option.value }))}
             />
           ))}
         </div>
+        <FieldError id="onboarding-activity-error" message={errors.activity} />
       </div>
 
       <div>
-        <span className="mb-1.5 block text-xs text-neutral-400">Objetivo principal</span>
+        <span id="onboarding-goals-label" className="mb-1.5 block text-xs text-neutral-400">
+          ¿Qué quieres lograr?
+        </span>
+        <p className="mb-2 text-[11px] text-neutral-500">
+          Elige entre 1 y 3 objetivos. Puedes cambiar estos ajustes más adelante desde la app.
+        </p>
         <div className="grid gap-2 sm:grid-cols-2">
-          {GOALS.map((option) => (
+          {GOALS.map((option, index) => (
             <button
               key={option.value}
+              id={index === 0 ? "onboarding-goals" : undefined}
               type="button"
-              onClick={() => setDraft((d) => ({ ...d, goal: option.value }))}
-              aria-pressed={draft.goal === option.value}
+              onClick={() => toggleGoal(option.value)}
+              aria-pressed={draft.goals.includes(option.value)}
+              aria-invalid={index === 0 ? Boolean(errors.goals) : undefined}
+              aria-describedby={index === 0 && errors.goals ? "onboarding-goals-error" : undefined}
               className={`min-h-[42px] rounded-2xl border px-3.5 py-2 text-xs font-medium transition active:scale-[0.98] ${
-                draft.goal === option.value
-                  ? "border-[#D70015] bg-[#D70015]/15 text-white"
-                  : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
+                draft.goals.includes(option.value)
+                  ? "border-[#FF3B30] bg-[#FF3B30]/15 text-white"
+                  : errors.goals && index === 0
+                    ? "border-[#FF3B30]/70 bg-white/[0.02] text-neutral-300"
+                    : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
               }`}
             >
-              {option.label}
+              <span className="block text-left">{option.label}</span>
+              <span className="mt-1 block text-left text-[11px] font-normal text-neutral-400">
+                {option.description}
+              </span>
             </button>
           ))}
         </div>
+        <FieldError id="onboarding-goals-error" message={errors.goals} />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <span className="mb-1.5 block text-xs text-neutral-400">Días por semana</span>
-          <div className="grid grid-cols-5 gap-1.5">
-            {WEEKLY_DAYS_OPTIONS.map((days) => (
+          <span id="onboarding-weeklyDaysTarget-label" className="mb-1.5 block text-xs text-neutral-400">
+            ¿Cuántos días a la semana puedes entrenar?
+          </span>
+          <p className="mb-2 text-[11px] text-neutral-500">
+            Lo usamos para armar tu rutina y distribuir tus días de descanso.
+          </p>
+          <div className="grid grid-cols-5 gap-1.5" role="group" aria-labelledby="onboarding-weeklyDaysTarget-label">
+            {WEEKLY_DAYS_OPTIONS.map((days, index) => (
               <button
                 key={days}
+                id={index === 0 ? "onboarding-weeklyDaysTarget" : undefined}
                 type="button"
                 onClick={() => setDraft((d) => ({ ...d, weeklyDaysTarget: days }))}
                 aria-pressed={draft.weeklyDaysTarget === days}
+                aria-invalid={index === 0 ? Boolean(errors.weeklyDaysTarget) : undefined}
+                aria-describedby={index === 0 && errors.weeklyDaysTarget ? "onboarding-weeklyDaysTarget-error" : undefined}
                 className={`min-h-[40px] rounded-xl border text-xs font-semibold transition active:scale-[0.97] ${
                   draft.weeklyDaysTarget === days
-                    ? "border-[#D70015] bg-[#D70015]/15 text-white"
-                    : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
+                    ? "border-[#FF3B30] bg-[#FF3B30]/15 text-white"
+                    : errors.weeklyDaysTarget && index === 0
+                      ? "border-[#FF3B30]/70 bg-white/[0.02] text-neutral-300"
+                      : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
                 }`}
               >
-                {days}d
+                {days}
               </button>
             ))}
           </div>
+          <FieldError id="onboarding-weeklyDaysTarget-error" message={errors.weeklyDaysTarget} />
         </div>
 
         <div>
-          <span className="mb-1.5 block text-xs text-neutral-400">Duración por sesión</span>
-          <div className="grid grid-cols-4 gap-1.5">
-            {SESSION_MINUTES_OPTIONS.map((mins) => (
+          <span id="onboarding-preferredSessionMinutes-label" className="mb-1.5 block text-xs text-neutral-400">
+            Duración por sesión
+          </span>
+          <div className="grid grid-cols-4 gap-1.5" role="group" aria-labelledby="onboarding-preferredSessionMinutes-label">
+            {SESSION_MINUTES_OPTIONS.map((mins, index) => (
               <button
                 key={mins}
+                id={index === 0 ? "onboarding-preferredSessionMinutes" : undefined}
                 type="button"
                 onClick={() => setDraft((d) => ({ ...d, preferredSessionMinutes: mins }))}
                 aria-pressed={draft.preferredSessionMinutes === mins}
+                aria-invalid={index === 0 ? Boolean(errors.preferredSessionMinutes) : undefined}
+                aria-describedby={index === 0 && errors.preferredSessionMinutes ? "onboarding-preferredSessionMinutes-error" : undefined}
                 className={`min-h-[40px] rounded-xl border text-xs font-semibold transition active:scale-[0.97] ${
                   draft.preferredSessionMinutes === mins
-                    ? "border-[#D70015] bg-[#D70015]/15 text-white"
-                    : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
+                    ? "border-[#FF3B30] bg-[#FF3B30]/15 text-white"
+                    : errors.preferredSessionMinutes && index === 0
+                      ? "border-[#FF3B30]/70 bg-white/[0.02] text-neutral-300"
+                      : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
                 }`}
               >
-                {mins}m
+                {mins}
               </button>
             ))}
           </div>
+          <FieldError id="onboarding-preferredSessionMinutes-error" message={errors.preferredSessionMinutes} />
+          <p className="mt-1.5 text-[11px] text-neutral-500">minutos</p>
         </div>
       </div>
 
       <div>
-        <span className="mb-1.5 block text-xs text-neutral-400">Equipo y lugar de entrenamiento</span>
-        <div className="space-y-2">
-          {TRAINING_LOCATIONS.map((option) => (
+        <span id="onboarding-trainingLocation-label" className="mb-1.5 block text-xs text-neutral-400">
+          Equipo y lugar de entrenamiento
+        </span>
+        <div className="space-y-2" role="group" aria-labelledby="onboarding-trainingLocation-label">
+          {TRAINING_LOCATIONS.map((option, index) => (
             <ChoiceRow
               key={option.value}
+              id={index === 0 ? "onboarding-trainingLocation" : undefined}
               label={option.label}
               hint={option.hint}
               selected={draft.trainingLocation === option.value}
+              invalid={index === 0 && Boolean(errors.trainingLocation)}
+              describedBy={index === 0 && errors.trainingLocation ? "onboarding-trainingLocation-error" : undefined}
               onSelect={() => setDraft((d) => ({ ...d, trainingLocation: option.value }))}
             />
           ))}
         </div>
+        <FieldError id="onboarding-trainingLocation-error" message={errors.trainingLocation} />
       </div>
 
       <div>
@@ -707,7 +692,7 @@ function StepTraining({
           value={draft.injuriesOrNotes}
           onChange={(e) => setDraft((d) => ({ ...d, injuriesOrNotes: e.target.value }))}
           placeholder="Ej. molestia en hombro derecho, priorizar glúteo o evitar alto impacto..."
-          className="w-full resize-none rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white placeholder:text-neutral-500 focus:border-[#D70015]/60 focus:outline-none"
+          className="w-full resize-none rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white placeholder:text-neutral-500 focus:border-[#FF3B30]/60 focus:outline-none"
         />
       </div>
     </fieldset>
@@ -726,6 +711,9 @@ function StepSummary({
   needsGuardian: boolean;
 }) {
   const floor = calorieFloor({ birth_date: draft.birthDate || null });
+  const goalSummary = draft.goals
+    .map((goal) => GOALS.find((option) => option.value === goal)?.label ?? goal)
+    .join(", ");
 
   return (
     <div className="space-y-5">
@@ -779,7 +767,7 @@ function StepSummary({
           />
           <SummaryRow
             label="Objetivo"
-            value={GOALS.find((g) => g.value === draft.goal)?.label ?? draft.goal}
+            value={goalSummary}
           />
           <SummaryRow
             label="Nivel"
@@ -815,47 +803,78 @@ function StepSummary({
 // ---------------------------------------------------------------- atoms
 
 function NumberField({
+  id,
   label,
   value,
+  error,
   onChange,
 }: {
+  id: string;
   label: string;
   value: number | null;
+  error?: string;
   onChange: (v: number | null) => void;
 }) {
   return (
     <input
+      id={id}
       type="number"
       inputMode="decimal"
       aria-label={label}
+      aria-invalid={Boolean(error)}
+      aria-describedby={error ? `${id}-error` : undefined}
       value={value === null ? "" : value}
       onChange={(e) => {
         const raw = e.target.value;
         onChange(raw === "" ? null : Number.parseFloat(raw));
       }}
-      className="w-full rounded-lg border border-white/10 bg-neutral-950/60 px-3 py-2 text-sm"
+      className={`w-full rounded-lg border bg-neutral-950/60 px-3 py-2 text-sm ${
+        error ? "border-[#FF3B30] focus:border-[#FF3B30]" : "border-white/10"
+      }`}
     />
   );
 }
 
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p id={id} role="alert" className="mt-1.5 text-xs text-[#FF3B30]">
+      {message}
+    </p>
+  );
+}
+
 function ChoiceRow({
+  id,
   label,
   hint,
   selected,
+  invalid,
+  describedBy,
   onSelect,
 }: {
+  id?: string;
   label: string;
   hint?: string;
   selected: boolean;
+  invalid?: boolean;
+  describedBy?: string;
   onSelect: () => void;
 }) {
   return (
     <button
+      id={id}
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
-        selected ? "border-accent bg-accent/10" : "border-white/10 hover:border-white/20"
+        invalid
+          ? "border-[#FF3B30]/70"
+          : selected
+            ? "border-accent bg-accent/10"
+            : "border-white/10 hover:border-white/20"
       }`}
     >
       <span className="text-xs text-neutral-200">{label}</span>

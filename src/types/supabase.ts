@@ -1074,6 +1074,7 @@ export type Database = {
           display_name: string | null
           experience_level: string
           goal: string
+          goals: string[]
           guardian_consent_at: string | null
           height_cm: number | null
           injuries_or_notes: string | null
@@ -1101,6 +1102,7 @@ export type Database = {
           display_name?: string | null
           experience_level?: string
           goal?: string
+          goals?: string[]
           guardian_consent_at?: string | null
           height_cm?: number | null
           injuries_or_notes?: string | null
@@ -1128,6 +1130,7 @@ export type Database = {
           display_name?: string | null
           experience_level?: string
           goal?: string
+          goals?: string[]
           guardian_consent_at?: string | null
           height_cm?: number | null
           injuries_or_notes?: string | null

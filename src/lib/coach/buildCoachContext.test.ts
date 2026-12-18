@@ -56,6 +56,7 @@ const PROFILE: Profile = {
   experience_level: "intermediate",
   activity_level: "moderate",
   goal: "gain_muscle",
+  goals: ["gain_muscle", "strength"],
   guardian_consent_at: null,
   onboarding_completed_at: daysAgo(90),
 };
@@ -81,6 +82,19 @@ function ranksFor(sets: SetRow[], bodyweightKg: number | null) {
 }
 
 describe("buildCoachContext", () => {
+  it("carries all goals while keeping the first as the scalar primary", () => {
+    const context = buildCoachContext({
+      profile: PROFILE,
+      energy: computeEnergyTargets(PROFILE, NOW),
+      progress: PROGRESS,
+      ranks: ranksFor(chestSets(), 62),
+      now: NOW,
+    });
+
+    expect(context.profile?.goal).toBe("gain_muscle");
+    expect(context.profile?.goals).toEqual(["gain_muscle", "strength"]);
+  });
+
   it("carries a muscle's real rank, score and drivers", () => {
     const context = buildCoachContext({
       profile: PROFILE,
