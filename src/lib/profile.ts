@@ -30,6 +30,21 @@ export const ACTIVITY_FACTORS = {
 
 export type ActivityLevel = keyof typeof ACTIVITY_FACTORS;
 export type UnitSystem = "metric" | "imperial";
+export const PROFILE_GOALS = [
+  "lose_weight",
+  "gain_muscle",
+  "strength",
+  "maintain",
+  "endurance",
+] as const;
+export type ProfileGoal = (typeof PROFILE_GOALS)[number];
+
+export function getProfileGoals(
+  goal: ProfileGoal,
+  goals?: readonly ProfileGoal[] | null,
+): ProfileGoal[] {
+  return goals?.length ? [...goals] : [goal];
+}
 
 /**
  * Biological sex drives the BMR constant. Kept as a union so callers must
@@ -47,12 +62,8 @@ export interface Profile {
   unit_system: UnitSystem;
   experience_level: "beginner" | "intermediate" | "advanced";
   activity_level: ActivityLevel;
-  goal:
-    | "lose_weight"
-    | "maintain"
-    | "gain_muscle"
-    | "strength"
-    | "endurance";
+  goal: ProfileGoal;
+  goals?: ProfileGoal[];
   guardian_consent_at: string | null;
   onboarding_completed_at: string | null;
   weekly_days_target?: number;
@@ -282,17 +293,30 @@ export function validateProfileInput(input: {
 }): ValidationResult {
   const errors: Record<string, string> = {};
 
-  const age = ageFrom(input.birthDate);
+  const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.birthDate);
+  const parsedDate = dateParts
+    ? new Date(Number(dateParts[1]), Number(dateParts[2]) - 1, Number(dateParts[3]))
+    : null;
+  const validDate = Boolean(
+    dateParts &&
+    parsedDate &&
+    parsedDate.getFullYear() === Number(dateParts[1]) &&
+    parsedDate.getMonth() === Number(dateParts[2]) - 1 &&
+    parsedDate.getDate() === Number(dateParts[3]),
+  );
+  const age = validDate ? ageFrom(input.birthDate) : null;
   if (age === null) {
     errors.birthDate = "Introduce una fecha de nacimiento válida.";
   } else if (age < 13) {
     errors.birthDate = "La edad mínima para usar la app es 13 años.";
+  } else if (age > 120) {
+    errors.birthDate = "Introduce una edad entre 13 y 120 años.";
   } else if (age < 18 && !input.guardianConsent) {
     errors.birthDate =
       "Necesitas el consentimiento de un adulto responsable para continuar.";
   }
 
-  if (!input.sex) {
+  if (input.sex !== "male" && input.sex !== "female" && input.sex !== "other") {
     errors.sex = "Selecciona una opción para continuar.";
   }
 
@@ -336,9 +360,10 @@ export interface EnergyReport {
  * onboarding UI can render progressively as fields are filled in.
  */
 export function computeEnergyTargets(
-  profile: Pick<Profile, "birth_date" | "sex" | "height_cm" | "weight_kg" | "activity_level" | "goal">,
+  profile: Pick<Profile, "birth_date" | "sex" | "height_cm" | "weight_kg" | "activity_level" | "goal" | "goals">,
   on: Date = new Date(),
 ): EnergyReport {
+  const primaryGoal = getProfileGoals(profile.goal, profile.goals)[0];
   const age = ageFrom(profile.birth_date, on);
   const minor = isMinor(profile, on);
   const floor = calorieFloor(profile, on);
@@ -358,13 +383,13 @@ export function computeEnergyTargets(
 
   const { target, clampedByFloor } = dailyCalorieTarget({
     tdee: maintenance,
-    goal: profile.goal,
+    goal: primaryGoal,
     weightKg: profile.weight_kg,
     birthDate: profile.birth_date,
     on,
   });
 
-  const proteinGrams = proteinTarget(profile.weight_kg, profile.goal);
+  const proteinGrams = proteinTarget(profile.weight_kg, primaryGoal);
 
   // Fat: 25% of target calories, 9 kcal/g. Null when no valid target.
   const fatGrams =

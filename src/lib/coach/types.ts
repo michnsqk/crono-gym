@@ -24,6 +24,7 @@
 
 import type { Slug } from "react-muscle-highlighter";
 import type { RankId } from "../ranks/rankConfig";
+import type { ProfileGoal } from "../profile";
 
 // ------------------------------------------------------------------ data gaps
 
@@ -59,7 +60,8 @@ export interface CoachProfileFact {
   heightCm: number | null;
   experienceLevel: "beginner" | "intermediate" | "advanced";
   activityLevel: string;
-  goal: "lose_weight" | "maintain" | "gain_muscle" | "strength" | "endurance";
+  goal: ProfileGoal;
+  goals?: ProfileGoal[];
   unitSystem: "metric" | "imperial";
   /** Injury note from local state, sanitised and capped at 200 chars. */
   injuries?: string;

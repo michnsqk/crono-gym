@@ -42,6 +42,8 @@ vi.mock("@/lib/profile/localState", () => ({ loadLocalState: localStateMock.load
 
 const CONTEXT: AssistantContext = {
   currentGoal: "volume",
+  goal: "gain_muscle",
+  goals: ["gain_muscle", "strength"],
   experienceLevel: "intermediate",
   recentPRs: [{ exercise: "Press de banca", weightKg: 75, reps: 5 }],
   weeklyVolume: { chest: 4 },
@@ -782,5 +784,6 @@ describe("local state gating", () => {
     expect(body.context).not.toHaveProperty("injuries");
     expect(body.context).not.toHaveProperty("daysPerWeek");
     expect(body.context).not.toHaveProperty("goal");
+    expect(body.context).not.toHaveProperty("goals");
   });
 });

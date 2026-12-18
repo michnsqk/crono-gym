@@ -288,7 +288,7 @@ export async function askCoach(
   // pass so the wire body can never leak what the user did not authorize.
   const contextToSend: AssistantContext = consented
     ? request.context
-    : (({ bodyWeightKg: _bw, heightCm: _h, injuries: _i, daysPerWeek: _d, goal: _g, ...rest }) => rest)(
+    : (({ bodyWeightKg: _bw, heightCm: _h, injuries: _i, daysPerWeek: _d, goal: _g, goals: _gs, ...rest }) => rest)(
         request.context,
       );
 

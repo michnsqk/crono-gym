@@ -246,13 +246,16 @@ describe("ProfilePage inline edits", () => {
     await waitFor(() => expect(db.update).toHaveBeenCalledWith({ experience_level: "advanced" }));
   });
 
-  it("writes a new goal without a modal", async () => {
+  it("adds a goal while keeping the first selected goal as primary", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByRole("button", { name: GOAL_LABELS.strength })).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: GOAL_LABELS.endurance }));
 
-    await waitFor(() => expect(db.update).toHaveBeenCalledWith({ goal: "endurance" }));
+    await waitFor(() => expect(db.update).toHaveBeenCalledWith({
+      goal: "strength",
+      goals: ["strength", "endurance"],
+    }));
   });
 
   it("never sends the primary key, which is not client-writable", async () => {

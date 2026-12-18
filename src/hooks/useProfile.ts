@@ -10,15 +10,34 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@lib/supabase";
 import { metricsCache, profileCache } from "@/lib/cache";
 import {
+  PROFILE_GOALS,
   computeEnergyTargets,
   type EnergyReport,
   type Profile,
+  type ProfileGoal,
   type UnitSystem,
 } from "../lib/profile";
 import type { BodyMeasurement, BodyweightEntry, SessionCheckin } from "@/types/supabase";
 
 /** How many weigh-ins to load for the trend chart. */
 const WEIGHT_WINDOW = 90;
+
+function safeProfileErrorText(
+  value: string | null | undefined,
+  patch: Partial<Profile>,
+): string | null {
+  if (!value) return null;
+  let safe = value
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted email]")
+    .replace(/\bBearer\s+[^\s]+/gi, "Bearer [redacted]")
+    .replace(/\b(?:sk-[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+|eyJ[A-Za-z0-9._-]+)/g, "[redacted token]");
+  for (const entry of Object.values(patch)) {
+    const sensitiveValue =
+      typeof entry === "string" || typeof entry === "number" ? String(entry) : "";
+    if (sensitiveValue.length >= 3) safe = safe.split(sensitiveValue).join("[redacted value]");
+  }
+  return safe.slice(0, 500);
+}
 
 export interface ProfileState {
   profile: Profile | null;
@@ -35,6 +54,17 @@ export interface ProfileState {
  * non-nullable enum columns that PostgREST may still hand back as strings.
  */
 function toProfile(row: Record<string, unknown>): Profile {
+  const scalarGoal: ProfileGoal = (PROFILE_GOALS as readonly string[]).includes(String(row.goal))
+    ? (row.goal as ProfileGoal)
+    : "maintain";
+  const storedGoals = Array.isArray(row.goals)
+    ? row.goals.filter(
+        (value): value is ProfileGoal =>
+          typeof value === "string" && (PROFILE_GOALS as readonly string[]).includes(value),
+      )
+    : [];
+  const goals = storedGoals.length > 0 ? storedGoals : [scalarGoal];
+
   return {
     user_id: String(row.user_id),
     display_name: (row.display_name as string | null) ?? null,
@@ -45,7 +75,8 @@ function toProfile(row: Record<string, unknown>): Profile {
     unit_system: (row.unit_system as UnitSystem) ?? "metric",
     experience_level: (row.experience_level as Profile["experience_level"]) ?? "beginner",
     activity_level: (row.activity_level as Profile["activity_level"]) ?? "moderate",
-    goal: (row.goal as Profile["goal"]) ?? "maintain",
+    goal: goals[0],
+    goals,
     weekly_days_target: (row.weekly_days_target as number | null) ?? 4,
     preferred_session_minutes: (row.preferred_session_minutes as number | null) ?? 60,
     training_location:
@@ -107,23 +138,42 @@ export function useProfile(userId: string | null): ProfileState {
       // rather than a destructure so `noUnusedLocals` cannot mask it.
       const safe: Partial<Profile> = { ...patch };
       delete safe.user_id;
-      const { data, error: err } = await supabase
-        .from("profiles")
-        .update(safe)
-        .eq("user_id", userId)
-        .select("*")
-        .single();
+      try {
+        const { data, error: err } = await supabase
+          .from("profiles")
+          .update(safe)
+          .eq("user_id", userId)
+          .select("*")
+          .single();
 
-      setSaving(false);
-      if (err) {
-        setError(err.message);
+        if (err) {
+          console.error("[useProfile] profile update failed", {
+            code: err.code,
+            message: safeProfileErrorText(err.message, safe),
+            details: err.details ? "[redacted profile data]" : null,
+            hint: safeProfileErrorText(err.hint, safe),
+          });
+          setError("No se pudo guardar el perfil. Comprueba los datos e inténtalo de nuevo.");
+          return false;
+        }
+        if (data) {
+          setProfile(toProfile(data as Record<string, unknown>));
+          profileCache.set(userId, data as Record<string, unknown>);
+        }
+        return true;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unexpected profile update error";
+        console.error("[useProfile] profile update threw", {
+          code: "UNKNOWN",
+          message: safeProfileErrorText(message, safe),
+          details: null,
+          hint: null,
+        });
+        setError("No se pudo guardar el perfil. Comprueba tu conexión e inténtalo de nuevo.");
         return false;
+      } finally {
+        setSaving(false);
       }
-      if (data) {
-        setProfile(toProfile(data as Record<string, unknown>));
-        profileCache.set(userId, data as Record<string, unknown>);
-      }
-      return true;
     },
     [userId],
   );

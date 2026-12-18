@@ -13,7 +13,7 @@
  */
 
 import type { ProgressStats } from "../../hooks/useGymData";
-import type { EnergyReport, Profile } from "../profile";
+import { getProfileGoals, type EnergyReport, type Profile } from "../profile";
 import type { MuscleRank, RankMap } from "../ranks/buildRankMap";
 import type {
   CoachBodyweightFact,
@@ -103,6 +103,7 @@ function toMuscleFact(entry: MuscleRank): CoachMuscleFact {
 
 export function buildCoachContext(input: CoachContextInput): CoachContext {
   const { profile, energy, progress, ranks } = input;
+  const profileGoals = profile ? getProfileGoals(profile.goal, profile.goals) : [];
   const now = input.now ?? new Date();
   const dataGaps: CoachDataGap[] = [];
 
@@ -147,7 +148,8 @@ export function buildCoachContext(input: CoachContextInput): CoachContext {
            heightCm: profile.height_cm,
            experienceLevel: profile.experience_level,
            activityLevel: profile.activity_level,
-           goal: profile.goal,
+           goal: profileGoals[0],
+           goals: profileGoals,
            unitSystem: profile.unit_system,
            ...(input.injuries !== undefined ? { injuries: input.injuries } : profile.injuries_or_notes ? { injuries: profile.injuries_or_notes } : {}),
            ...(input.daysPerWeek !== undefined ? { daysPerWeek: input.daysPerWeek } : profile.weekly_days_target !== undefined ? { daysPerWeek: profile.weekly_days_target } : {}),

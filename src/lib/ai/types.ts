@@ -16,6 +16,7 @@ import type { GymSettings } from "@/context/GymSettingsContext";
 import type { CoachContext } from "@/lib/coach/types";
 import type { GeneratedRoutine } from "@/lib/ai/routineGenerator";
 import { BAR_WEIGHTS } from "@/lib/workout/weightUtils";
+import { getProfileGoals, type ProfileGoal } from "@/lib/profile";
 
 export const MAX_USER_MESSAGE_CHARS = 500;
 
@@ -132,6 +133,7 @@ export interface AssistantContext {
    * volume, not from a profile form the user never touched.
    */
   goal?: string;
+  goals?: ProfileGoal[];
   heightCm?: number;
   injuries?: string;
   daysPerWeek?: number;
@@ -263,6 +265,7 @@ export function toAssistantContext(
   recentPRs.sort((a, b) => b.weightKg - a.weightKg);
 
   const profile = context.profile;
+  const profileGoals = profile ? getProfileGoals(profile.goal, profile.goals) : [];
 
   // Sensitive profile extras, included only when present and valid. Consent gating
   // happens upstream in coachAssistant.ts; this mapper decides nothing about
@@ -271,11 +274,12 @@ export function toAssistantContext(
   // Each field is projected independently so one invalid value cannot drop the rest:
   // a malformed daysPerWeek must not also hide an injury note.
   const profileExtras: Partial<
-    Pick<AssistantContext, "goal" | "heightCm" | "injuries" | "daysPerWeek">
+    Pick<AssistantContext, "goal" | "goals" | "heightCm" | "injuries" | "daysPerWeek">
   > = {};
 
-  if (profile?.goal) {
-    profileExtras.goal = profile.goal;
+  if (profile) {
+    profileExtras.goal = profileGoals[0];
+    profileExtras.goals = profileGoals;
   }
 
   if (profile?.heightCm !== null && profile?.heightCm !== undefined) {
@@ -298,7 +302,7 @@ export function toAssistantContext(
 
   return {
     currentGoal: profile
-      ? GOAL_MAP[profile.goal] ?? "maintenance"
+      ? GOAL_MAP[profileGoals[0]] ?? "maintenance"
       : "maintenance",
     experienceLevel: profile?.experienceLevel ?? "beginner",
     recentPRs,

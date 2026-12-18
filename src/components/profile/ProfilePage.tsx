@@ -66,7 +66,16 @@ import {
   PROFILE_LABELS,
   SEX_LABELS,
 } from "@/lib/i18n";
-import { ACTIVITY_FACTORS, ageFrom, kgToLb, type EnergyReport, type Profile } from "@/lib/profile";
+import {
+  ACTIVITY_FACTORS,
+  PROFILE_GOALS,
+  ageFrom,
+  getProfileGoals,
+  kgToLb,
+  type EnergyReport,
+  type Profile,
+  type ProfileGoal,
+} from "@/lib/profile";
 import type { LocalStateRow } from "@/lib/profile/localState";
 import {
   ACCENT,
@@ -503,6 +512,19 @@ function BiometricTabContent({
   age: number | null;
   update: (patch: Partial<Profile>) => Promise<boolean>;
 }) {
+  const selectedGoals = getProfileGoals(profile.goal, profile.goals);
+  const toggleGoal = (value: ProfileGoal) => {
+    if (selectedGoals.includes(value)) {
+      if (selectedGoals.length === 1) return;
+      const next = selectedGoals.filter((goal) => goal !== value);
+      void update({ goal: next[0], goals: next });
+      return;
+    }
+    if (selectedGoals.length >= 3) return;
+    const next = [...selectedGoals, value];
+    void update({ goal: next[0], goals: next });
+  };
+
   const [editingFicha, setEditingFicha] = useState(false);
   const [dossier, setDossier] = useState<AthleteClinicalDossier>(() =>
     loadClinicalDossier(profile.user_id),
@@ -946,13 +968,29 @@ function BiometricTabContent({
 
         <div style={{ marginBottom: SPACE.md }}>
           <span style={fieldLabelStyle}>{PROFILE_LABELS.goalLabel}</span>
-          <CrystalPillRow<Profile["goal"]>
-            values={(["lose_weight", "gain_muscle", "strength", "maintain", "endurance"] as const).map(
-              (v) => ({ value: v, label: GOAL_LABELS[v] }),
-            )}
-            selected={profile.goal}
-            onSelect={(value) => void update({ goal: value })}
-          />
+          <p className="mb-2 text-xs" style={{ color: TEXT.tertiary }}>
+            Elige entre 1 y 3 objetivos.
+          </p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label={PROFILE_LABELS.goalLabel}>
+            {PROFILE_GOALS.map((value) => {
+              const active = selectedGoals.includes(value);
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={!active && selectedGoals.length >= 3}
+                  onClick={() => toggleGoal(value)}
+                  style={{
+                    ...crystalPillBaseStyle,
+                    ...(active ? crystalPillActiveStyle : crystalPillIdleStyle),
+                  }}
+                >
+                  {GOAL_LABELS[value]}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </GroupedSection>
 
