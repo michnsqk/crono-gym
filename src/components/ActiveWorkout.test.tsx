@@ -1206,4 +1206,25 @@ describe("iOS 18 OLED mobile anti-overflow layout", () => {
     expect(addBtn.className).toContain("h-12");
     expect(container.firstElementChild?.className).toContain("overflow-x-hidden");
   });
+
+  it("supports 1-tap inline RPE (6-10) and 'Copiar a restantes' on pending sets", () => {
+    renderWorkout(planned(null, 3));
+
+    // Tap inline RPE 9 on active set 1
+    const rpeGroup = screen.getByRole("group", { name: "RPE de serie activa" });
+    const rpe9 = within(rpeGroup).getByRole("button", { name: "RPE rápido 9" });
+    expect(rpe9.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(rpe9);
+    expect(rpe9.getAttribute("aria-pressed")).toBe("true");
+
+    // Type weight/reps on set 1 and copy to remaining 2 sets
+    fireEvent.change(weightField(1), { target: { value: "90" } });
+    fireEvent.change(repsField(1), { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: "Copiar a restantes (2)" }));
+
+    expect((weightField(2) as HTMLInputElement).value).toBe("90");
+    expect((repsField(2) as HTMLInputElement).value).toBe("8");
+    expect((weightField(3) as HTMLInputElement).value).toBe("90");
+    expect((repsField(3) as HTMLInputElement).value).toBe("8");
+  });
 });

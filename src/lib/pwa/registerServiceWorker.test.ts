@@ -39,7 +39,7 @@ describe("registerServiceWorker", () => {
   it("registers the worker when it is enabled", () => {
     registerServiceWorker();
 
-    expect(register).toHaveBeenCalledWith(SERVICE_WORKER_URL);
+    expect(register).toHaveBeenCalledWith(SERVICE_WORKER_URL, { updateViaCache: "none" });
   });
 
   it("does not register anything when it is disabled", () => {

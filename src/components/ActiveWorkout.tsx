@@ -414,6 +414,13 @@ function UndoBanner({ setNumber, onUndo, onDismiss }: UndoBannerProps) {
 
 /** ------------------------------------------------------------------ Main ActiveWorkout Component */
 
+export interface FinishedWorkoutMeta {
+  logId: string;
+  startedAt: string;
+  completedAt: string;
+  notes: string | null;
+}
+
 interface ActiveWorkoutProps {
   userId: string;
   routineId: string | null;
@@ -424,7 +431,7 @@ interface ActiveWorkoutProps {
    * finished -- including the ones that were never checked. The summary is the
    * only screen that can still say something about them, so they travel here.
    */
-  onFinished: (exercises: readonly DraftExercise[]) => void;
+  onFinished: (exercises: readonly DraftExercise[], meta?: FinishedWorkoutMeta) => void;
   /** Optional exit handler when leaving the pre-start screen. */
   onExit?: () => void;
 }
@@ -1481,6 +1488,8 @@ export function ActiveWorkout({
   async function finish() {
     const currentItems = itemsRef.current;
     const currentNotes = notesRef.current;
+    const completedAt = new Date().toISOString();
+    const normalizedNotes = currentNotes.trim() === "" ? null : currentNotes;
 
     finalizedRef.current = true;
 
@@ -1489,8 +1498,8 @@ export function ActiveWorkout({
       userId,
       routineId,
       startedAt,
-      completedAt: new Date().toISOString(),
-      notes: currentNotes.trim() === "" ? null : currentNotes,
+      completedAt,
+      notes: normalizedNotes,
       sets: currentItems.flatMap((item) =>
         item.sets
           .map((set, index) => ({ set, index }))
@@ -1536,7 +1545,12 @@ export function ActiveWorkout({
      * summary is the receipt. The session ends when the summary is saved or
      * dismissed (`ActiveWorkoutView`), not when the last set is logged.
      */
-    onFinished(currentItems);
+    onFinished(currentItems, {
+      logId: activeLogId,
+      startedAt,
+      completedAt,
+      notes: normalizedNotes,
+    });
   }
 
   const showSummary = !started && !recoverableDraft && items.length > 0;
@@ -2305,6 +2319,14 @@ export function ActiveWorkout({
                           : pendingEntry && prevBest?.weight != null && prevBest?.reps != null
                             ? { weight: String(prevBest.weight), reps: String(prevBest.reps) }
                             : null;
+                      const trailingPendingCount =
+                        pendingIdx >= 0
+                          ? selected.sets.slice(pendingIdx + 1).filter((s) => !s.completed).length
+                          : 0;
+                      const canCopyToRemaining =
+                        Boolean(pendingEntry) &&
+                        trailingPendingCount > 0 &&
+                        (toNumber(pendingEntry!.weight) != null || toNumber(pendingEntry!.reps) != null);
                       const nudgePendingWeight = (delta: number) => {
                         if (!pendingEntry || pendingIdx < 0) return;
                         const base = toNumber(pendingEntry.weight) ?? 0;
@@ -2317,67 +2339,143 @@ export function ActiveWorkout({
                         const nextReps = Math.max(1, Math.round(base + delta));
                         updateSet(selected.key, pendingIdx, { ...pendingEntry, reps: String(nextReps) });
                       };
+                      const copyActiveToRemaining = () => {
+                        if (!pendingEntry || pendingIdx < 0) return;
+                        setItems((prev) =>
+                          prev.map((item) => {
+                            if (item.key !== selected.key) return item;
+                            return {
+                              ...item,
+                              sets: item.sets.map((s, idx) =>
+                                idx > pendingIdx && !s.completed
+                                  ? {
+                                      ...s,
+                                      weight: pendingEntry.weight,
+                                      reps: pendingEntry.reps,
+                                    }
+                                  : s,
+                              ),
+                            };
+                          }),
+                        );
+                        setNotice(
+                          `Carga copiada a ${trailingPendingCount} ${trailingPendingCount === 1 ? "serie restante" : "series restantes"}.`,
+                        );
+                      };
                       return (
                         <div className="mt-4 w-full min-w-0 space-y-2.5">
                           {pendingEntry && (
-                            <div
-                              className="grid w-full min-w-0 grid-cols-4 gap-2"
-                              role="group"
-                              aria-label="Ajuste rápido a una mano"
+                            <>
+                              <div
+                                className="grid w-full min-w-0 grid-cols-4 gap-2"
+                                role="group"
+                                aria-label="Ajuste rápido a una mano"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => nudgePendingWeight(-2.5)}
+                                  className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
+                                  style={{
+                                    backgroundColor: SURFACE.l2,
+                                    borderColor: GLASS.border,
+                                    color: TEXT.primary,
+                                  }}
+                                >
+                                  <Minus size={11} className="shrink-0" aria-hidden="true" />
+                                  <span className="truncate">2.5 kg</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => nudgePendingWeight(2.5)}
+                                  className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
+                                  style={{
+                                    backgroundColor: SURFACE.l2,
+                                    borderColor: GLASS.border,
+                                    color: TEXT.primary,
+                                  }}
+                                >
+                                  <Plus size={11} className="shrink-0" aria-hidden="true" />
+                                  <span className="truncate">2.5 kg</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => nudgePendingReps(-1)}
+                                  className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
+                                  style={{
+                                    backgroundColor: SURFACE.l2,
+                                    borderColor: GLASS.border,
+                                    color: TEXT.primary,
+                                  }}
+                                >
+                                  <Minus size={11} className="shrink-0" aria-hidden="true" />
+                                  <span className="truncate">1 rep</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => nudgePendingReps(1)}
+                                  className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
+                                  style={{
+                                    backgroundColor: SURFACE.l2,
+                                    borderColor: GLASS.border,
+                                    color: TEXT.primary,
+                                  }}
+                                >
+                                  <Plus size={11} className="shrink-0" aria-hidden="true" />
+                                  <span className="truncate">1 rep</span>
+                                </button>
+                              </div>
+                              <div
+                                className="grid w-full min-w-0 grid-cols-[40px_repeat(5,minmax(0,1fr))] items-center gap-1.5"
+                                role="group"
+                                aria-label="RPE de serie activa"
+                              >
+                                <span
+                                  className="text-center font-mono text-[11px] font-bold uppercase"
+                                  style={{ color: TEXT.tertiary }}
+                                >
+                                  RPE
+                                </span>
+                                {([6, 7, 8, 9, 10] as const).map((rpeVal) => {
+                                  const active = pendingEntry.rpe === String(rpeVal);
+                                  return (
+                                    <button
+                                      key={rpeVal}
+                                      type="button"
+                                      aria-pressed={active}
+                                      aria-label={`RPE rápido ${rpeVal}`}
+                                      onClick={() =>
+                                        updateSet(selected.key, pendingIdx, {
+                                          ...pendingEntry,
+                                          rpe: active ? "" : String(rpeVal),
+                                        })
+                                      }
+                                      className="inline-flex h-11 min-w-0 items-center justify-center overflow-hidden rounded-xl border font-mono text-xs font-bold tabular-nums transition-transform active:scale-[0.98]"
+                                      style={{
+                                        backgroundColor: active ? ACCENT.subtle : SURFACE.l2,
+                                        borderColor: active ? ACCENT.border : GLASS.border,
+                                        color: active ? ACCENT.text : TEXT.primary,
+                                      }}
+                                    >
+                                      {rpeVal}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                          {canCopyToRemaining && (
+                            <button
+                              type="button"
+                              onClick={copyActiveToRemaining}
+                              className="inline-flex h-11 w-full min-w-0 items-center justify-center overflow-hidden whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                              style={{
+                                backgroundColor: SURFACE.l2,
+                                borderColor: GLASS.border,
+                                color: TEXT.secondary,
+                              }}
                             >
-                              <button
-                                type="button"
-                                onClick={() => nudgePendingWeight(-2.5)}
-                                className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
-                                style={{
-                                  backgroundColor: SURFACE.l2,
-                                  borderColor: GLASS.border,
-                                  color: TEXT.primary,
-                                }}
-                              >
-                                <Minus size={11} className="shrink-0" aria-hidden="true" />
-                                <span className="truncate">2.5 kg</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => nudgePendingWeight(2.5)}
-                                className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
-                                style={{
-                                  backgroundColor: SURFACE.l2,
-                                  borderColor: GLASS.border,
-                                  color: TEXT.primary,
-                                }}
-                              >
-                                <Plus size={11} className="shrink-0" aria-hidden="true" />
-                                <span className="truncate">2.5 kg</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => nudgePendingReps(-1)}
-                                className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
-                                style={{
-                                  backgroundColor: SURFACE.l2,
-                                  borderColor: GLASS.border,
-                                  color: TEXT.primary,
-                                }}
-                              >
-                                <Minus size={11} className="shrink-0" aria-hidden="true" />
-                                <span className="truncate">1 rep</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => nudgePendingReps(1)}
-                                className="inline-flex h-11 min-w-0 items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap rounded-xl border px-1 font-mono text-[11px] font-semibold tabular-nums transition-transform active:scale-[0.98] sm:text-xs"
-                                style={{
-                                  backgroundColor: SURFACE.l2,
-                                  borderColor: GLASS.border,
-                                  color: TEXT.primary,
-                                }}
-                              >
-                                <Plus size={11} className="shrink-0" aria-hidden="true" />
-                                <span className="truncate">1 rep</span>
-                              </button>
-                            </div>
+                              Copiar a restantes ({trailingPendingCount})
+                            </button>
                           )}
                           {matchSource && pendingEntry && pendingIdx >= 0 && (
                             <button
@@ -2595,14 +2693,53 @@ export function ActiveWorkout({
           secondaryMuscles={[]}
         />
       )}
-      {isAvanceOpen && (
-        <AvanceSheet
-          isOpen={isAvanceOpen}
-          onClose={() => setIsAvanceOpen(false)}
-          exerciseName={selected?.exercise.name ?? ""}
-          history={[]}
-        />
-      )}
+      {isAvanceOpen && selected && (() => {
+        const pastSummaries = [...(performance[selected.exercise.id]?.history ?? [])].reverse();
+        const pastEntries = pastSummaries
+          .map((summary) => {
+            const rawSets =
+              summary.sets && summary.sets.length > 0
+                ? summary.sets
+                : summary.bestSet
+                  ? [summary.bestSet]
+                  : [];
+            const sets = rawSets
+              .filter((s) => !s.is_warmup && (s.weight ?? 0) > 0 && (s.reps ?? 0) > 0)
+              .map((s) => ({
+                weight: s.weight ?? 0,
+                reps: s.reps ?? 0,
+                rpe: s.rpe ?? null,
+              }));
+            const dateLabel = summary.performedAt
+              ? new Intl.DateTimeFormat("es-MX", { day: "2-digit", month: "short" })
+                  .format(new Date(summary.performedAt))
+                  .replace(".", "")
+              : "Sesión anterior";
+            return { date: dateLabel, sets };
+          })
+          .filter((entry) => entry.sets.length > 0);
+        const todaySets = selected.sets
+          .filter((s) => s.completed && s.kind !== "warmup")
+          .map((s) => ({
+            weight: toNumber(s.weight) ?? 0,
+            reps: toNumber(s.reps) ?? 0,
+            rpe: toNumber(s.rpe),
+          }))
+          .filter((s) => s.weight > 0 && s.reps > 0);
+        const realHistory =
+          todaySets.length > 0
+            ? [...pastEntries, { date: "Hoy (en curso)", sets: todaySets }]
+            : pastEntries;
+        return (
+          <AvanceSheet
+            isOpen={isAvanceOpen}
+            onClose={() => setIsAvanceOpen(false)}
+            exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+            exercise={selected.exercise}
+            history={realHistory}
+          />
+        );
+      })()}
       {isCambiarOpen && (
         <CambiarSheet
           isOpen={isCambiarOpen}

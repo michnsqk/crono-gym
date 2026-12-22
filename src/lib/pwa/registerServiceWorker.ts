@@ -43,7 +43,7 @@ export function registerServiceWorker(options: RegisterServiceWorkerOptions = {}
 
   const register = () => {
     navigator.serviceWorker
-      .register(url)
+      .register(url, { updateViaCache: "none" })
       .then((reg) => {
         if (reg && typeof reg.update === "function") {
           void reg.update().catch(() => undefined);

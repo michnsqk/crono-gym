@@ -40,6 +40,13 @@ const STATS: ProgressStats = {
   bestWeight: 112.5,
   monthlyVolume: 12557,
   week: WEEK,
+  fourWeeks: [
+    { label: "S1", date: "2026-09-28", count: 2 },
+    { label: "S2", date: "2026-10-05", count: 3 },
+    { label: "S3", date: "2026-10-12", count: 1 },
+    { label: "S4", date: "2026-10-19", count: 3 },
+  ],
+  analyticsSets: [],
   recent: RECENT,
 };
 
@@ -68,10 +75,10 @@ describe("ConsistencyTracker", () => {
     expect(bars).toHaveLength(7);
   });
 
-  it("pinta con gradiente sólo los días que tienen sesiones", () => {
+  it("resalta con acento sólo los días que tienen sesiones", () => {
     render(<ConsistencyTracker week={WEEK} />);
-    const filled = document.querySelectorAll('[class*="from-red-500"]');
-    const empty = document.querySelectorAll('[class*="bg-white/5"]');
+    const filled = document.querySelectorAll('[data-active="true"]');
+    const empty = document.querySelectorAll('[data-active="false"]');
     expect(filled).toHaveLength(3);
     expect(empty).toHaveLength(4);
   });
@@ -80,7 +87,7 @@ describe("ConsistencyTracker", () => {
 describe("WorkoutHistory", () => {
   it("oculta las sesiones vacías (0 series y 0 kg)", () => {
     render(<WorkoutHistory recent={RECENT} />);
-    const rows = document.querySelectorAll("div.flex.items-center.justify-between.gap-3");
+    const rows = screen.getAllByRole("button");
     expect(rows).toHaveLength(2);
     expect(screen.getByText("Fuerza superior")).toBeTruthy();
     expect(screen.queryByText("xd")).toBeNull();

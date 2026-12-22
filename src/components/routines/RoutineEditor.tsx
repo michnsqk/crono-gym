@@ -62,7 +62,18 @@ import { translateBodyPart, translateMuscle } from "@/lib/i18n";
 import { loadCatalog } from "@/lib/catalog/catalogLoader";
 import { CRONOS_MACHINERY_EXERCISES } from "@/lib/catalog/machinerySeedExercises";
 import { resolveMediaUrl } from "@/lib/media/mediaResolver";
-import { ACCENT, GLASS, MOTION, SOLID, SURFACE, TEXT } from "@/design/tokens";
+import {
+  ACCENT,
+  FONT_SANS,
+  GLASS,
+  MOTION,
+  RADIUS,
+  SOLID,
+  STATUS,
+  SURFACE,
+  TEXT,
+  TYPE,
+} from "@/design/tokens";
 
 const QUICK_MUSCLE_PICKERS: readonly { label: string; slug: Slug }[] = [
   { label: "+ Pecho", slug: "chest" },
@@ -869,9 +880,9 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   );
 
   const cardStyle = {
-    borderRadius: "20px",
-    border: "1px solid rgba(255,255,255,0.08)",
-    background: "#1C1C1E",
+    borderRadius: RADIUS.modal,
+    border: `1px solid ${GLASS.border}`,
+    background: SURFACE.l1,
   } as const;
 
   const showTitleSuggestion = Boolean(
@@ -884,7 +895,104 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   const currentInputValue = isWeeklyMode ? activeDay.label : title;
 
   const weeklyStrip = isWeeklyMode ? (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0, maxWidth: "100%" }}>
+      {/* Campo dedicado para el nombre general de la rutina semanal */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          padding: "14px 16px",
+          borderRadius: RADIUS.modal,
+          background: SURFACE.l1,
+          border: `1px solid ${GLASS.border}`,
+          minWidth: 0,
+        }}
+      >
+        <span
+          style={{
+            fontSize: TYPE.label.size,
+            lineHeight: TYPE.label.lineHeight,
+            fontWeight: TYPE.label.weight,
+            letterSpacing: TYPE.label.tracking,
+            fontFamily: TYPE.mono.font,
+            textTransform: "uppercase",
+            color: TEXT.tertiary,
+          }}
+        >
+          NOMBRE DE LA RUTINA SEMANAL
+        </span>
+
+        <div style={{ position: "relative", display: "flex", alignItems: "center", minWidth: 0 }}>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => {
+              setIsDirty(true);
+              setTitle(e.target.value);
+            }}
+            placeholder="Ej. Push Pull Legs, Torso / Pierna"
+            aria-label="Nombre de la rutina"
+            style={{
+              fontSize: TYPE.callout.size,
+              fontWeight: 700,
+              color: TEXT.primary,
+              background: GLASS.fillSubtle,
+              border: `1px solid ${GLASS.borderStrong}`,
+              borderRadius: RADIUS.control,
+              outline: "none",
+              minHeight: 44,
+              padding: title ? "10px 44px 10px 12px" : "10px 12px",
+              width: "100%",
+              minWidth: 0,
+              fontFamily: FONT_SANS,
+              letterSpacing: "-0.02em",
+            }}
+          />
+          {title.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                setIsDirty(true);
+                setTitle("");
+              }}
+              aria-label="Limpiar nombre de la rutina"
+              style={{
+                position: "absolute",
+                right: 2,
+                width: 44,
+                height: 44,
+                borderRadius: RADIUS.pill,
+                border: "none",
+                background: "transparent",
+                color: TEXT.secondary,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                padding: 0,
+                touchAction: "manipulation",
+              }}
+            >
+              <span
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: RADIUS.pill,
+                  background: GLASS.fillRaised,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <X size={13} aria-hidden="true" />
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
       <div
         style={{
           display: "flex",
@@ -900,11 +1008,12 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               display: "inline-flex",
               alignItems: "center",
               padding: "4px 9px",
-              borderRadius: "9999px",
+              borderRadius: RADIUS.pill,
               background: SOLID.popover,
               border: `1px solid ${GLASS.border}`,
-              fontFamily: "ui-monospace, SFMono-Regular, monospace",
-              fontSize: "11px",
+              fontFamily: TYPE.mono.font,
+              fontVariantNumeric: "tabular-nums",
+              fontSize: TYPE.label.size,
               fontWeight: 600,
               color: TEXT.secondary,
             }}
@@ -916,13 +1025,14 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               display: "inline-flex",
               alignItems: "center",
               padding: "4px 9px",
-              borderRadius: "9999px",
+              borderRadius: RADIUS.pill,
               background: weeklyStats.totalWeeklySets > 0 ? ACCENT.subtle : SOLID.popover,
               border: `1px solid ${weeklyStats.totalWeeklySets > 0 ? ACCENT.border : GLASS.border}`,
-              fontFamily: "ui-monospace, SFMono-Regular, monospace",
-              fontSize: "11px",
+              fontFamily: TYPE.mono.font,
+              fontVariantNumeric: "tabular-nums",
+              fontSize: TYPE.label.size,
               fontWeight: 700,
-              color: weeklyStats.totalWeeklySets > 0 ? ACCENT.base : TEXT.tertiary,
+              color: weeklyStats.totalWeeklySets > 0 ? ACCENT.text : TEXT.tertiary,
             }}
           >
             {weeklyStats.totalWeeklySets} series/sem
@@ -940,12 +1050,13 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               display: "inline-flex",
               alignItems: "center",
               gap: 5,
-              padding: "5px 10px",
-              borderRadius: "9999px",
+              minHeight: 44,
+              padding: "0 12px",
+              borderRadius: RADIUS.pill,
               border: `1px solid ${copyPickerOpen ? ACCENT.border : GLASS.border}`,
-              background: copyPickerOpen ? ACCENT.subtle : "rgba(255,255,255,0.04)",
+              background: copyPickerOpen ? ACCENT.subtle : GLASS.fillSubtle,
               color: copyPickerOpen ? ACCENT.text : TEXT.secondary,
-              fontSize: "11px",
+              fontSize: TYPE.label.size,
               fontWeight: 600,
               cursor: "pointer",
               touchAction: "manipulation",
@@ -964,13 +1075,13 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             flexDirection: "column",
             gap: 10,
             padding: "11px 12px",
-            borderRadius: "16px",
-            background: "#1C1C1E",
+            borderRadius: RADIUS.surface,
+            background: SURFACE.l1,
             border: `1px solid ${ACCENT.border}`,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: "11px", color: TEXT.secondary, fontWeight: 500 }}>
+            <span style={{ fontSize: TYPE.label.size, color: TEXT.secondary, fontWeight: 500 }}>
               {dayActionMode === "copy"
                 ? `Copiar ejercicios de ${WEEKDAYS_FULL[activeDayIndex]} a:`
                 : `Intercambiar ${WEEKDAYS_FULL[activeDayIndex]} con:`}
@@ -979,21 +1090,21 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               style={{
                 display: "inline-flex",
                 padding: 2,
-                borderRadius: "9999px",
-                background: "rgba(255,255,255,0.05)",
-                border: "1px solid rgba(255,255,255,0.08)",
+                borderRadius: RADIUS.pill,
+                background: GLASS.fillFaint,
+                border: `1px solid ${GLASS.border}`,
               }}
             >
               <button
                 type="button"
                 onClick={() => { hapticLight(); setDayActionMode("copy"); }}
                 style={{
-                  padding: "3px 9px",
-                  borderRadius: "9999px",
+                  padding: "4px 10px",
+                  borderRadius: RADIUS.pill,
                   border: "none",
                   background: dayActionMode === "copy" ? ACCENT.base : "transparent",
-                  color: dayActionMode === "copy" ? "#FFFFFF" : TEXT.tertiary,
-                  fontSize: "10px",
+                  color: dayActionMode === "copy" ? TEXT.onAccent : TEXT.tertiary,
+                  fontSize: TYPE.label.size,
                   fontWeight: 700,
                   cursor: "pointer",
                   touchAction: "manipulation",
@@ -1005,12 +1116,12 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 type="button"
                 onClick={() => { hapticLight(); setDayActionMode("swap"); }}
                 style={{
-                  padding: "3px 9px",
-                  borderRadius: "9999px",
+                  padding: "4px 10px",
+                  borderRadius: RADIUS.pill,
                   border: "none",
                   background: dayActionMode === "swap" ? ACCENT.base : "transparent",
-                  color: dayActionMode === "swap" ? "#FFFFFF" : TEXT.tertiary,
-                  fontSize: "10px",
+                  color: dayActionMode === "swap" ? TEXT.onAccent : TEXT.tertiary,
+                  fontSize: TYPE.label.size,
                   fontWeight: 700,
                   cursor: "pointer",
                   touchAction: "manipulation",
@@ -1020,7 +1131,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               </button>
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 6 }}>
             {WEEKDAYS_SHORT.map((short, idx) => {
               const isSame = idx === activeDayIndex;
               return (
@@ -1035,12 +1146,12 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   }
                   onClick={() => (dayActionMode === "copy" ? copyActiveDayTo(idx) : swapActiveDayWith(idx))}
                   style={{
-                    minHeight: 36,
-                    borderRadius: "10px",
+                    minHeight: 44,
+                    borderRadius: RADIUS.input,
                     border: `1px solid ${isSame ? "transparent" : GLASS.border}`,
-                    background: isSame ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.06)",
+                    background: isSame ? GLASS.fillSubtle : GLASS.fill,
                     color: isSame ? TEXT.tertiary : TEXT.primary,
-                    fontSize: "11px",
+                    fontSize: TYPE.label.size,
                     fontWeight: 700,
                     cursor: isSame ? "not-allowed" : "pointer",
                     opacity: isSame ? 0.4 : 1,
@@ -1055,7 +1166,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 6 }}>
         {WEEKDAYS_SHORT.map((short, i) => {
           const day = safeDays[i] ?? emptyDay(i, i, "training");
           const hasExercises = Array.isArray(day?.exercises) ? day.exercises.length > 0 : false;
@@ -1076,16 +1187,17 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 flexDirection: "column",
                 alignItems: "center",
                 justifyContent: "center",
-                minHeight: 40,
-                borderRadius: "12px",
-                background: isActive ? "#FF3B30" : "transparent",
-                color: isActive ? "#FFFFFF" : "#A3A3A3",
-                fontSize: "11px",
+                minHeight: 44,
+                borderRadius: RADIUS.control,
+                background: isActive ? ACCENT.base : "transparent",
+                color: isActive ? TEXT.onAccent : TEXT.secondary,
+                fontSize: TYPE.label.size,
                 fontWeight: isActive ? 700 : 600,
                 textTransform: "uppercase",
                 cursor: "pointer",
-                transition: reducedMotion ? "none" : "all 150ms cubic-bezier(0.4, 0, 0.2, 1)",
+                transition: reducedMotion ? "none" : `all ${MOTION.fast} ${MOTION.standard}`,
                 border: "none",
+                touchAction: "manipulation",
               }}
             >
               {short}
@@ -1094,15 +1206,19 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   style={{
                     width: 4,
                     height: 4,
-                    borderRadius: "50%",
-                    background: isActive ? "#FFFFFF" : "#FF3B30",
+                    borderRadius: RADIUS.round,
+                    background: isActive ? TEXT.onAccent : ACCENT.base,
                     marginTop: 2,
                   }}
                   aria-hidden="true"
                 />
               )}
               {day?.kind === "rest" && !hasExercises && (
-                <Moon size={10} style={{ color: "#71717A", marginTop: 2 }} aria-hidden="true" />
+                <Moon
+                  size={10}
+                  style={{ color: isActive ? TEXT.onAccent : TEXT.tertiary, marginTop: 2 }}
+                  aria-hidden="true"
+                />
               )}
             </button>
           );
@@ -1114,30 +1230,34 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
   const heroCard = (
     <div
       style={{
-        background: "#1C1C1E",
-        border: "1px solid rgba(255,255,255,0.08)",
-        borderRadius: "24px",
+        background: SURFACE.l1,
+        border: `1px solid ${GLASS.border}`,
+        borderRadius: RADIUS.card,
         padding: 18,
         overflow: "hidden",
+        minWidth: 0,
+        maxWidth: "100%",
       }}
     >
-      {/* Top Row: Day Badge + Title Input (full width) */}
+      {/* Top Row: Day Badge + Title/Focus Input (full width) */}
       <div
         style={{
           display: "flex",
           flexDirection: "column",
           gap: 8,
           marginBottom: 14,
+          minWidth: 0,
         }}
       >
         <span
           style={{
-            fontSize: "10px",
-            fontFamily: "ui-monospace, SFMono-Regular, monospace",
+            fontSize: TYPE.label.size,
+            lineHeight: TYPE.label.lineHeight,
+            fontFamily: TYPE.mono.font,
             fontWeight: 700,
             textTransform: "uppercase",
-            letterSpacing: "0.08em",
-            color: isWeeklyMode ? "#FF3B30" : TEXT.tertiary,
+            letterSpacing: TYPE.label.tracking,
+            color: isWeeklyMode ? ACCENT.text : TEXT.tertiary,
           }}
         >
           {isWeeklyMode
@@ -1145,7 +1265,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             : "TÍTULO DE LA RUTINA (Ej. Pierna, Push o Rutina Cronos)"}
         </span>
 
-        <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+        <div style={{ position: "relative", display: "flex", alignItems: "center", minWidth: 0 }}>
           <input
             type="text"
             value={currentInputValue}
@@ -1164,16 +1284,18 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             }
             aria-label={isWeeklyMode ? "Enfoque del día" : "Nombre de la rutina"}
             style={{
-              fontSize: "16px",
+              fontSize: TYPE.callout.size,
               fontWeight: 700,
-              color: "#FFFFFF",
-              background: "rgba(255, 255, 255, 0.04)",
-              border: "1px solid rgba(255, 255, 255, 0.12)",
-              borderRadius: "12px",
+              color: TEXT.primary,
+              background: GLASS.fillSubtle,
+              border: `1px solid ${GLASS.borderStrong}`,
+              borderRadius: RADIUS.control,
               outline: "none",
-              padding: currentInputValue ? "10px 36px 10px 12px" : "10px 12px",
+              minHeight: 44,
+              padding: currentInputValue ? "10px 44px 10px 12px" : "10px 12px",
               width: "100%",
-              fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+              minWidth: 0,
+              fontFamily: FONT_SANS,
               letterSpacing: "-0.02em",
             }}
           />
@@ -1192,21 +1314,34 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               aria-label={isWeeklyMode ? "Limpiar enfoque del día" : "Limpiar título"}
               style={{
                 position: "absolute",
-                right: 8,
-                width: 24,
-                height: 24,
-                borderRadius: "9999px",
+                right: 2,
+                width: 44,
+                height: 44,
+                borderRadius: RADIUS.pill,
                 border: "none",
-                background: "rgba(255,255,255,0.08)",
+                background: "transparent",
                 color: TEXT.secondary,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 cursor: "pointer",
                 padding: 0,
+                touchAction: "manipulation",
               }}
             >
-              <X size={13} aria-hidden="true" />
+              <span
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: RADIUS.pill,
+                  background: GLASS.fillRaised,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <X size={13} aria-hidden="true" />
+              </span>
             </button>
           )}
         </div>
@@ -1227,14 +1362,15 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 5,
-                padding: "4px 10px",
-                borderRadius: "9999px",
+                padding: "6px 10px",
+                borderRadius: RADIUS.pill,
                 border: `1px solid ${ACCENT.border}`,
                 background: ACCENT.subtle,
                 color: ACCENT.text,
-                fontSize: "11px",
+                fontSize: TYPE.label.size,
                 fontWeight: 600,
                 cursor: "pointer",
+                touchAction: "manipulation",
               }}
             >
               <Sparkles size={11} aria-hidden="true" />
@@ -1255,13 +1391,14 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             cursor: "pointer",
             userSelect: "none",
             marginBottom: 14,
+            minHeight: 44,
             padding: "8px 12px",
-            borderRadius: "12px",
-            background: "rgba(255,255,255,0.03)",
-            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: RADIUS.control,
+            background: GLASS.fillSubtle,
+            border: `1px solid ${GLASS.border}`,
           }}
         >
-          <span style={{ fontSize: "13px", fontWeight: 500, color: TEXT.secondary }}>
+          <span style={{ fontSize: TYPE.caption.size, fontWeight: 500, color: TEXT.secondary }}>
             Marcar como día de descanso
           </span>
           <div style={{ position: "relative", width: 44, height: 26, flexShrink: 0 }}>
@@ -1273,7 +1410,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 appearance: "none",
                 width: "100%",
                 height: "100%",
-                borderRadius: "9999px",
+                borderRadius: RADIUS.pill,
                 background: activeDay?.kind === "rest" ? ACCENT.base : SOLID.popover,
                 border: "none",
                 outline: "none",
@@ -1289,7 +1426,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 left: activeDay?.kind === "rest" ? 20 : 2,
                 width: 22,
                 height: 22,
-                borderRadius: "50%",
+                borderRadius: RADIUS.round,
                 background: TEXT.primary,
                 boxShadow: GLASS.shadow,
                 transition: reducedMotion ? "none" : `left ${MOTION.fast} ${MOTION.easeOut}`,
@@ -1312,17 +1449,17 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             textAlign: "center",
             gap: 8,
             padding: "22px 16px",
-            borderRadius: "18px",
-            background: "rgba(255,255,255,0.03)",
-            border: "1px solid rgba(255,255,255,0.06)",
+            borderRadius: RADIUS.surface,
+            background: GLASS.fillSubtle,
+            border: `1px solid ${GLASS.border}`,
           }}
         >
           <div
             style={{
               width: 40,
               height: 40,
-              borderRadius: "9999px",
-              background: "rgba(255,255,255,0.06)",
+              borderRadius: RADIUS.pill,
+              background: GLASS.fill,
               color: TEXT.secondary,
               display: "flex",
               alignItems: "center",
@@ -1331,10 +1468,10 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
           >
             <Moon size={18} aria-hidden="true" />
           </div>
-          <p style={{ margin: 0, fontSize: "14px", fontWeight: 600, color: TEXT.primary }}>
+          <p style={{ margin: 0, fontSize: TYPE.subhead.size, fontWeight: 600, color: TEXT.primary }}>
             Día de descanso y recuperación
           </p>
-          <p style={{ margin: 0, fontSize: "12px", color: TEXT.tertiary, maxWidth: 260, lineHeight: 1.45 }}>
+          <p style={{ margin: 0, fontSize: TYPE.caption.size, color: TEXT.tertiary, maxWidth: 260, lineHeight: 1.45 }}>
             Sin carga programada hoy. Aprovecha para movilidad suave, hidratación y sueño reparador.
           </p>
         </div>
@@ -1352,16 +1489,16 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                 textAlign: "center",
                 gap: 8,
                 padding: "18px 14px",
-                borderRadius: "18px",
-                background: "rgba(255,255,255,0.025)",
-                border: "1px dashed rgba(255,255,255,0.10)",
+                borderRadius: RADIUS.surface,
+                background: GLASS.fillSubtle,
+                border: `1px dashed ${GLASS.border}`,
               }}
             >
               <div
                 style={{
                   width: 34,
                   height: 34,
-                  borderRadius: "12px",
+                  borderRadius: RADIUS.control,
                   background: ACCENT.subtle,
                   border: `1px solid ${ACCENT.border}`,
                   color: ACCENT.base,
@@ -1372,10 +1509,10 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
               >
                 <Activity size={17} aria-hidden="true" />
               </div>
-              <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: TEXT.primary }}>
+              <p style={{ margin: 0, fontSize: TYPE.subhead.size, fontWeight: 600, color: TEXT.primary }}>
                 Aquí se mostrarán los músculos a trabajar
               </p>
-              <p style={{ margin: 0, fontSize: "11px", color: TEXT.tertiary, lineHeight: 1.45, maxWidth: 268 }}>
+              <p style={{ margin: 0, fontSize: TYPE.label.size, color: TEXT.tertiary, lineHeight: 1.45, maxWidth: 268 }}>
                 Selecciona un ejercicio para visualizar las zonas activas.
               </p>
 
@@ -1389,16 +1526,16 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   width: "100%",
                   marginTop: 6,
                   paddingTop: 10,
-                  borderTop: "1px solid rgba(255,255,255,0.06)",
+                  borderTop: `1px solid ${GLASS.border}`,
                 }}
               >
                 <span
                   style={{
-                    fontSize: "10px",
-                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                    fontSize: TYPE.label.size,
+                    fontFamily: TYPE.mono.font,
                     fontWeight: 600,
                     textTransform: "uppercase",
-                    letterSpacing: "0.06em",
+                    letterSpacing: TYPE.label.tracking,
                     color: TEXT.tertiary,
                   }}
                 >
@@ -1417,20 +1554,21 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                         alignItems: "center",
                         justifyContent: "center",
                         gap: 2,
+                        minHeight: 44,
                         padding: "8px 6px",
-                        borderRadius: "12px",
+                        borderRadius: RADIUS.control,
                         border: `1px solid ${GLASS.border}`,
-                        background: "rgba(255,255,255,0.04)",
+                        background: GLASS.fillSubtle,
                         color: TEXT.primary,
                         cursor: "pointer",
                         touchAction: "manipulation",
                       }}
                     >
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: "12px", fontWeight: 700 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: TYPE.caption.size, fontWeight: 700 }}>
                         <Zap size={11} style={{ color: ACCENT.base }} aria-hidden="true" />
                         {tpl.label}
                       </span>
-                      <span style={{ fontSize: "9px", color: TEXT.tertiary, lineHeight: 1.2 }}>
+                      <span style={{ fontSize: TYPE.label.size, color: TEXT.tertiary, lineHeight: 1.2 }}>
                         4 máquinas
                       </span>
                     </button>
@@ -1446,11 +1584,12 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                     display: "inline-flex",
                     alignItems: "center",
                     padding: "4px 8px",
-                    borderRadius: "10px",
+                    borderRadius: RADIUS.input,
                     background: SOLID.popover,
                     border: `1px solid ${GLASS.border}`,
-                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                    fontSize: "11px",
+                    fontFamily: TYPE.mono.font,
+                    fontVariantNumeric: "tabular-nums",
+                    fontSize: TYPE.label.size,
                     fontWeight: 600,
                     color: TEXT.secondary,
                     whiteSpace: "nowrap",
@@ -1463,11 +1602,12 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                     display: "inline-flex",
                     alignItems: "center",
                     padding: "4px 8px",
-                    borderRadius: "10px",
+                    borderRadius: RADIUS.input,
                     background: SOLID.popover,
                     border: `1px solid ${GLASS.border}`,
-                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                    fontSize: "11px",
+                    fontFamily: TYPE.mono.font,
+                    fontVariantNumeric: "tabular-nums",
+                    fontSize: TYPE.label.size,
                     fontWeight: 600,
                     color: TEXT.secondary,
                     whiteSpace: "nowrap",
@@ -1480,13 +1620,14 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                     display: "inline-flex",
                     alignItems: "center",
                     padding: "4px 8px",
-                    borderRadius: "10px",
+                    borderRadius: RADIUS.input,
                     background: ACCENT.subtle,
                     border: `1px solid ${ACCENT.border}`,
-                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                    fontSize: "11px",
+                    fontFamily: TYPE.mono.font,
+                    fontVariantNumeric: "tabular-nums",
+                    fontSize: TYPE.label.size,
                     fontWeight: 700,
-                    color: ACCENT.base,
+                    color: ACCENT.text,
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -1525,13 +1666,14 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                         alignItems: "center",
                         gap: 4,
                         padding: "3px 9px",
-                        borderRadius: "9999px",
-                        background: "rgba(255,59,48,0.12)",
-                        border: "1px solid rgba(255,59,48,0.28)",
-                        color: "#FCA5A5",
-                        fontSize: "11px",
+                        borderRadius: RADIUS.pill,
+                        background: ACCENT.subtle,
+                        border: `1px solid ${ACCENT.border}`,
+                        color: ACCENT.text,
+                        fontSize: TYPE.label.size,
                         fontWeight: 600,
-                        fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                        fontFamily: TYPE.mono.font,
+                        fontVariantNumeric: "tabular-nums",
                       }}
                     >
                       {item.label} {item.sets}s
@@ -1553,15 +1695,15 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                         alignItems: "flex-start",
                         gap: 7,
                         padding: "8px 10px",
-                        borderRadius: "12px",
-                        background: "rgba(245, 158, 11, 0.10)",
-                        border: "1px solid rgba(245, 158, 11, 0.28)",
-                        color: "#FDE68A",
-                        fontSize: "11px",
+                        borderRadius: RADIUS.control,
+                        background: STATUS.warning.muted,
+                        border: `1px solid ${STATUS.warning.border}`,
+                        color: STATUS.warning.text,
+                        fontSize: TYPE.label.size,
                         lineHeight: 1.35,
                       }}
                     >
-                      <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1, color: "#FBBF24" }} aria-hidden="true" />
+                      <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1, color: STATUS.warning.base }} aria-hidden="true" />
                       <span>{alert.message}</span>
                     </div>
                   ))}
@@ -1570,7 +1712,7 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
             </div>
           )}
 
-          <p style={{ margin: 0, fontSize: "11px", color: TEXT.tertiary, textAlign: "center" }}>
+          <p style={{ margin: 0, fontSize: TYPE.label.size, color: TEXT.tertiary, textAlign: "center" }}>
             {activeDayExercises.length > 0
               ? "Toca un músculo en el mapa o elige un grupo rápido para agregar más:"
               : "Elige un grupo rápido para agregar ejercicios:"}
@@ -1602,11 +1744,11 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                     alignItems: "center",
                     gap: 4,
                     padding: "6px 11px",
-                    borderRadius: "9999px",
+                    borderRadius: RADIUS.pill,
                     border: `1px solid ${count > 0 ? ACCENT.border : GLASS.border}`,
-                    background: count > 0 ? ACCENT.subtle : "rgba(255,255,255,0.04)",
+                    background: count > 0 ? ACCENT.subtle : GLASS.fillSubtle,
                     color: count > 0 ? ACCENT.text : TEXT.secondary,
-                    fontSize: "11px",
+                    fontSize: TYPE.label.size,
                     fontWeight: 600,
                     cursor: "pointer",
                     touchAction: "manipulation",
@@ -1616,7 +1758,9 @@ export function RoutineEditor({ routine, onSave, onClose }: RoutineEditorProps) 
                   {count > 0 && (
                     <span
                       style={{
-                        fontSize: "10px",
+                        fontSize: TYPE.label.size,
+                        fontFamily: TYPE.mono.font,
+                        fontVariantNumeric: "tabular-nums",
                         fontWeight: 700,
                         opacity: 0.9,
                       }}

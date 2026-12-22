@@ -56,6 +56,8 @@ const PROGRESS: ProgressStats = {
   bestWeight: 100,
   monthlyVolume: 9000,
   week: [],
+  fourWeeks: [],
+  analyticsSets: [],
   recent: [],
 };
 

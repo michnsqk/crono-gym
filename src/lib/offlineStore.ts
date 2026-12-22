@@ -317,7 +317,7 @@ export async function updateQueueOp(op: QueueOp): Promise<void> {
 
 export async function queueLength(): Promise<number> {
   const rows = await tx<QueueOp[]>(QUEUE_STORE, "readonly", (store) => store.getAll());
-  return (rows ?? []).length;
+  return (rows ?? []).filter((op) => !op.permanentError).length;
 }
 
 // ---------------------------------------------------------------- ids

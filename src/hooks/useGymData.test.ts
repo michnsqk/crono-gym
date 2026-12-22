@@ -17,11 +17,15 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { useRoutines } from "./useGymData";
+import { useProgress, useRoutines } from "./useGymData";
 
 const { calls, state } = vi.hoisted(() => ({
   calls: [] as { table: string; select: string; filters: string[] }[],
-  state: { failRoutines: false },
+  state: {
+    failRoutines: false,
+    workoutLogs: [] as Record<string, unknown>[],
+    completedSets: [] as Record<string, unknown>[],
+  },
 }));
 
 vi.mock("@lib/supabase", () => {
@@ -48,14 +52,18 @@ vi.mock("@lib/supabase", () => {
       },
       then(resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) {
         calls.push(record);
-        const result =
-          table === "routines" && state.failRoutines
-            ? Promise.reject(new Error("db down"))
-            : Promise.resolve({
-              data: table === "routines" ? [{ id: "r-1", user_id: "u-1", title: "Rutina", created_at: "2026-01-01" }] : [],
-              error: null,
-            });
-        return result.then(resolve, reject);
+        if (table === "routines" && state.failRoutines) {
+          return Promise.reject(new Error("db down")).then(resolve, reject);
+        }
+        let data: unknown[] = [];
+        if (table === "routines") {
+          data = [{ id: "r-1", user_id: "u-1", title: "Rutina", created_at: "2026-01-01" }];
+        } else if (table === "workout_logs") {
+          data = state.workoutLogs;
+        } else if (table === "completed_sets") {
+          data = state.completedSets;
+        }
+        return Promise.resolve({ data, error: null }).then(resolve, reject);
       },
     };
     return builder;
@@ -64,11 +72,17 @@ vi.mock("@lib/supabase", () => {
 });
 
 beforeEach(() => {
+  window.localStorage.clear();
   calls.length = 0;
   state.failRoutines = false;
+  state.workoutLogs = [];
+  state.completedSets = [];
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("useRoutines", () => {
   it("lee los enlaces de estas rutinas, no todos los enlaces", async () => {
@@ -121,5 +135,101 @@ describe("useRoutines", () => {
 
     expect(result.current.routines.map((row) => row.id)).toEqual(["r-2", "r-1"]);
     expect(result.current.loading).toBe(false);
+  });
+});
+
+describe("useProgress", () => {
+  it("consulta exercise_id y rpe, agrupa 4 semanas reales (S1..S4) y mapea analyticsSets de logs completados", async () => {
+    // Miércoles 21 oct 2026 -> semana actual S4: lun 19 oct .. dom 25 oct
+    // S3: lun 12 oct .. dom 18 oct | S2: lun 5 oct .. dom 11 oct | S1: lun 28 sep .. dom 4 oct
+    vi.useFakeTimers({
+      now: new Date(2026, 9, 21, 12, 0, 0),
+      shouldAdvanceTime: true,
+    });
+
+    const s1Date = new Date(2026, 8, 29, 10, 0, 0).toISOString();
+    const s3Date = new Date(2026, 9, 14, 10, 0, 0).toISOString();
+    const s4DateA = new Date(2026, 9, 19, 9, 0, 0).toISOString();
+    const s4DateB = new Date(2026, 9, 21, 9, 0, 0).toISOString();
+    const unfinishedDate = new Date(2026, 9, 21, 11, 0, 0).toISOString();
+
+    state.workoutLogs = [
+      { id: "log-s4-b", user_id: "u-1", routine_id: "r-1", started_at: s4DateB, completed_at: s4DateB },
+      { id: "log-s4-a", user_id: "u-1", routine_id: "r-1", started_at: s4DateA, completed_at: s4DateA },
+      { id: "log-open", user_id: "u-1", routine_id: "r-1", started_at: unfinishedDate, completed_at: null },
+      { id: "log-s3", user_id: "u-1", routine_id: "r-1", started_at: s3Date, completed_at: s3Date },
+      { id: "log-s1", user_id: "u-1", routine_id: "r-1", started_at: s1Date, completed_at: s1Date },
+    ];
+
+    state.completedSets = [
+      { log_id: "log-s4-b", exercise_id: "ex-bench", weight: "80", reps: "8", rpe: "8.5", is_warmup: false },
+      { log_id: "log-s4-a", exercise_id: "ex-row", weight: "60", reps: "10", rpe: null, is_warmup: false },
+      { log_id: "log-s4-a", exercise_id: "ex-bench", weight: "40", reps: "10", rpe: "5", is_warmup: true },
+      // Serie de un log no completado: NO debe entrar a analyticsSets
+      { log_id: "log-open", exercise_id: "ex-bench", weight: "120", reps: "5", rpe: "9", is_warmup: false },
+    ];
+
+    const { result } = renderHook(() => useProgress("u-1"));
+
+    await waitFor(() => expect(result.current.stats.totalWorkouts).toBe(4));
+
+    const setsCall = calls.find((call) => call.table === "completed_sets");
+    expect(setsCall?.select).toBe("log_id,exercise_id,set_number,weight,reps,rpe,is_warmup,notes");
+
+    expect(result.current.stats.fourWeeks.map((w) => ({ label: w.label, count: w.count }))).toEqual([
+      { label: "S1", count: 1 },
+      { label: "S2", count: 0 },
+      { label: "S3", count: 1 },
+      { label: "S4", count: 2 },
+    ]);
+
+    expect(result.current.stats.analyticsSets).toEqual([
+      {
+        exerciseId: "ex-bench",
+        weightKg: 80,
+        reps: 8,
+        rpe: 8.5,
+        isWarmup: false,
+        dateIso: s4DateB,
+      },
+      {
+        exerciseId: "ex-row",
+        weightKg: 60,
+        reps: 10,
+        rpe: null,
+        isWarmup: false,
+        dateIso: s4DateA,
+      },
+      {
+        exerciseId: "ex-bench",
+        weightKg: 40,
+        reps: 10,
+        rpe: 5,
+        isWarmup: true,
+        dateIso: s4DateA,
+      },
+    ]);
+  });
+
+  it("normaliza cachés antiguas en localStorage sin fourWeeks ni analyticsSets", async () => {
+    window.localStorage.setItem(
+      "cronos:progress_cache_v1:u-legacy",
+      JSON.stringify({
+        totalWorkouts: 5,
+        workoutsThisMonth: 2,
+        bestWeight: 95,
+        monthlyVolume: 6400,
+        week: [{ label: "lun", date: "2026-10-19", count: 1 }],
+        recent: [],
+      }),
+    );
+
+    const { result } = renderHook(() => useProgress("u-legacy"));
+
+    expect(result.current.stats.totalWorkouts).toBe(5);
+    expect(result.current.stats.fourWeeks).toEqual([]);
+    expect(result.current.stats.analyticsSets).toEqual([]);
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
   });
 });

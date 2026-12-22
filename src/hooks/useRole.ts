@@ -110,6 +110,12 @@ export function useRole(): { role: Role; roles: Role[]; loading: boolean } {
 
     async function load() {
       setLoading(true);
+      if (typeof supabase?.rpc !== "function") {
+        if (!mounted) return;
+        setServerRoles(fallbackRoles());
+        setLoading(false);
+        return;
+      }
       const answer = await withTimeout(supabase.rpc("my_roles"), ROLES_TIMEOUT_MS);
       if (!mounted) return;
 

@@ -6,17 +6,32 @@
 
 Options -Indexes
 
+# Block web access to hidden dotfiles (including .ftp-deploy-sync-state.json) except /.well-known/
+<FilesMatch "^\.(?!well-known)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
+
+  # Explicitly forbid hidden dotfiles in root or subdirs (except /.well-known/)
+  RewriteRule (?:^|/)\.(?!well-known(?:/|$)) - [F,L]
 
   # Allow existing files and directories (JS, CSS, media, manifests, SW, SEO files)
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # Return explicit 404 for missing hashed assets so stale bundles trigger chunk recovery
+  # Return explicit 404 for missing hashed assets or source maps so stale bundles trigger chunk recovery
   RewriteRule ^assets/ - [R=404,L]
+  RewriteRule \.map$ - [R=404,L]
 
   # Redirect all remaining React Router SPA routes to index.html
   RewriteRule ^ index.html [L]
@@ -28,16 +43,16 @@ Options -Indexes
   Header always set X-Frame-Options "DENY"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
 
+  # Long-term immutable cache for hashed bundles and web fonts (excluding sw.js)
+  <FilesMatch "^(?!sw\.js$).*\.(js|mjs|css|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+
   # Never cache entry HTML or Service Worker so new deploys take effect immediately
   <FilesMatch "^(index\.html|sw\.js)$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
     Header set Pragma "no-cache"
     Header set Expires "0"
-  </FilesMatch>
-
-  # Long-term immutable cache for hashed bundles and web fonts
-  <FilesMatch "\.(js|mjs|css|woff2?)$">
-    Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
 </IfModule>
 

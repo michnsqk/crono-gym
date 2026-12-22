@@ -149,14 +149,53 @@ describe("WorkoutSummaryModal", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it("guarda las series incluidas en el payload", async () => {
+  it("guarda las series incluidas en el payload con UUID válido y preserva notas y RPE decimal", async () => {
     const spy = vi.spyOn(sessionSync, "queueAndSync").mockResolvedValue(null);
-    render(draft(session()));
+    const customLogId = "22222222-2222-4222-8222-222222222222";
+    const sessionWithDecimalRpe = session();
+    sessionWithDecimalRpe[0].sets[0].rpe = "8.5";
+
+    render(
+      <GymSettingsProvider>
+        <WorkoutSummaryModal
+          isOpen
+          onClose={vi.fn()}
+          routineTitle="Empuje"
+          logId={customLogId}
+          notes="Buena técnica en banca"
+          startedAt="2026-11-14T10:00:00.000Z"
+          completedAt="2026-11-14T10:45:00.000Z"
+          exercises={sessionWithDecimalRpe}
+          userId="user-1"
+          routineId={null}
+          onSaved={vi.fn()}
+          onDone={onDone}
+        />
+      </GymSettingsProvider>,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /Incluirlas como completadas/ }));
     fireEvent.click(screen.getByRole("button", { name: "Guardar sesión" }));
 
     expect(spy).toHaveBeenCalledTimes(1);
-    expect((spy.mock.calls[0][0] as { sets: unknown[] }).sets).toHaveLength(2);
+    const sent = spy.mock.calls[0][0];
+    expect(sent.logId).toBe(customLogId);
+    expect(sent.notes).toBe("Buena técnica en banca");
+    expect(sent.sets).toHaveLength(2);
+    expect(sent.sets[0].rpe).toBe(8.5);
+    expect(sent.sets[0].set_kind).toBe("normal");
+  });
+
+  it("genera un UUID válido (nunca log-timestamp) cuando no se pasa logId", async () => {
+    const spy = vi.spyOn(sessionSync, "queueAndSync").mockResolvedValue(null);
+    render(draft(session()));
+
+    fireEvent.click(screen.getByRole("button", { name: "Guardar sesión" }));
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const sent = spy.mock.calls[0][0];
+    expect(sent.logId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
   });
 });

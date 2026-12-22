@@ -607,6 +607,7 @@ const [libraryLoaded, setLibraryLoaded] = useState(false);
 export function ProgressView() {
   const { userId } = useOutletContext<WorkspaceOutletContext>();
   const { stats, loading, error } = useProgress(userId);
+  const { start } = useActiveSession();
   const navigate = useNavigate();
   const [tab, setTab] = useState<"progreso" | "rangos">("progreso");
 
@@ -643,8 +644,22 @@ export function ProgressView() {
             <FatigueHeatmapCard userId={userId} />
             <BodyMetricsPanel userId={userId} />
             <div className="grid gap-5 lg:grid-cols-[1fr_360px] lg:items-start">
-              <ConsistencyTracker week={stats.week} />
-              <WorkoutHistory recent={stats.recent} />
+              <ConsistencyTracker week={stats.week} fourWeeks={stats.fourWeeks} />
+              <WorkoutHistory
+                recent={stats.recent}
+                onRepeatSession={(detail, planned) => {
+                  const res = start({
+                    routine: detail.routineId
+                      ? { id: detail.routineId, title: detail.title }
+                      : null,
+                    dayLabel: detail.title,
+                    planned,
+                  });
+                  if (res.ok || res.reason === "active_session") {
+                    navigate("/entrenar");
+                  }
+                }}
+              />
             </div>
           </Suspense>
         </div>

@@ -70,6 +70,8 @@ const PROGRESS: ProgressStats = {
     { label: "s1", date: "2026-05-04", count: 4 },
     { label: "s2", date: "2026-05-11", count: 5 },
   ],
+  fourWeeks: [],
+  analyticsSets: [],
   recent: [],
 };
 

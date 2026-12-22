@@ -8,8 +8,9 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { Check, Clock, Flame, Share2, TrendingUp, X } from "lucide-react";
-import type { DraftExercise } from "../../lib/offlineStore";
+import { newSessionId, type DraftExercise } from "../../lib/offlineStore";
 import { queueAndSync } from "../../lib/sessionSync";
+import { epley } from "@/lib/workout/cronosSmartEngine";
 import { kgToLb } from "../../lib/profile";
 import { useGymSettings } from "../../context/GymSettingsContext";
 import {
@@ -41,6 +42,10 @@ export interface WorkoutSummaryModalProps {
   isOpen: boolean;
   onClose: () => void;
   routineTitle: string;
+  /** Client UUID v4 of the active workout log so saving from the summary is idempotent. */
+  logId?: string;
+  /** Session-level notes captured during the workout. */
+  notes?: string | null;
   startedAt: string;
   completedAt: string;
   exercises: readonly DraftExercise[];
@@ -57,6 +62,8 @@ export function WorkoutSummaryModal({
   isOpen,
   onClose,
   routineTitle,
+  logId: propLogId,
+  notes: propNotes = null,
   startedAt,
   completedAt,
   exercises,
@@ -66,6 +73,8 @@ export function WorkoutSummaryModal({
   onDone,
 }: WorkoutSummaryModalProps) {
   const { weightUnit } = useGymSettings();
+  const [fallbackLogId] = useState(() => newSessionId());
+  const effectiveLogId = propLogId && propLogId.trim().length > 0 ? propLogId : fallbackLogId;
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [tab, setTab] = useState<SummaryTab>("resumen");
@@ -161,27 +170,42 @@ export function WorkoutSummaryModal({
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
+      const normalizedNotes =
+        typeof propNotes === "string" && propNotes.trim().length > 0 ? propNotes : null;
       const payload = {
-        logId: `log-${Date.now()}`,
+        logId: effectiveLogId,
         userId,
         routineId,
         startedAt,
         completedAt,
-        notes: "",
+        notes: normalizedNotes,
         sets: countedExercises.flatMap((e) =>
           e.sets
             .map((s, setIndex) => ({ s, setIndex }))
             .filter(({ s }) => s.completed)
-            .map(({ s, setIndex }) => ({
-              exercise_id: e.exercise.id,
-              set_number: setIndex + 1,
-              weight: Number.parseFloat(s.weight) || 0,
-              reps: Number.parseInt(s.reps, 10) || 0,
-              rpe: s.rpe ? Number.parseInt(s.rpe, 10) : null,
-              is_warmup: s.kind === "warmup",
-              notes: s.notes ?? null,
-              created_at: completedAt,
-            })),
+            .map(({ s, setIndex }) => {
+              const weightNum = Number.parseFloat(s.weight) || 0;
+              const repsNum = Number.parseInt(s.reps, 10) || 0;
+              const rpeParsed = s.rpe ? Number.parseFloat(s.rpe) : Number.NaN;
+              const rpeNum = Number.isFinite(rpeParsed) ? rpeParsed : null;
+              const isWarmup = s.kind === "warmup";
+              const e1rmKg =
+                !isWarmup && weightNum > 0 && repsNum > 0
+                  ? Math.round(epley(weightNum, repsNum) * 10) / 10
+                  : null;
+              return {
+                exercise_id: e.exercise.id,
+                set_number: setIndex + 1,
+                weight: weightNum,
+                reps: repsNum,
+                rpe: rpeNum,
+                is_warmup: isWarmup,
+                set_kind: s.kind ?? "normal",
+                e1rm_kg: e1rmKg,
+                notes: s.notes ?? null,
+                created_at: completedAt,
+              };
+            }),
         ),
       };
       await queueAndSync(payload);
@@ -228,7 +252,7 @@ export function WorkoutSummaryModal({
     } finally {
       setSaving(false);
     }
-  }, [countedExercises, userId, routineId, startedAt, completedAt, onSaved, postEnergy, postSleep, postJoints]);
+  }, [countedExercises, effectiveLogId, propNotes, userId, routineId, startedAt, completedAt, onSaved, postEnergy, postSleep, postJoints]);
 
   const shareInput = useMemo(
     () =>

@@ -42,6 +42,8 @@ export interface SessionSummary {
   topRpe: number | null;
   /** Working sets completed. */
   setCount: number;
+  /** Working sets logged in that session (optional for backwards compatibility). */
+  sets?: LoggedSet[];
 }
 
 export interface PreviousPerformance {

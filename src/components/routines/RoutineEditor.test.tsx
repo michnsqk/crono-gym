@@ -465,4 +465,37 @@ describe("RoutineEditor", () => {
       ).toContain("23503: clave foránea de ejercicio no encontrada");
     });
   });
+
+  it("permite editar el nombre general de la rutina y el enfoque del día por separado en modo semanal", async () => {
+    renderEditor();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Semanal" }));
+
+    expect(screen.getByText("NOMBRE DE LA RUTINA SEMANAL")).toBeTruthy();
+    expect(screen.getByText("LUNES · ENFOQUE DEL DÍA")).toBeTruthy();
+
+    const routineNameInput = screen.getByLabelText("Nombre de la rutina") as HTMLInputElement;
+    const dayFocusInput = screen.getByLabelText("Enfoque del día") as HTMLInputElement;
+
+    // Botón limpiar borra el título por defecto
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar nombre de la rutina" }));
+    expect(routineNameInput.value).toBe("");
+
+    fireEvent.change(routineNameInput, { target: { value: "Push Pull Legs" } });
+    fireEvent.change(dayFocusInput, { target: { value: "Empuje Pesado" } });
+
+    fireEvent.click(screen.getByText("Añadir ejercicios a la sesión"));
+    await waitFor(() => screen.getByTestId("mock-selector"));
+    fireEvent.click(screen.getByTestId("selector-confirm"));
+
+    await waitFor(() => expect(screen.getByText(/1 ejerc./)).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: /Guardar rutina/i }));
+    await waitFor(() => expect(saveRoutine).toHaveBeenCalledTimes(1));
+
+    const draft = vi.mocked(saveRoutine).mock.calls[0][1];
+    expect(draft.mode).toBe("weekly");
+    expect(draft.title).toBe("Push Pull Legs");
+    expect(draft.days[0].label).toBe("Empuje Pesado");
+  });
 });

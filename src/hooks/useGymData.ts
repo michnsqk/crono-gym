@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@lib/supabase";
 import { sanitizeIds } from "@lib/supabaseUtils";
 import type { Exercise, Routine, RoutineExercise, WorkoutLog } from "@/types/supabase";
+import type { AnalyticsSetInput } from "@/engines/hypertrophyAnalyticsEngine";
 import { parseRoutineMeta } from "@/lib/routines/routineMeta";
 
 export interface PlannedExercise {
@@ -67,12 +68,26 @@ export interface WeekPoint {
   count: number;
 }
 
+export interface RecentSessionSet {
+  exerciseId: string;
+  setNumber: number;
+  weight: number | null;
+  reps: number | null;
+  rpe: number | null;
+  isWarmup: boolean;
+  notes?: string | null;
+}
+
 export interface RecentSession {
   id: string;
   started_at: string;
+  completed_at?: string | null;
+  routine_id?: string | null;
   routineTitle: string;
+  notes?: string | null;
   sets: number;
   volume: number;
+  details?: RecentSessionSet[];
 }
 
 export interface ProgressStats {
@@ -81,6 +96,8 @@ export interface ProgressStats {
   bestWeight: number | null;
   monthlyVolume: number;
   week: WeekPoint[];
+  fourWeeks: WeekPoint[];
+  analyticsSets: AnalyticsSetInput[];
   recent: RecentSession[];
 }
 
@@ -90,8 +107,28 @@ const EMPTY_STATS: ProgressStats = {
   bestWeight: null,
   monthlyVolume: 0,
   week: [],
+  fourWeeks: [],
+  analyticsSets: [],
   recent: [],
 };
+
+function normalizeCachedProgress(cached: Partial<ProgressStats> | null): ProgressStats | null {
+  if (!cached) return null;
+  return {
+    ...EMPTY_STATS,
+    ...cached,
+    week: Array.isArray(cached.week) ? cached.week : [],
+    fourWeeks: Array.isArray(cached.fourWeeks) ? cached.fourWeeks : [],
+    analyticsSets: Array.isArray(cached.analyticsSets) ? cached.analyticsSets : [],
+    recent: Array.isArray(cached.recent) ? cached.recent : [],
+  };
+}
+
+function parseOptionalNumber(value: number | null | string | undefined): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
 const ROUTINES_CACHE_PREFIX = "cronos:routines_cache_v1:";
 const PROGRESS_CACHE_PREFIX = "cronos:progress_cache_v1:";
@@ -427,9 +464,14 @@ export function useFavorites(userId: string | null) {
 export function useProgress(userId: string | null) {
   const cacheKey = userId ? `${PROGRESS_CACHE_PREFIX}${userId}` : null;
   const [stats, setStats] = useState<ProgressStats>(
-    () => (cacheKey ? readLocalCache<ProgressStats>(cacheKey) ?? EMPTY_STATS : EMPTY_STATS),
+    () =>
+      cacheKey
+        ? normalizeCachedProgress(readLocalCache<Partial<ProgressStats>>(cacheKey)) ?? EMPTY_STATS
+        : EMPTY_STATS,
   );
-  const hasCachedRef = useRef<boolean>(Boolean(cacheKey && readLocalCache<ProgressStats>(cacheKey)));
+  const hasCachedRef = useRef<boolean>(
+    Boolean(cacheKey && readLocalCache<Partial<ProgressStats>>(cacheKey)),
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -439,7 +481,7 @@ export function useProgress(userId: string | null) {
       setStats(EMPTY_STATS);
       return;
     }
-    const cached = readLocalCache<ProgressStats>(cacheKey);
+    const cached = normalizeCachedProgress(readLocalCache<Partial<ProgressStats>>(cacheKey));
     if (cached) {
       hasCachedRef.current = true;
       setStats(cached);
@@ -488,24 +530,65 @@ export function useProgress(userId: string | null) {
         string,
         { sets: number; volume: number; best: number | null }
       >();
+      const detailsByLog = new Map<string, RecentSessionSet[]>();
+      const doneLogDateById = new Map<string, string>(
+        logs.filter((l) => Boolean(l.completed_at)).map((l) => [l.id, l.started_at]),
+      );
+      const analyticsSets: AnalyticsSetInput[] = [];
+
       if (ids.size > 0) {
         const { data: setData } = await supabase
           .from("completed_sets")
-          .select("log_id,weight,reps,is_warmup")
+          .select("log_id,exercise_id,set_number,weight,reps,rpe,is_warmup,notes")
           .in(
             "log_id",
             sanitizeIds([...ids]),
           );
         for (const row of (setData ?? []) as {
           log_id: string;
+          exercise_id: string | null;
+          set_number?: number | null;
           weight: number | null | string;
           reps: number | null | string;
+          rpe: number | null | string;
           is_warmup: boolean | null;
+          notes?: string | null;
         }[]) {
+          const parsedWeight = parseOptionalNumber(row.weight);
+          const parsedReps = parseOptionalNumber(row.reps);
+          const parsedRpe = parseOptionalNumber(row.rpe);
+          const isWarmup = Boolean(row.is_warmup);
+
+          if (row.exercise_id) {
+            const list = detailsByLog.get(row.log_id) ?? [];
+            list.push({
+              exerciseId: row.exercise_id,
+              setNumber: typeof row.set_number === "number" ? row.set_number : list.length + 1,
+              weight: parsedWeight,
+              reps: parsedReps,
+              rpe: parsedRpe,
+              isWarmup,
+              notes: row.notes ?? null,
+            });
+            detailsByLog.set(row.log_id, list);
+          }
+
+          const doneDateIso = doneLogDateById.get(row.log_id);
+          if (doneDateIso && row.exercise_id) {
+            analyticsSets.push({
+              exerciseId: row.exercise_id,
+              weightKg: parsedWeight,
+              reps: parsedReps,
+              rpe: parsedRpe,
+              isWarmup,
+              dateIso: doneDateIso,
+            });
+          }
+
           // Warm-up sets are logged for reference but must never count toward
           // set totals, tonnage, or best weight -- they would otherwise inflate
           // every progress metric.
-          if (row.is_warmup) continue;
+          if (isWarmup) continue;
           const bucket = byLog.get(row.log_id) ?? { sets: 0, volume: 0, best: null };
           bucket.sets += 1;
           // Postgres `numeric` arrives as a string; coerce defensively so an empty
@@ -520,7 +603,7 @@ export function useProgress(userId: string | null) {
         }
       }
 
-      const computed = summarize(logs, byLog, routineTitles);
+      const computed = summarize(logs, byLog, routineTitles, analyticsSets, detailsByLog);
       hasCachedRef.current = true;
       setStats(computed);
       if (cacheKey) {
@@ -546,6 +629,8 @@ function summarize(
   logs: WorkoutLog[],
   byLog: Map<string, { sets: number; volume: number; best: number | null }>,
   routineTitles: Map<string, string>,
+  analyticsSets: AnalyticsSetInput[],
+  detailsByLog: Map<string, RecentSessionSet[]>,
 ): ProgressStats {
   const done = logs.filter((l) => l.completed_at);
   const now = new Date();
@@ -565,6 +650,31 @@ function summarize(
     });
   }
 
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayOfWeek = (todayStart.getDay() + 6) % 7;
+  const currentWeekStart = new Date(
+    todayStart.getFullYear(),
+    todayStart.getMonth(),
+    todayStart.getDate() - dayOfWeek,
+  );
+  const fourWeeks: WeekPoint[] = [];
+  for (let weekOffset = 3; weekOffset >= 0; weekOffset -= 1) {
+    const start = new Date(
+      currentWeekStart.getFullYear(),
+      currentWeekStart.getMonth(),
+      currentWeekStart.getDate() - weekOffset * 7,
+    );
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
+    fourWeeks.push({
+      label: `S${4 - weekOffset}`,
+      date: dayKey(start),
+      count: done.filter((l) => {
+        const started = new Date(l.started_at);
+        return started >= start && started < end;
+      }).length,
+    });
+  }
+
   let bestWeight: number | null = null;
   let monthlyVolume = 0;
   // Peso máximo sobre TODAS las sesiones completadas, no sólo las 6 recientes.
@@ -576,12 +686,17 @@ function summarize(
   }
   const recent: RecentSession[] = logs.slice(0, 6).map((l) => {
     const bucket = byLog.get(l.id) ?? { sets: 0, volume: 0, best: null };
+    const details = (detailsByLog.get(l.id) ?? []).sort((a, b) => a.setNumber - b.setNumber);
     return {
       id: l.id,
       started_at: l.started_at,
+      completed_at: l.completed_at ?? null,
+      routine_id: l.routine_id ?? null,
       routineTitle: l.routine_id ? routineTitles.get(l.routine_id) ?? "Rutina" : "Sesión libre",
+      notes: l.journal_notes ?? null,
       sets: bucket.sets,
       volume: Math.round(bucket.volume),
+      details,
     };
   });
   for (const log of inMonth) monthlyVolume += byLog.get(log.id)?.volume ?? 0;
@@ -592,6 +707,8 @@ function summarize(
     bestWeight,
     monthlyVolume: Math.round(monthlyVolume),
     week,
+    fourWeeks,
+    analyticsSets,
     recent,
   };
 }

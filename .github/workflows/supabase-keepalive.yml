@@ -31,8 +31,8 @@ jobs:
 
       - name: Ping Supabase project
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
           # En push, omitir limpiamente si aún no se configuran los secrets en GitHub
           # para no marcar commits en rojo; en schedule y manual sí exigir secrets.
           ALLOW_MISSING_SECRETS: ${{ github.event_name == 'push' && 'true' || 'false' }}

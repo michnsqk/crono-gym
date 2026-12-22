@@ -16,7 +16,7 @@ import type { PlannedExercise } from "../../hooks/useGymData";
 import type { DraftExercise } from "../../lib/offlineStore";
 import { useActiveSession } from "../../context/ActiveSessionContext";
 import { HOME_PATH } from "../shell/navItems";
-import { ActiveWorkout } from "../ActiveWorkout";
+import { ActiveWorkout, type FinishedWorkoutMeta } from "../ActiveWorkout";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { WorkoutSummaryModal } from "./WorkoutSummaryModal";
 
@@ -46,14 +46,26 @@ export function ActiveWorkoutView({
    * once and stay: the summary is read-only from here on.
    */
   const [finishedExercises, setFinishedExercises] = useState<readonly DraftExercise[]>([]);
+  const [finishedMeta, setFinishedMeta] = useState<FinishedWorkoutMeta | null>(null);
 
-  const startedAt = session?.startedAt ?? new Date().toISOString();
-  const completedAt = new Date().toISOString();
+  const startedAt = session?.startedAt ?? finishedMeta?.startedAt ?? new Date().toISOString();
+  const completedAt = finishedMeta?.completedAt ?? startedAt;
 
-  const handleFinish = useCallback((exercises: readonly DraftExercise[]) => {
-    setFinishedExercises(exercises);
-    setSummaryOpen(true);
-  }, []);
+  const handleFinish = useCallback(
+    (exercises: readonly DraftExercise[], meta?: FinishedWorkoutMeta) => {
+      setFinishedExercises(exercises);
+      setFinishedMeta(
+        meta ?? {
+          logId: "",
+          startedAt,
+          completedAt: new Date().toISOString(),
+          notes: null,
+        },
+      );
+      setSummaryOpen(true);
+    },
+    [startedAt],
+  );
 
   /**
    * Leaves the workout.
@@ -101,6 +113,8 @@ export function ActiveWorkoutView({
         isOpen={summaryOpen}
         onClose={handleLeave}
         routineTitle={routineTitle}
+        logId={finishedMeta?.logId || undefined}
+        notes={finishedMeta?.notes ?? null}
         startedAt={startedAt}
         completedAt={completedAt}
         exercises={finishedExercises}

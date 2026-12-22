@@ -13,7 +13,18 @@
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { RefreshCw, AlertTriangle, ChevronDown, Megaphone, Menu, Sparkles, Zap, X } from "lucide-react";
+import {
+  RefreshCw,
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  Megaphone,
+  Menu,
+  Sparkles,
+  Zap,
+  X,
+} from "lucide-react";
 import { useAdvancedMode } from "@/hooks/useAdvancedMode";
 import { WelcomeTourModal, hasSeenWelcomeTour } from "@/components/onboarding/WelcomeTourModal";
 import { NewUserQuestHud } from "@/components/onboarding/NewUserQuestHud";
@@ -34,7 +45,7 @@ import { resolveTrainingIntent } from "@/lib/workout/trainingIntent";
 import { getWeekdayIndex } from "@/lib/dashboard/heroCardModel";
 import { draftFromRoutine } from "@/lib/routines/routineDayModel";
 import type { RoutineDay } from "@/lib/routines/routineDayModel";
-import { PROGRESS_PATH, TRAIN_PATH } from "@/components/shell/navItems";
+import { PROFILE_PATH, PROGRESS_PATH, ROUTINES_PATH, TRAIN_PATH } from "@/components/shell/navItems";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { useAnnouncements } from "@/hooks/useAnnouncements";
@@ -218,28 +229,6 @@ export function DashboardPage({ userId }: DashboardPageProps) {
     return { day: todayDay, exercises: todayDay.exercises };
   }, [suggested, data.routines]);
 
-  const ctaLabel = useMemo(() => {
-    if (data.rehydrating) return "Comprobando sesión...";
-    if (data.recoverableDraft) {
-      return `Recuperar entrenamiento: ${data.recoverableDraft.routineTitle ?? "Entrenamiento"}`;
-    }
-    if (sessionState === "completed") return "Ver progreso →";
-    if (sessionState === "in-progress") {
-      const activeTitle = data.activeSession?.title?.trim();
-      return activeTitle ? `Continuar: ${activeTitle}` : "Continuar entrenamiento";
-    }
-    if (routine?.exerciseCount && routine.exerciseCount > 0) return "Iniciar entreno →";
-    if (!todayPlan) return "Sin sesión programada";
-    return "Iniciar entreno →";
-  }, [
-    sessionState,
-    data.rehydrating,
-    data.recoverableDraft,
-    data.activeSession?.title,
-    todayPlan,
-    routine?.exerciseCount,
-  ]);
-
   const weeklyCompleted = data.weeklyProgress.completed;
   const weeklyGoal = data.weeklyProgress.goal;
 
@@ -259,10 +248,6 @@ export function DashboardPage({ userId }: DashboardPageProps) {
     });
 
     if (intent.action === "wait") return;
-    if (sessionState === "completed") {
-      navigate(PROGRESS_PATH);
-      return;
-    }
     if (intent.action === "restore") {
       data.restoreDraft();
       navigate(TRAIN_PATH);
@@ -272,8 +257,14 @@ export function DashboardPage({ userId }: DashboardPageProps) {
       navigate(TRAIN_PATH);
       return;
     }
-    if (intent.action !== "start" || !target) return;
-    if (!todayPlan) return; // Día de descanso: no se inicia sesión
+    if (sessionState === "completed") {
+      navigate(PROGRESS_PATH);
+      return;
+    }
+    if (!hasRoutine || !todayPlan || intent.action !== "start" || !target) {
+      navigate(ROUTINES_PATH);
+      return;
+    }
 
     const { day, exercises } = todayPlan;
     const planned = exercises.map((ex) => ({
@@ -298,6 +289,7 @@ export function DashboardPage({ userId }: DashboardPageProps) {
   }, [
     sessionState,
     suggested,
+    hasRoutine,
     data.startSession,
     navigate,
     data.rehydrating,
@@ -305,6 +297,125 @@ export function DashboardPage({ userId }: DashboardPageProps) {
     data.restoreDraft,
     data.activeSession,
     todayPlan,
+  ]);
+
+  const heroCta = useMemo<{
+    eyebrow: string;
+    eyebrowColor: string;
+    title: string;
+    label: string;
+    variant: "primary" | "completed" | "rest";
+    disabled: boolean;
+    showMeta: boolean;
+    onClick: () => void;
+  }>(() => {
+    if (data.rehydrating) {
+      return {
+        eyebrow: "Tu sesión de hoy",
+        eyebrowColor: ACCENT.text,
+        title:
+          data.activeSession?.title?.trim() ||
+          resolveRoutineTitle(routine, data.dailyFocus.dayLabel),
+        label: "Comprobando sesión…",
+        variant: "primary",
+        disabled: true,
+        showMeta: Boolean(routine && routine.exerciseCount > 0),
+        onClick: () => {},
+      };
+    }
+
+    if (data.recoverableDraft != null) {
+      const draftTitle = data.recoverableDraft.routineTitle?.trim() || "Entrenamiento";
+      return {
+        eyebrow: "Sesión recuperable",
+        eyebrowColor: ACCENT.text,
+        title: draftTitle,
+        label: `Recuperar: ${draftTitle}`,
+        variant: "primary",
+        disabled: false,
+        showMeta: Boolean(routine && routine.exerciseCount > 0),
+        onClick: handlePrimary,
+      };
+    }
+
+    if (sessionState === "in-progress") {
+      const activeTitle = data.activeSession?.title?.trim();
+      return {
+        eyebrow: "Sesión en curso",
+        eyebrowColor: ACCENT.text,
+        title: activeTitle || resolveRoutineTitle(routine, data.dailyFocus.dayLabel),
+        label: activeTitle ? `Continuar: ${activeTitle}` : "Continuar entrenamiento",
+        variant: "primary",
+        disabled: false,
+        showMeta: Boolean(routine && routine.exerciseCount > 0),
+        onClick: () => navigate(TRAIN_PATH),
+      };
+    }
+
+    if (sessionState === "completed") {
+      return {
+        eyebrow: "Entrenamiento completado",
+        eyebrowColor: STATUS.success.text,
+        title: resolveRoutineTitle(
+          data.completedToday ? { title: data.completedToday.title } : routine,
+          data.dailyFocus.dayLabel,
+        ),
+        label: "Ver progreso de hoy",
+        variant: "completed",
+        disabled: false,
+        showMeta: Boolean(routine && routine.exerciseCount > 0),
+        onClick: () => navigate(PROGRESS_PATH),
+      };
+    }
+
+    if (!hasRoutine) {
+      return {
+        eyebrow: "Primer paso",
+        eyebrowColor: ACCENT.text,
+        title: resolveRoutineTitle(routine, data.dailyFocus.dayLabel),
+        label: "Explorar rutinas",
+        variant: "primary",
+        disabled: false,
+        showMeta: false,
+        onClick: () => navigate(ROUTINES_PATH),
+      };
+    }
+
+    if (!todayPlan) {
+      return {
+        eyebrow: "Día de descanso",
+        eyebrowColor: TEXT.secondary,
+        title: data.dailyFocus.dayLabel?.trim() || "Descanso programado",
+        label: "Ver plan semanal",
+        variant: "rest",
+        disabled: false,
+        showMeta: false,
+        onClick: () => navigate(ROUTINES_PATH),
+      };
+    }
+
+    return {
+      eyebrow: "Tu sesión de hoy",
+      eyebrowColor: ACCENT.text,
+      title: resolveRoutineTitle(routine, data.dailyFocus.dayLabel),
+      label: "Empezar entrenamiento de hoy",
+      variant: "primary",
+      disabled: false,
+      showMeta: Boolean(routine && routine.exerciseCount > 0),
+      onClick: handlePrimary,
+    };
+  }, [
+    data.rehydrating,
+    data.recoverableDraft,
+    data.activeSession?.title,
+    data.completedToday,
+    data.dailyFocus.dayLabel,
+    sessionState,
+    hasRoutine,
+    todayPlan,
+    routine,
+    handlePrimary,
+    navigate,
   ]);
 
   const nextTip = useCallback(() => {
@@ -391,7 +502,7 @@ export function DashboardPage({ userId }: DashboardPageProps) {
           </button>
           <button
             type="button"
-            onClick={() => setMenuOpen(true)}
+            onClick={() => navigate(PROFILE_PATH)}
             aria-label="Abrir perfil"
             className="inline-flex h-11 w-11 items-center justify-center rounded-full border p-1 transition-transform active:scale-[0.98]"
             style={{
@@ -435,28 +546,22 @@ export function DashboardPage({ userId }: DashboardPageProps) {
               <div className="min-w-0 flex-1">
                 <span
                   className="text-xs font-semibold uppercase tracking-wider"
-                  style={{ color: ACCENT.text }}
+                  style={{ color: heroCta.eyebrowColor }}
                 >
-                  {data.isSessionActive
-                    ? "Sesión en curso"
-                    : data.recoverableDraft
-                      ? "Sesión recuperable"
-                      : sessionState === "completed"
-                        ? "Entrenamiento completado"
-                        : "Tu sesión de hoy"}
+                  {heroCta.eyebrow}
                 </span>
                 <h2
-                  className="mt-1 text-lg font-bold leading-snug tracking-tight"
+                  className="mt-1 break-words text-lg font-bold leading-snug tracking-tight"
                   style={{ color: TEXT.primary }}
                 >
-                  {data.activeSession?.title?.trim() ||
-                    resolveRoutineTitle(routine, data.dailyFocus.dayLabel)}
+                  {heroCta.title}
                 </h2>
               </div>
-              {routine && routine.exerciseCount > 0 && (
+              {heroCta.showMeta && routine && routine.exerciseCount > 0 && (
                 <span
-                  className="shrink-0 rounded-full px-2.5 py-1 font-mono text-xs font-semibold tabular-nums"
+                  className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums"
                   style={{
+                    fontFamily: TYPE.mono.font,
                     backgroundColor: SURFACE.l2,
                     color: TEXT.secondary,
                   }}
@@ -466,7 +571,7 @@ export function DashboardPage({ userId }: DashboardPageProps) {
               )}
             </div>
 
-            {(data.dailyFocus.dayLabel || (routine && routine.exerciseCount > 0)) && (
+            {heroCta.showMeta && (data.dailyFocus.dayLabel || (routine && routine.exerciseCount > 0)) && (
               <div className="flex flex-wrap items-center gap-2">
                 {data.dailyFocus.dayLabel && (
                   <span
@@ -481,8 +586,9 @@ export function DashboardPage({ userId }: DashboardPageProps) {
                 )}
                 {routine && routine.exerciseCount > 0 && (
                   <span
-                    className="rounded-full px-3 py-1 font-mono text-xs tabular-nums"
+                    className="rounded-full px-3 py-1 text-xs tabular-nums"
                     style={{
+                      fontFamily: TYPE.mono.font,
                       backgroundColor: SURFACE.l2,
                       color: TEXT.secondary,
                     }}
@@ -495,22 +601,37 @@ export function DashboardPage({ userId }: DashboardPageProps) {
 
             <button
               type="button"
-              onClick={() => {
-                if (hasRoutine || todayPlan || data.isSessionActive || data.recoverableDraft) {
-                  handlePrimary();
-                } else {
-                  navigate("/rutinas");
-                }
-              }}
-              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold tracking-tight transition-transform active:scale-[0.98] sm:text-base"
-              style={{
-                backgroundColor: ACCENT.base,
-                color: TEXT.onAccent,
-                boxShadow: `0 10px 26px ${ACCENT.glow}`,
-              }}
+              disabled={heroCta.disabled}
+              onClick={heroCta.onClick}
+              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold tracking-tight transition-transform active:scale-[0.98] disabled:opacity-50 sm:text-base"
+              style={
+                heroCta.variant === "completed"
+                  ? {
+                      backgroundColor: STATUS.success.muted,
+                      border: `1px solid ${STATUS.success.border}`,
+                      color: STATUS.success.text,
+                    }
+                  : heroCta.variant === "rest"
+                    ? {
+                        backgroundColor: SURFACE.l2,
+                        border: `1px solid ${GLASS.border}`,
+                        color: TEXT.primary,
+                      }
+                    : {
+                        backgroundColor: ACCENT.base,
+                        color: TEXT.onAccent,
+                        boxShadow: `0 10px 26px ${ACCENT.glow}`,
+                      }
+              }
             >
-              <Zap size={18} className="shrink-0" fill="currentColor" aria-hidden="true" />
-              <span className="truncate">Empezar entrenamiento de hoy</span>
+              {heroCta.variant === "completed" ? (
+                <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" />
+              ) : heroCta.variant === "rest" ? (
+                <CalendarDays size={18} className="shrink-0" aria-hidden="true" />
+              ) : (
+                <Zap size={18} className="shrink-0" fill="currentColor" aria-hidden="true" />
+              )}
+              <span className="truncate">{heroCta.label}</span>
             </button>
           </>
         )}
@@ -727,7 +848,7 @@ export function DashboardPage({ userId }: DashboardPageProps) {
                 exerciseCount={hasRoutine ? routine!.exerciseCount : 0}
                 estimatedDurationMin={hasRoutine ? routine!.estimatedDurationMin : 0}
                 muscleCounts={data.muscleCounts}
-                ctaLabel={ctaLabel}
+                ctaLabel={heroCta.label}
                 rehydrating={data.rehydrating}
                 onPrimary={handlePrimary}
                 focusLabel={hasRoutine ? data.dailyFocus.dayLabel : null}
@@ -781,6 +902,18 @@ export function DashboardPage({ userId }: DashboardPageProps) {
               <HistorySection
                 sessions={data.recentSessions}
                 maxVisible={isMobile ? 3 : 4}
+                onRepeatSession={(detail, planned) => {
+                  const res = data.startSession({
+                    routine: detail.routineId
+                      ? { id: detail.routineId, title: detail.title }
+                      : null,
+                    dayLabel: detail.title,
+                    planned,
+                  });
+                  if (res?.ok || res?.reason === "active_session") {
+                    navigate(TRAIN_PATH);
+                  }
+                }}
               />
               <PRSection topRecords={data.topRecords} recentPRs={data.recentPRs} compact={isMobile} />
               <TipSection

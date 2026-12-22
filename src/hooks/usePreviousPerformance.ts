@@ -221,6 +221,7 @@ function groupPerformance(
         bestSet: bestWorkingSet(sets),
         topRpe: topWorkingRpe(sets),
         setCount: sessionRows.length,
+        sets,
       });
     }
 

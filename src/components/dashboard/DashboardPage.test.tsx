@@ -13,6 +13,7 @@ import { DashboardPage } from "./DashboardPage";
 const mockStart = vi.fn();
 const mockNavigate = vi.fn();
 const mockEnd = vi.fn();
+const mockRestoreDraft = vi.fn();
 
 const mockAnnouncements = vi.hoisted(() => vi.fn());
 const mockSelect = vi.hoisted(() => vi.fn());
@@ -101,6 +102,11 @@ const mockState = vi.hoisted(() => {
     sessionsLoading: false,
     sessionsError: null as string | null,
     isActive: false,
+    rehydrating: false,
+    recoverableDraft: null as null | {
+      routineId: string | null;
+      routineTitle?: string | null;
+    },
     session: null as null | {
       routineId: string | null;
       title: string;
@@ -148,11 +154,11 @@ vi.mock("@/context/ActiveSessionContext", () => ({
   useActiveSession: () => ({
     session: mockState.session,
     isActive: mockState.isActive,
-    rehydrating: false,
-    recoverableDraft: null,
+    rehydrating: mockState.rehydrating,
+    recoverableDraft: mockState.recoverableDraft,
     start: mockStart,
     end: mockEnd,
-    restoreDraft: vi.fn(),
+    restoreDraft: mockRestoreDraft,
     discardDraft: vi.fn(),
   }),
 }));
@@ -277,10 +283,13 @@ beforeEach(() => {
   mockState.sessionsLoading = false;
   mockState.sessionsError = null;
   mockState.isActive = false;
+  mockState.rehydrating = false;
+  mockState.recoverableDraft = null;
   mockState.session = null;
   mockStart.mockClear();
   mockNavigate.mockClear();
   mockEnd.mockClear();
+  mockRestoreDraft.mockClear();
 });
 
 afterEach(() => {
@@ -341,7 +350,21 @@ describe("DashboardPage", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/entrenar");
   });
 
-  it("día de descanso: CTA no inicia sesión cuando hoy es descanso", () => {
+  it("navigates directly to /perfil when clicking the header Avatar without opening TopMenuDrawer", async () => {
+    render(
+      <MemoryRouter>
+        <DashboardPage userId="user-1" />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir perfil" }));
+    await act(async () => {});
+
+    expect(mockNavigate).toHaveBeenCalledWith("/perfil");
+    expect(screen.queryByRole("dialog", { name: /Menú/i })).toBeNull();
+  });
+
+  it("día de descanso: muestra 'Día de descanso' y CTA 'Ver plan semanal' que navega a /rutinas sin iniciar sesión", () => {
     mockStart.mockReturnValue({ ok: true });
     mockState.routines = [
       {
@@ -375,15 +398,15 @@ describe("DashboardPage", () => {
       </MemoryRouter>,
     );
 
-    // Hoy es Lunes (FIXED_NOW): todos los días son descanso, así que
-    // el CTA principal no inicia sesión.
-    const cta = screen.getByRole("button", { name: /Empezar entrenamiento de hoy/i });
+    expect(screen.getByText("Día de descanso")).toBeTruthy();
+    expect(screen.getByText("Descanso programado")).toBeTruthy();
+    const cta = screen.getByRole("button", { name: /Ver plan semanal/i });
     fireEvent.click(cta);
     expect(mockStart).not.toHaveBeenCalled();
-    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith("/rutinas");
   });
 
-  it("resumes active session and navigates to /entrenar when a session is active", () => {
+  it("resumes active session with dynamic 'Continuar: ...' CTA and navigates to /entrenar", () => {
     mockState.isActive = true;
     mockState.session = {
       routineId: "r-1",
@@ -400,13 +423,14 @@ describe("DashboardPage", () => {
       </MemoryRouter>,
     );
 
-    const cta = screen.getByRole("button", { name: /Empezar entrenamiento de hoy/i });
+    expect(screen.getByText("Sesión en curso")).toBeTruthy();
+    const cta = screen.getByRole("button", { name: /Continuar: Full Body/i });
     fireEvent.click(cta);
     expect(mockStart).not.toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalledWith("/entrenar");
   });
 
-  it("navigates to /progreso when today's session is already completed", () => {
+  it("navigates to /progreso with 'Ver progreso de hoy' CTA when today's session is already completed", () => {
     mockState.sessions = [
       {
         id: "s-today",
@@ -434,12 +458,13 @@ describe("DashboardPage", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByText("Empezar entrenamiento de hoy"));
+    expect(screen.getByText("Entrenamiento completado")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Ver progreso de hoy/i }));
     expect(mockNavigate).toHaveBeenCalledWith("/progreso");
     expect(mockStart).not.toHaveBeenCalled();
   });
 
-  it("routes to /rutinas and shows 0/4 quest progress when no routine or workout exists", () => {
+  it("shows 'Explorar rutinas' and routes to /rutinas when no routine or workout exists", () => {
     window.localStorage.clear();
     mockState.routines = [];
     mockState.sessions = [];
@@ -450,9 +475,45 @@ describe("DashboardPage", () => {
       </MemoryRouter>,
     );
 
+    expect(screen.getByText("Primer paso")).toBeTruthy();
     expect(screen.getByText("0 de 4 misiones · 0 / 1000 XP")).toBeTruthy();
-    fireEvent.click(screen.getByText("Empezar entrenamiento de hoy"));
+    fireEvent.click(screen.getByRole("button", { name: /Explorar rutinas/i }));
     expect(mockNavigate).toHaveBeenCalledWith("/rutinas");
+    expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it("shows 'Recuperar: ...' CTA when a recoverable draft exists and restores draft", () => {
+    mockState.recoverableDraft = {
+      routineId: "r-1",
+      routineTitle: "Empuje Pesado",
+    };
+
+    render(
+      <MemoryRouter>
+        <DashboardPage userId="user-1" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Sesión recuperable")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Recuperar: Empuje Pesado/i }));
+    expect(mockRestoreDraft).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith("/entrenar");
+    expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it("disables Hero CTA and displays 'Comprobando sesión…' while rehydrating", () => {
+    mockState.rehydrating = true;
+
+    render(
+      <MemoryRouter>
+        <DashboardPage userId="user-1" />
+      </MemoryRouter>,
+    );
+
+    const cta = screen.getByRole("button", { name: /Comprobando sesión…/i }) as HTMLButtonElement;
+    expect(cta.disabled).toBe(true);
+    fireEvent.click(cta);
+    expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockStart).not.toHaveBeenCalled();
   });
 

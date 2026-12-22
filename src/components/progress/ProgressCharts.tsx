@@ -1,7 +1,7 @@
 import type { FC } from "react";
 import { Award, CalendarDays, Dumbbell, TrendingUp } from "lucide-react";
 import { formatVolume, formatWeight, type ProgressStats } from "@/hooks/useGymData";
-import { ACCENT, TEXT, TYPE } from "@/design/tokens";
+import { ACCENT, GLASS, SURFACE, TEXT, TYPE } from "@/design/tokens";
 import { PROGRESS_LABELS } from "@/lib/i18n";
 import { HypertrophyInsightsPanel } from "./HypertrophyInsightsPanel";
 
@@ -10,10 +10,10 @@ export interface ProgressChartsProps {
 }
 
 const labelStyle: React.CSSProperties = {
-  fontSize: "10px",
-  lineHeight: "1.2",
+  fontSize: TYPE.label.size,
+  lineHeight: TYPE.label.lineHeight,
   fontWeight: 700,
-  letterSpacing: "0.06em",
+  letterSpacing: TYPE.label.tracking,
   color: TEXT.tertiary,
   textTransform: "uppercase",
 };
@@ -27,7 +27,7 @@ const valueStyle: React.CSSProperties = {
 };
 
 const hintStyle: React.CSSProperties = {
-  fontSize: "11px",
+  fontSize: TYPE.caption.size,
   lineHeight: TYPE.caption.lineHeight,
   fontWeight: TYPE.caption.weight,
   color: TEXT.tertiary,
@@ -35,8 +35,8 @@ const hintStyle: React.CSSProperties = {
 
 export const ProgressCharts: FC<ProgressChartsProps> = ({ stats }) => {
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+    <div className="min-w-0 max-w-full space-y-4 sm:space-y-5">
+      <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:gap-3">
         <MetricCard
           icon={<CalendarDays className="h-3.5 w-3.5 shrink-0" style={{ color: ACCENT.base }} />}
           label={PROGRESS_LABELS.metrics.workouts}
@@ -63,7 +63,10 @@ export const ProgressCharts: FC<ProgressChartsProps> = ({ stats }) => {
         />
       </div>
 
-      <HypertrophyInsightsPanel workoutsThisMonth={stats.workoutsThisMonth} />
+      <HypertrophyInsightsPanel
+        sets={stats.analyticsSets ?? []}
+        workoutsThisMonth={stats.workoutsThisMonth}
+      />
     </div>
   );
 };
@@ -80,13 +83,19 @@ function MetricCard({
   hint: string;
 }) {
   return (
-    <div className="flex min-w-0 flex-col justify-between gap-2.5 overflow-hidden rounded-[22px] border border-white/[0.08] bg-[#141416] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
+    <div
+      className="flex min-w-0 max-w-full flex-col justify-between gap-2.5 overflow-hidden rounded-3xl border p-3.5 sm:p-5"
+      style={{
+        backgroundColor: SURFACE.l1,
+        borderColor: GLASS.border,
+      }}
+    >
       <div className="flex min-w-0 items-center gap-2">
         <span
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl"
           style={{
-            background: "rgba(255, 59, 48, 0.14)",
-            border: "1px solid rgba(255, 59, 48, 0.22)",
+            backgroundColor: ACCENT.subtle,
+            border: `1px solid ${ACCENT.border}`,
           }}
         >
           {icon}
