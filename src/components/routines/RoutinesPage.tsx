@@ -758,13 +758,6 @@ export function RoutinesPage() {
                 {ROUTINES_UI_LABELS.retry}
               </GlassButton>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {(["all", "beginner", "intermediate", "advanced"] as const).map((level) => (
-                <button key={level} type="button" onClick={() => setCatalogLevel(level)} className={`min-h-11 rounded-full px-3 text-xs font-semibold ${catalogLevel === level ? "bg-[#FF3B30] text-white" : "bg-[#2C2C2E] text-zinc-400"}`}>
-                  {level === "all" ? "Todos" : level === "beginner" ? "Principiante" : level === "intermediate" ? "Intermedio" : "Avanzado"}
-                </button>
-              ))}
-            </div>
           </div>
         </GlassCard>
       ) : tab === "catalog" ? (
@@ -777,6 +770,33 @@ export function RoutinesPage() {
               <p style={{ margin: `${SPACE.xs}px 0 0`, fontSize: TYPE.subhead.size, color: TEXT.secondary }}>
                 Plantillas publicadas por el equipo Cronos.
               </p>
+            </div>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar catálogo por nivel">
+              {(["all", "beginner", "intermediate", "advanced"] as const).map((level) => {
+                const active = catalogLevel === level;
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setCatalogLevel(level)}
+                    className="min-h-11 rounded-full border px-3.5 text-xs font-semibold transition-transform active:scale-[0.98]"
+                    style={{
+                      backgroundColor: active ? ACCENT.base : SURFACE.l2,
+                      borderColor: active ? ACCENT.border : GLASS.border,
+                      color: active ? TEXT.onAccent : TEXT.secondary,
+                    }}
+                  >
+                    {level === "all"
+                      ? "Todos"
+                      : level === "beginner"
+                        ? "Principiante"
+                        : level === "intermediate"
+                          ? "Intermedio"
+                          : "Avanzado"}
+                  </button>
+                );
+              })}
             </div>
             {catalogError && <p style={{ margin: 0, fontSize: TYPE.caption.size, color: TEXT.tertiary }}>{catalogError}</p>}
             {catalogLoading ? (

@@ -81,7 +81,7 @@ describe("workout/active/ExerciseStage", () => {
     fireEvent.click(within(toolbar).getByRole("button", { name: /Ajustar descanso \(01:30\)/ }));
     expect(props.onAdjustRest).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(within(toolbar).getByRole("button", { name: "Notas" }));
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Avance" }));
     expect(props.onAdvance).toHaveBeenCalledTimes(1);
   });
 

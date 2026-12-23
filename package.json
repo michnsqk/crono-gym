@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@blobatar/react": "^2.7.0",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "@supabase/supabase-js": "^2.45.0",
     "@types/qrcode": "^1.5.6",
     "blobatar": "^2.7.0",

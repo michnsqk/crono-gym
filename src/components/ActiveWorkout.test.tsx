@@ -881,7 +881,7 @@ describe("ActiveWorkout layout", () => {
     expect(dockButtons).toHaveLength(3);
     expect(dock.textContent).toContain("/ 3 series");
     expect(within(dock).getByRole("button", { name: /Ajustar descanso/ })).toBeTruthy();
-    expect(within(dock).getByRole("button", { name: "Notas" })).toBeTruthy();
+    expect(within(dock).getByRole("button", { name: "Avance" })).toBeTruthy();
     const moreBtn = within(dock).getByRole("button", { name: "Más herramientas" });
     expect(moreBtn).toBeTruthy();
 

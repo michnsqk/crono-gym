@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useMemo } from "react";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { Cpu, Dumbbell, Shield } from "lucide-react";
 import type { WorkspaceOutletContext } from "@/App";
-import { ACCENT, RADIUS, STATUS, SURFACE, TEXT } from "@/design/tokens";
+import { ACCENT, GLASS, RADIUS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import { CRONOS_MACHINERY_EXERCISES } from "@/lib/catalog/machinerySeedExercises";
 import { readCustomExercises } from "@/lib/catalog/customExercises";
 import { useExerciseCatalog } from "@/hooks/useExerciseCatalog";
@@ -19,23 +19,87 @@ import { LiveOccupancyCard } from "@/components/club/LiveOccupancyCard";
 import { GymPlaylistCard } from "@/components/club/GymPlaylistCard";
 import { getPrintableQrStations } from "@/services/gymOperationsService";
 
-const TABS = [
-  ["avisos", "Avisos"],
-  ["tienda", "Tienda"],
-  ["clases", "Clases"],
-  ["usuarios", "Usuarios"],
-  ["ejercicios", "Catálogo"],
-  ["operacion", "Operación"],
-  ["recompensas", "Recompensas"],
-  ["playlist", "Playlist BETA"],
-  ["qr", "QR App"],
-] as const;
-type AdminTab = (typeof TABS)[number][0];
+type AdminTab =
+  | "avisos"
+  | "clases"
+  | "playlist"
+  | "tienda"
+  | "recompensas"
+  | "operacion"
+  | "qr"
+  | "usuarios"
+  | "ejercicios";
+
+type AdminPillarId = "club" | "comercio" | "operacion" | "usuarios";
+
+const PILLARS: {
+  id: AdminPillarId;
+  label: string;
+  tabs: { value: AdminTab; label: string }[];
+}[] = [
+  {
+    id: "club",
+    label: "Club",
+    tabs: [
+      { value: "avisos", label: "Avisos" },
+      { value: "clases", label: "Clases" },
+      { value: "playlist", label: "Playlist BETA" },
+    ],
+  },
+  {
+    id: "comercio",
+    label: "Comercio",
+    tabs: [
+      { value: "tienda", label: "Tienda" },
+      { value: "recompensas", label: "Recompensas" },
+    ],
+  },
+  {
+    id: "operacion",
+    label: "Operación",
+    tabs: [
+      { value: "operacion", label: "Aforo y ROI" },
+      { value: "qr", label: "QR App y Máquinas" },
+    ],
+  },
+  {
+    id: "usuarios",
+    label: "Usuarios",
+    tabs: [
+      { value: "usuarios", label: "Roles y Socios" },
+      { value: "ejercicios", label: "Catálogo" },
+    ],
+  },
+];
+
+const VALID_TABS = new Set<AdminTab>([
+  "avisos",
+  "clases",
+  "playlist",
+  "tienda",
+  "recompensas",
+  "operacion",
+  "qr",
+  "usuarios",
+  "ejercicios",
+]);
 
 export function AdminHub() {
   const outlet = useOutletContext<WorkspaceOutletContext | undefined>();
   const userId = outlet?.userId ?? null;
-  const [tab, setTab] = useState<AdminTab>("avisos");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab") as AdminTab | null;
+  const tab: AdminTab = rawTab && VALID_TABS.has(rawTab) ? rawTab : "avisos";
+
+  const activePillar = useMemo(
+    () => PILLARS.find((p) => p.tabs.some((t) => t.value === tab)) ?? PILLARS[0],
+    [tab],
+  );
+
+  const selectTab = (next: AdminTab) => {
+    setSearchParams(next === "avisos" ? {} : { tab: next }, { replace: true });
+  };
+
   const { exercises: catalog } = useExerciseCatalog();
   const machineCount = getPrintableQrStations().length;
   const totalExercises = catalog.length > 0
@@ -47,7 +111,7 @@ export function AdminHub() {
       className="min-h-screen w-full max-w-full overflow-x-hidden px-4 pb-36 pt-4 text-white"
       style={{ backgroundColor: SURFACE.base }}
     >
-      <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col space-y-6">
+      <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col space-y-5">
         <header className="flex min-w-0 items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div
@@ -68,18 +132,23 @@ export function AdminHub() {
         {/* Tira Bento compacta de 3 KPIs rápidos del Ecosistema */}
         <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3">
           <div
-            className="flex min-w-0 flex-col justify-between rounded-2xl border border-white/10 bg-[#1C1C1E] p-3.5"
+            className="flex min-w-0 flex-col justify-between rounded-2xl border p-3.5"
+            style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
           >
             <span className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: TEXT.secondary }}>
               <Cpu size={13} aria-hidden="true" className="shrink-0" /> Máquinas CG-EQP
             </span>
             <strong className="mt-1.5 font-mono text-base font-bold tabular-nums text-white">
-              {machineCount} <span className="text-xs font-medium text-zinc-400">equipos</span>
+              {machineCount}{" "}
+              <span className="text-xs font-medium" style={{ color: TEXT.tertiary }}>
+                equipos
+              </span>
             </strong>
           </div>
 
           <div
-            className="flex min-w-0 flex-col justify-between rounded-2xl border border-white/10 bg-[#1C1C1E] p-3.5"
+            className="flex min-w-0 flex-col justify-between rounded-2xl border p-3.5"
+            style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
           >
             <span className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: TEXT.secondary }}>
               <Dumbbell size={13} aria-hidden="true" className="shrink-0" /> Catálogo Activo
@@ -88,12 +157,16 @@ export function AdminHub() {
               className="mt-1.5 font-mono text-base font-bold tabular-nums"
               style={{ color: STATUS.progression.text }}
             >
-              {totalExercises} <span className="text-xs font-medium text-zinc-400">ejercicios</span>
+              {totalExercises}{" "}
+              <span className="text-xs font-medium" style={{ color: TEXT.tertiary }}>
+                ejercicios
+              </span>
             </strong>
           </div>
 
           <div
-            className="col-span-2 flex min-w-0 flex-col justify-between rounded-2xl border border-white/10 bg-[#1C1C1E] p-3.5 sm:col-span-1"
+            className="col-span-2 flex min-w-0 flex-col justify-between rounded-2xl border p-3.5 sm:col-span-1"
+            style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
           >
             <span className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: TEXT.secondary }}>
               <Shield size={13} aria-hidden="true" className="shrink-0" /> Nivel de Acceso
@@ -104,33 +177,62 @@ export function AdminHub() {
           </div>
         </div>
 
-        {/* Barra de Pestañas horizontal scrollable sin recortes en 360px */}
-        <nav
-          className="no-scrollbar flex w-full min-w-0 items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-[#1C1C1E] p-1.5"
-          style={{
-            borderRadius: RADIUS.surface,
-          }}
-          aria-label="Secciones de administración"
-        >
-          {TABS.map(([value, label]) => {
-            const active = tab === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setTab(value)}
-                className="h-11 shrink-0 whitespace-nowrap rounded-xl px-3.5 text-xs font-semibold tracking-tight transition-transform duration-150 active:scale-[0.98]"
-                style={{
-                  backgroundColor: active ? ACCENT.base : "transparent",
-                  color: active ? TEXT.primary : TEXT.secondary,
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </nav>
+        {/* 4 pilares principales sin scroll ciego en móvil + sub-tabs contextuales */}
+        <div className="space-y-2">
+          <nav
+            className="grid w-full min-w-0 grid-cols-4 gap-1.5 rounded-2xl border p-1.5"
+            style={{
+              backgroundColor: SURFACE.l1,
+              borderColor: GLASS.border,
+              borderRadius: RADIUS.surface,
+            }}
+            aria-label="Pilares de administración"
+          >
+            {PILLARS.map((pillar) => {
+              const active = pillar.id === activePillar.id;
+              return (
+                <button
+                  key={pillar.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => selectTab(pillar.tabs[0].value)}
+                  className="h-11 min-w-0 truncate rounded-xl px-2 text-xs font-semibold tracking-tight transition-transform active:scale-[0.98]"
+                  style={{
+                    backgroundColor: active ? ACCENT.base : "transparent",
+                    color: active ? TEXT.onAccent : TEXT.secondary,
+                  }}
+                >
+                  {pillar.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <nav
+            className="flex flex-wrap items-center gap-1.5"
+            aria-label="Secciones de administración"
+          >
+            {activePillar.tabs.map((sub) => {
+              const active = tab === sub.value;
+              return (
+                <button
+                  key={sub.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => selectTab(sub.value)}
+                  className="h-11 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition-transform active:scale-[0.98]"
+                  style={{
+                    backgroundColor: active ? ACCENT.subtle : SURFACE.l2,
+                    borderColor: active ? ACCENT.border : GLASS.border,
+                    color: active ? ACCENT.text : TEXT.secondary,
+                  }}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
         <section className="min-w-0 w-full max-w-full">
           {tab === "avisos" && <AnnouncementsManager />}

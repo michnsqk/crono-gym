@@ -1089,30 +1089,28 @@ function PreferencesTabContent({
           </button>
         </div>
       </GroupedSection>
-      <GroupedSection title="Acceso a paneles">
-        <div style={{ display: "flex", flexDirection: "column", gap: SPACE.sm }}>
-          {permissions.canAccessCoach || permissions.canAccessAdmin ? (
-            <>
-              <button
-                type="button"
-                className="flex h-11 items-center justify-between rounded-xl px-4 font-semibold"
-                onClick={() => void navigate("/coach")}
-              >
-                <span className="flex items-center gap-2"><Users size={16} aria-hidden="true" />Ir al Portal Coach</span>
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="flex h-11 items-center justify-between rounded-xl px-4 font-semibold"
-                onClick={() => void navigate("/admin")}
-              >
-                <span className="flex items-center gap-2"><Shield size={16} aria-hidden="true" />Ir al Panel de Administración</span>
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
-            </>
-          ) : null}
-        </div>
-      </GroupedSection>
+      {(permissions.canAccessCoach || permissions.canAccessAdmin) && (
+        <GroupedSection title="Acceso a paneles">
+          <div style={{ display: "flex", flexDirection: "column", gap: SPACE.sm }}>
+            <button
+              type="button"
+              className="flex h-11 items-center justify-between rounded-xl px-4 font-semibold"
+              onClick={() => void navigate("/coach/portal")}
+            >
+              <span className="flex items-center gap-2"><Users size={16} aria-hidden="true" />Ir al Portal Coach</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="flex h-11 items-center justify-between rounded-xl px-4 font-semibold"
+              onClick={() => void navigate("/admin")}
+            >
+              <span className="flex items-center gap-2"><Shield size={16} aria-hidden="true" />Ir al Panel de Administración</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </GroupedSection>
+      )}
 
       <GroupedSection title={PROFILE_LABELS.devLabel}>
         <p style={{ ...hintStyle, margin: `0 0 ${SPACE.md}` }}>

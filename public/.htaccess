@@ -37,11 +37,17 @@ Options -Indexes
   RewriteRule ^ index.html [L]
 </IfModule>
 
+<IfModule mod_mime.c>
+  AddType application/wasm .wasm
+  AddType application/octet-stream .task
+</IfModule>
+
 <IfModule mod_headers.c>
   # Security hardening compatible with shared Apache hosting
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "DENY"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
 
   # Long-term immutable cache for hashed bundles and web fonts (excluding sw.js)
   <FilesMatch "^(?!sw\.js$).*\.(js|mjs|css|woff2?)$">
@@ -57,5 +63,5 @@ Options -Indexes
 </IfModule>
 
 <IfModule mod_deflate.c>
-  AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json image/svg+xml application/xml
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/wasm image/svg+xml application/xml
 </IfModule>

@@ -609,7 +609,16 @@ export function ProgressView() {
   const { stats, loading, error } = useProgress(userId);
   const { start } = useActiveSession();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<"progreso" | "rangos">("progreso");
+  const rawSection = searchParams.get("section");
+  const section: "resumen" | "biometria" | "historial" =
+    rawSection === "biometria" || rawSection === "historial" ? rawSection : "resumen";
+
+  const selectSection = (next: string) => {
+    const valid = next === "biometria" || next === "historial" ? next : "resumen";
+    setSearchParams(valid === "resumen" ? {} : { section: valid }, { replace: true });
+  };
 
   return (
     <>
@@ -621,46 +630,65 @@ export function ProgressView() {
       {loading ? (
         <p className="text-sm text-neutral-500">{PROGRESS_LABELS.loading}</p>
       ) : (
-        <div className="pb-36 space-y-6">
+        <div className="pb-36 space-y-5">
           <div>
             <h2 style={pageTitleStyle}>{PROGRESS_LABELS.title}</h2>
             <p style={pageSubtitleStyle}>{PROGRESS_LABELS.subtitle(stats.recent.length)}</p>
           </div>
-          <SegmentedControl
-            value={tab}
-            options={[
-              { value: "progreso", label: "Progreso" },
-              { value: "rangos", label: "Rangos" },
-            ]}
-            onChange={(value) => {
-              setTab(value as "progreso" | "rangos");
-              if (value === "rangos") navigate("/rangos", { replace: true });
-            }}
-            ariaLabel="Vista de progreso"
-            fullWidth
-          />
+          <div className="space-y-2.5">
+            <SegmentedControl
+              value={tab}
+              options={[
+                { value: "progreso", label: "Progreso" },
+                { value: "rangos", label: "Rangos" },
+              ]}
+              onChange={(value) => {
+                setTab(value as "progreso" | "rangos");
+                if (value === "rangos") navigate("/rangos", { replace: true });
+              }}
+              ariaLabel="Vista de progreso"
+              fullWidth
+            />
+            <SegmentedControl
+              value={section}
+              options={[
+                { value: "resumen", label: "Resumen" },
+                { value: "biometria", label: "Biometría" },
+                { value: "historial", label: "Historial" },
+              ]}
+              onChange={selectSection}
+              ariaLabel="Secciones de progreso"
+              fullWidth
+            />
+          </div>
           <Suspense fallback={<p className="text-sm text-neutral-500">Cargando gráficas…</p>}>
-            <ProgressCharts stats={stats} />
-            <FatigueHeatmapCard userId={userId} />
-            <BodyMetricsPanel userId={userId} />
-            <div className="grid gap-5 lg:grid-cols-[1fr_360px] lg:items-start">
-              <ConsistencyTracker week={stats.week} fourWeeks={stats.fourWeeks} />
-              <WorkoutHistory
-                recent={stats.recent}
-                onRepeatSession={(detail, planned) => {
-                  const res = start({
-                    routine: detail.routineId
-                      ? { id: detail.routineId, title: detail.title }
-                      : null,
-                    dayLabel: detail.title,
-                    planned,
-                  });
-                  if (res.ok || res.reason === "active_session") {
-                    navigate("/entrenar");
-                  }
-                }}
-              />
-            </div>
+            {section === "resumen" && (
+              <div className="space-y-5">
+                <ProgressCharts stats={stats} />
+                <FatigueHeatmapCard userId={userId} />
+              </div>
+            )}
+            {section === "biometria" && <BodyMetricsPanel userId={userId} />}
+            {section === "historial" && (
+              <div className="grid gap-5 lg:grid-cols-[1fr_360px] lg:items-start">
+                <ConsistencyTracker week={stats.week} fourWeeks={stats.fourWeeks} />
+                <WorkoutHistory
+                  recent={stats.recent}
+                  onRepeatSession={(detail, planned) => {
+                    const res = start({
+                      routine: detail.routineId
+                        ? { id: detail.routineId, title: detail.title }
+                        : null,
+                      dayLabel: detail.title,
+                      planned,
+                    });
+                    if (res.ok || res.reason === "active_session") {
+                      navigate("/entrenar");
+                    }
+                  }}
+                />
+              </div>
+            )}
           </Suspense>
         </div>
       )}

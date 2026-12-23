@@ -53,10 +53,8 @@ import { CoachBanner } from "@/components/coach/portal/CoachBanner";
 import { WeeklyProgressSection } from "@/components/dashboard/sections/WeeklyProgressSection";
 import { DailyReadinessBanner } from "@/components/dashboard/sections/DailyReadinessBanner";
 import { TipSection } from "@/components/dashboard/sections/TipSection";
-import { TrainingHeroSection } from "@/components/dashboard/sections/TrainingHeroSection";
 import { PRSection } from "@/components/dashboard/sections/PRSection";
 import { HistorySection } from "@/components/dashboard/sections/HistorySection";
-import { RecoverableDraftSection } from "@/components/dashboard/sections/RecoverableDraftSection";
 import { GymClubHubSection } from "@/components/dashboard/sections/GymClubHubSection";
 import { UserAvatar } from "@/components/common/UserAvatar";
 import {
@@ -841,24 +839,6 @@ export function DashboardPage({ userId }: DashboardPageProps) {
                 weeklyTargetDays={weeklyGoal}
                 workoutsThisMonth={data.recentSessions.length}
               />
-              <TrainingHeroSection
-                greeting={data.greeting}
-                hasRoutine={hasRoutine}
-                routineTitle={resolveRoutineTitle(routine, data.dailyFocus.dayLabel)}
-                exerciseCount={hasRoutine ? routine!.exerciseCount : 0}
-                estimatedDurationMin={hasRoutine ? routine!.estimatedDurationMin : 0}
-                muscleCounts={data.muscleCounts}
-                ctaLabel={heroCta.label}
-                rehydrating={data.rehydrating}
-                onPrimary={handlePrimary}
-                focusLabel={hasRoutine ? data.dailyFocus.dayLabel : null}
-                isCompleted={sessionState === "completed"}
-                completedSummary={data.completedToday}
-                coachAssigned={Boolean(data.heroRoutineSummary?.assignedByCoach)}
-                onExtra={() => navigate(TRAIN_PATH)}
-                isRecoverable={!!data.recoverableDraft}
-                compact={isMobile}
-              />
               {coachId && (
                 <>
                   <CoachBanner coachId={coachId} onRequestRoutine={() => setRequestOpen(true)} />
@@ -879,16 +859,6 @@ export function DashboardPage({ userId }: DashboardPageProps) {
                     La rutina programada no se ha iniciado para proteger la sesión actual.
                   </p>
                 </GlassCard>
-              )}
-              {data.recoverableDraft && (
-                <RecoverableDraftSection
-                  routineTitle={data.recoverableDraft.routineTitle}
-                  onContinue={() => {
-                    data.restoreDraft();
-                    navigate(TRAIN_PATH);
-                  }}
-                  onDiscard={data.discardDraft}
-                />
               )}
               <WeeklyProgressSection
                 weeklyCompleted={weeklyCompleted}
@@ -919,7 +889,7 @@ export function DashboardPage({ userId }: DashboardPageProps) {
               <TipSection
                 tip={TIP_CATALOG[tipIndex]}
                 onNext={nextTip}
-                announcements={announcements}
+                announcements={[]}
                 onDelete={deleteAnnouncement}
               />
             </div>

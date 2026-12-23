@@ -110,6 +110,7 @@ import {
 } from "../lib/workout/routineCloner";
 import { kgToLb } from "../lib/profile";
 import { getNextSupersetTargetIndex, getSupersetInfo } from "../lib/workout/supersetUtils";
+import { computeDetrainingPlan } from "../lib/workout/detrainingScale";
 import type { SupersetInfo } from "../lib/workout/supersetUtils";
 import { SupersetBadge } from "./workout/SupersetBadge";
 import { WorkoutPreStartView } from "./workout/WorkoutPreStartView";
@@ -531,6 +532,7 @@ export function ActiveWorkout({
   const { profile } = useProfile(userId);
   const { todayCheckin, logCheckin } = useBodyMetrics(userId);
   const [checkinDismissed, setCheckinDismissed] = useState(false);
+  const [detrainingDismissed, setDetrainingDismissed] = useState(false);
   const [doubleProgressionTargetReps] = useState<{ min: number; max: number }>({ min: 8, max: 12 });
   const [plateCalc, setPlateCalc] = useState<{
     open: boolean;
@@ -1179,12 +1181,32 @@ export function ActiveWorkout({
         ? configuredRest
         : Math.max(configuredRest, adaptiveFloor);
     setRestPreset(restSeconds);
-    startRest(restSeconds, {
-      exerciseKey: itemKey,
-      exerciseName: item ? cleanExerciseName(getExerciseDisplayName(item.exercise)) : undefined,
-      smartRecommendation: smartRest,
-    });
-    advanceToSupersetPartner(itemKey);
+
+    const completedItemIdx = items.findIndex((i) => i.key === itemKey);
+    const completedSuperset =
+      completedItemIdx >= 0 ? getSupersetInfo(items, completedItemIdx) : null;
+    const partnerIdx =
+      completedItemIdx >= 0 ? getNextSupersetTargetIndex(items, completedItemIdx) : null;
+    const isMidSupersetTransition =
+      Boolean(completedSuperset && !completedSuperset.isLast && partnerIdx !== null);
+
+    if (isMidSupersetTransition && completedSuperset) {
+      advanceToSupersetPartner(itemKey);
+      const nextPartner = items[partnerIdx!];
+      const nextName = nextPartner
+        ? cleanExerciseName(getExerciseDisplayName(nextPartner.exercise))
+        : "siguiente estación";
+      setNotice(
+        `${completedSuperset.label} · Sin descanso, pasa a ${nextName}.`,
+      );
+    } else {
+      startRest(restSeconds, {
+        exerciseKey: itemKey,
+        exerciseName: item ? cleanExerciseName(getExerciseDisplayName(item.exercise)) : undefined,
+        smartRecommendation: smartRest,
+      });
+      advanceToSupersetPartner(itemKey);
+    }
     /*
      * Auto-advance: the last set of an exercise is the athlete's cue to move
      * on. The rotation above already handles supersets, where the next stop is
@@ -1825,6 +1847,85 @@ export function ActiveWorkout({
             onGear={() => setGearOpen(true)}
             onTerminate={finish}
           />
+
+          {(() => {
+            const detraining = computeDetrainingPlan(
+              Object.values(performance).map((p) => p.lastPerformedAt),
+            );
+            if (!detraining.active || detrainingDismissed) return null;
+            return (
+              <div className="mx-auto w-full min-w-0 max-w-md px-4 pt-2.5">
+                <div
+                  role="region"
+                  aria-label="Modo Regreso Inteligente"
+                  className="flex flex-col gap-2 rounded-2xl border p-3"
+                  style={{
+                    backgroundColor: SURFACE.l1,
+                    borderColor: STATUS.warning.border,
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="m-0 text-xs font-bold" style={{ color: STATUS.warning.text }}>
+                        {detraining.title}
+                      </p>
+                      <p className="mt-0.5 mb-0 text-xs" style={{ color: TEXT.secondary }}>
+                        {detraining.subtitle}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDetrainingDismissed(true)}
+                      aria-label="Omitir Modo Regreso"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border"
+                      style={{
+                        borderColor: GLASS.border,
+                        backgroundColor: SURFACE.l2,
+                        color: TEXT.tertiary,
+                      }}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const barKg =
+                        gym.barType === "custom" ? gym.customBarKg : BAR_WEIGHTS[gym.barType];
+                      setItems((prev) =>
+                        prev.map((item) => ({
+                          ...item,
+                          sets: item.sets.map((s) => {
+                            if (s.completed || s.kind === "warmup") return s;
+                            const w = toNumber(s.weight);
+                            if (w == null || w <= 0) return s;
+                            const target = w * detraining.loadFactor;
+                            const scaled = nearestLoadable(target, barKg, gym.inventory);
+                            return {
+                              ...s,
+                              weight: String(scaled > 0 ? scaled : Math.round(target * 2) / 2),
+                            };
+                          }),
+                        })),
+                      );
+                      setDetrainingDismissed(true);
+                      setNotice(
+                        `Modo Regreso aplicado (−${detraining.reductionPercent}% carga solo hoy; tu rutina base sigue intacta).`,
+                      );
+                    }}
+                    className="h-11 w-full rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                    style={{
+                      backgroundColor: STATUS.warning.muted,
+                      borderColor: STATUS.warning.border,
+                      color: STATUS.warning.text,
+                    }}
+                  >
+                    Activar Modo Regreso (−{detraining.reductionPercent}% hoy)
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {!todayCheckin && !checkinDismissed && (
             <div style={{ padding: `${SPACE.sm}px ${SPACE.md}px 0` }}>
@@ -2635,29 +2736,47 @@ export function ActiveWorkout({
               />
             </Suspense>
           )}
-          {edgePoseOpen && (
-            <Suspense fallback={null}>
-              <LazyEdgePoseCoachSheet
-                isOpen={edgePoseOpen}
-                exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
-                onClose={() => setEdgePoseOpen(false)}
-                onApplyReps={(detectedReps) => {
-                  const targetIdx = Math.max(
-                    0,
-                    selected.sets.findIndex((s) => !s.completed),
-                  );
-                  const existing = selected.sets[targetIdx];
-                  if (existing) {
-                    updateSet(selected.key, targetIdx, {
-                      ...existing,
-                      reps: String(detectedReps),
-                    });
-                    setNotice(`Aplicadas ${detectedReps} reps detectadas en Serie ${targetIdx + 1}.`);
-                  }
-                }}
-              />
-            </Suspense>
-          )}
+          {edgePoseOpen && (() => {
+            const pendingIdx = selected.sets.findIndex((s) => !s.completed);
+            return (
+              <Suspense fallback={null}>
+                <LazyEdgePoseCoachSheet
+                  isOpen={edgePoseOpen}
+                  exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
+                  movementPattern={smartExercise?.movement_pattern ?? null}
+                  activeSetNumber={pendingIdx >= 0 ? pendingIdx + 1 : selected.sets.length + 1}
+                  onClose={() => setEdgePoseOpen(false)}
+                  onApplyReps={(detectedReps) => {
+                    if (pendingIdx >= 0) {
+                      const existing = selected.sets[pendingIdx];
+                      updateSet(selected.key, pendingIdx, {
+                        ...existing,
+                        reps: String(detectedReps),
+                      });
+                      setNotice(`Aplicadas ${detectedReps} reps válidas en Serie ${pendingIdx + 1}.`);
+                    } else {
+                      const lastSet = selected.sets[selected.sets.length - 1];
+                      setItems((prev) =>
+                        prev.map((item) => {
+                          if (item.key !== selected.key) return item;
+                          const nextSet = newSessionSet(
+                            {
+                              weight: lastSet?.weight ?? "",
+                              reps: String(detectedReps),
+                              kind: "normal",
+                            },
+                            item.sets.length,
+                          );
+                          return { ...item, sets: [...item.sets, nextSet] };
+                        }),
+                      );
+                      setNotice(`Agregada Serie ${selected.sets.length + 1} con ${detectedReps} reps válidas.`);
+                    }
+                  }}
+                />
+              </Suspense>
+            );
+          })()}
         </>
       )}
 

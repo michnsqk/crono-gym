@@ -418,11 +418,11 @@ export function ExerciseStage({
           <span className="font-mono tabular-nums">{formatClock(restSeconds)}</span>
         </PrimaryDockButton>
         <PrimaryDockButton
-          label="Notas"
+          label="Avance"
           onClick={onAdvance ?? (() => {})}
           icon={<FileText size={14} strokeWidth={2} aria-hidden="true" />}
         >
-          Notas
+          Avance
         </PrimaryDockButton>
         <button
           type="button"
