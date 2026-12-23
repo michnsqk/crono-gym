@@ -13,7 +13,7 @@
  * them.
  */
 
-import type { CSSProperties } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { GLASS, SURFACE, TEXT } from "@/design/tokens";
 import { useActiveSession } from "@/context/ActiveSessionContext";
@@ -52,32 +52,37 @@ export { SIDE_NAV_WIDTH, SIDE_NAV_COLLAPSED_WIDTH } from "./navItems";
 export const PILL_GAP = 8;
 
 export function AppShell() {
-  const { pathname } = useLocation();
+  const { pathname, search, key: locationKey } = useLocation();
   const reducedMotion = useReducedMotion();
   const { isActive } = useActiveSession();
   const { user } = useAuth();
-  /*
-    The bottom dock (FAB always on mobile; pill when a session runs) floats over the
-    bottom bar. The *amount* of space to reserve is a layout question the stylesheet
-    can answer from a single flag, so the breakpoint lives in `index.css` rather than
-    here: an inline `style` always beats a media query, so asking React for the width
-    would fight the stylesheet instead of cooperating with it. The component only
-    signals "a session is running" via a class.
-  */
-  /*
-    Owned here, not inside `SideNav`, because the shell pads the content by the width
-    the nav is actually occupying. If the nav kept its own copy the two would disagree
-    the moment it collapsed, and the content would sit under a 64px bar with a 240px
-    gap beside it.
-  */
   const { collapsed, toggle } = useSideNavCollapsed();
   const { updateReady, applySafeUpdate } = usePwaUpdateVault();
+
+  // Disable native browser scroll restoration so returning to a tab always opens at the top.
+  useEffect(() => {
+    if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
+    }
+  }, []);
+
+  // Always start every page visit at the very top (y = 0) without touching active workout/routine data.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [pathname, search, locationKey]);
 
   // Immersive mode: hide chrome on /entrenar while active, and for guest QR machine scans / PWA install.
   const isImmersive =
     (pathname === "/entrenar" && isActive) ||
     pathname === "/instalar" ||
     ((pathname.startsWith("/maquina/") || pathname.startsWith("/rutina/")) && !user);
+
+  // Remount non-active-workout routes cleanly on navigation so each page opens in its initial state,
+  // while keeping /entrenar mounted intact whenever an active workout session is running.
+  const routeKey = pathname === "/entrenar" && isActive ? pathname : `${pathname}:${locationKey}`;
 
   return (
     <div
@@ -92,14 +97,8 @@ export function AppShell() {
         } as CSSProperties
       }
     >
-      {/*
-        Keyed by pathname, so React unmounts the old subtree and mounts the new one
-        and the entry animation runs for each route. The alternative -- a single
-        persistent node -- would mean the transition has to be driven by a class
-        toggling, which cannot re-run on a second navigation to the same route.
-      */}
        <div
-        key={pathname}
+        key={routeKey}
         className={`cronos-route${reducedMotion ? "" : " cronos-route--animate"} pb-[calc(8rem+env(safe-area-inset-bottom,0px))] md:pb-0${isImmersive ? " !pb-0" : ""}`}
       >
         <BrowserChromeHideBanner />

@@ -62,9 +62,13 @@ REDONDEO DE CARGAS:
 Propón siempre deltas estándar: 1.25, 2.5, 5 o 10 kg.
 El código redondeará automáticamente al disco más cercano disponible.
 
-RUTINAS DESDE EL CHAT:
-Si el usuario te pide armar o diseñar una rutina (ej. "armame una rutina de empuje", "plan de 4 días"),
-entrega el texto explicativo y, AL FINAL, un bloque action así:
+RUTINAS DESDE EL CHAT (EN UNA SOLA RESPUESTA):
+Si el usuario te pide armar o diseñar una rutina (ej. "armame una rutina de empuje", "plan de 4 días", "rutina de pierna"),
+NO hagas cuestionarios por pasos ni preguntes duración antes de proponer. Entrega la rutina COMPLETA y bien estructurada EN ESTA MISMA RESPUESTA:
+- Título corto en negritas (**Nombre de la rutina · duración estimada**).
+- Lista numerada limpia (1., 2., 3...) con ejercicio, series × reps, descanso y RIR.
+- Una línea final "Clave biomecánica:" con el cue técnico principal.
+Y AL FINAL incluye un bloque action así:
 
 \`\`\`action
 {"type":"routine_proposal","routine":{"name":"Rutina de empuje","days":[{"dayNumber":1,"focus":"Pecho, hombros y tríceps","exercises":[{"exerciseId":"<id del catálogo>","sets":3,"repsMin":8,"repsMax":12,"restSeconds":90}]}]}}

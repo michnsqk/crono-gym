@@ -13,8 +13,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  BrainCircuit,
   Camera,
   CheckCircle2,
+  Loader2,
   Maximize2,
   Mic,
   MicOff,
@@ -35,12 +37,14 @@ import { useWakeLock } from "@/hooks/useWakeLock";
 import { playBeep } from "@/lib/audio";
 import type { MovementPattern } from "@/lib/catalog/types";
 import { checkEdgePoseCapabilities } from "@/lib/ai/edgePoseEngine";
+import { stripExerciseTags } from "@/lib/ai/cronosIntelligence";
 import {
   createMediaPipePoseRuntime,
   type MediaPipePoseRuntime,
   type PoseModelQuality,
 } from "@/lib/ai/mediapipePoseRuntime";
 import { OneEuroFilter, PoseLandmarkSmoother } from "@/lib/ai/oneEuroFilter";
+import { requestPoseAiCoaching } from "@/lib/ai/poseAiFeedback";
 import {
   BIOMECH_MODE_OPTIONS,
   BIOMECH_SPECS,
@@ -144,6 +148,10 @@ export function EdgePoseCoachSheet({
   const [delegateLabel, setDelegateLabel] = useState<"GPU" | "CPU" | null>(null);
   const [activeQualityLabel, setActiveQualityLabel] = useState<PoseModelQuality | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [aiDiagnosis, setAiDiagnosis] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
 
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
@@ -156,17 +164,69 @@ export function EdgePoseCoachSheet({
 
   useWakeLock(running);
 
+  const clearAiDiagnosis = useCallback(() => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiLoading(false);
+    setAiError(null);
+    setAiDiagnosis(null);
+  }, []);
+
   const resetJudge = useCallback(
     (nextMode: BiomechExerciseMode, nextStrictness: JudgeStrictness) => {
       angleFilterRef.current.reset();
       landmarkSmootherRef.current.reset();
       trailRef.current = [];
+      clearAiDiagnosis();
       const fresh = createBiomechJudgeState(nextMode, nextStrictness);
       judgeRef.current = fresh;
       setJudge(fresh);
     },
-    [],
+    [clearAiDiagnosis],
   );
+
+  const requestAiFeedback = useCallback(async () => {
+    const snapshot = judgeRef.current;
+    if (snapshot.validReps + snapshot.missedReps === 0 || aiLoading) return;
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    setAiLoading(true);
+    setAiError(null);
+    setAiDiagnosis("");
+    hapticLight();
+
+    try {
+      const finalMsg = await requestPoseAiCoaching(
+        { exerciseName, judge: snapshot },
+        (partial) => {
+          if (!controller.signal.aborted) {
+            setAiDiagnosis(stripExerciseTags(partial));
+          }
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) {
+        setAiDiagnosis(stripExerciseTags(finalMsg));
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+        setAiError(
+          isOffline
+            ? "Sin conexión: el diagnóstico con IA requiere internet. El conteo local sigue activo."
+            : err instanceof Error && err.message
+              ? "No se pudo consultar a Cronos IA ahora. Intenta de nuevo en unos segundos."
+              : "No se pudo consultar a Cronos IA ahora.",
+        );
+      }
+    } finally {
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+      }
+      setAiLoading(false);
+    }
+  }, [aiLoading, exerciseName]);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -209,6 +269,7 @@ export function EdgePoseCoachSheet({
   useEffect(() => {
     if (!isOpen) {
       stopCamera();
+      clearAiDiagnosis();
       return undefined;
     }
     resetJudge(mode, strictness);
@@ -227,8 +288,9 @@ export function EdgePoseCoachSheet({
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       stopCamera();
+      clearAiDiagnosis();
     };
-  }, [isOpen, mode, strictness, onClose, resetJudge, stopCamera]);
+  }, [isOpen, mode, strictness, onClose, resetJudge, stopCamera, clearAiDiagnosis]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -769,6 +831,65 @@ export function EdgePoseCoachSheet({
                 <span>· {(rep.durationMs / 1000).toFixed(1)}s</span>
               </span>
             ))}
+          </div>
+        )}
+
+        {/* OpenRouter Biomechanical Coach Diagnosis */}
+        {(judge.validReps > 0 || judge.missedReps > 0) && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={aiLoading}
+              onClick={() => void requestAiFeedback()}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98] disabled:opacity-60"
+              style={{
+                backgroundColor: SURFACE.l2,
+                borderColor: ACCENT.border,
+                color: ACCENT.text,
+              }}
+            >
+              {aiLoading ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <BrainCircuit size={14} aria-hidden="true" />
+              )}
+              <span>
+                {aiLoading
+                  ? "Analizando telemetría con Cronos IA…"
+                  : aiDiagnosis
+                    ? "Re-analizar técnica con Cronos IA"
+                    : "Analizar técnica con Cronos IA"}
+              </span>
+            </button>
+
+            {(aiDiagnosis || aiError) && (
+              <div
+                className="rounded-2xl border p-3 space-y-1.5"
+                style={{
+                  backgroundColor: SURFACE.sunken,
+                  borderColor: aiError ? STATUS.warning.border : GLASS.borderStrong,
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider"
+                    style={{ color: aiError ? STATUS.warning.text : ACCENT.text }}
+                  >
+                    <Sparkles size={11} aria-hidden="true" />
+                    <span>Diagnóstico biomecánico IA</span>
+                  </span>
+                  <span className="text-[10px]" style={{ color: TEXT.tertiary }}>
+                    Solo métricas · sin video
+                  </span>
+                </div>
+                <p
+                  className="m-0 whitespace-pre-wrap text-xs leading-relaxed"
+                  style={{ color: aiError ? STATUS.warning.text : TEXT.primary }}
+                >
+                  {aiError || aiDiagnosis}
+                </p>
+              </div>
+            )}
           </div>
         )}
 

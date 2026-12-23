@@ -165,10 +165,9 @@ export function CoachChat({
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-  const [builderFocus, setBuilderFocus] = useState<RoutineFocusId | null>(null);
-  const [builderStepByMsgId, setBuilderStepByMsgId] = useState<
-    Record<string, "choose_focus" | "choose_duration">
-  >({});
+  const [showRoutineStudio, setShowRoutineStudio] = useState(false);
+  const [studioFocus, setStudioFocus] = useState<RoutineFocusId>("push");
+  const [studioDuration, setStudioDuration] = useState<RoutineDurationStyleId>("60_optimal");
   const [guidedRoutinesByMsgId, setGuidedRoutinesByMsgId] = useState<
     Record<string, GuidedRoutineResult>
   >({});
@@ -372,12 +371,12 @@ export function CoachChat({
       const assistantId = crypto.randomUUID();
       const jointText =
         generated.jointNotes.length > 0
-          ? ` He adaptado la selección cuidando tus molestias (${generated.jointNotes.join(", ")}).`
+          ? ` Adaptada cuidando tus molestias (${generated.jointNotes.join(", ")}).`
           : "";
       const assistantMsg: ChatMessage = {
         id: assistantId,
         role: "assistant",
-        content: `Listo. Diseñé **${generated.name}** con ${generated.exercises.length} ejercicios del catálogo Cronos Gym (${generated.styleLabel}).${jointText}\n\n1. Revisa los GIFs y presiona "Cambiar" si quieres rotar algún ejercicio.\n2. Guárdala directo en "Mis Rutinas" o inicia el entreno ahora mismo.\n\nClave biomecánica: respeta los descansos prescritos y controla 2 a 3 segundos la fase excéntrica en los compuestos.`,
+        content: `**${generated.name}** · ${generated.exercises.length} ejercicios (${generated.styleLabel}).${jointText}\n\n1. Revisa los ejercicios y toca **Cambiar** si deseas rotar alguno.\n2. Toca **Guardar en Mis Rutinas** o inicia con **Entrenar ahora**.\n\nClave biomecánica: respeta los descansos prescritos y controla 2 a 3 segundos la fase excéntrica en los compuestos.`,
         timestamp: Date.now(),
         isStreaming: false,
       };
@@ -402,71 +401,18 @@ export function CoachChat({
     [catalog, persist, userId],
   );
 
-  const startGuidedRoutineWizard = useCallback(
-    (userText?: string) => {
-      const assistantId = crypto.randomUUID();
-      const userMsg: ChatMessage | null = userText
-        ? {
-            id: crypto.randomUUID(),
-            role: "user",
-            content: userText,
-            timestamp: Date.now(),
-          }
-        : null;
-      const promptMsg: ChatMessage = {
-        id: assistantId,
-        role: "assistant",
-        content:
-          "Paso 1 de 3 · ¿Qué enfoque o grupos musculares quieres entrenar hoy? Elige una opción con un toque:",
-        timestamp: Date.now(),
-        isStreaming: false,
-      };
-      setBuilderFocus(null);
-      setBuilderStepByMsgId((prev) => ({ ...prev, [assistantId]: "choose_focus" }));
-      setMessages((prev) => {
-        const next = userMsg ? [...prev, userMsg, promptMsg] : [...prev, promptMsg];
-        persist(next);
-        return next;
-      });
-    },
-    [persist],
-  );
-
-  const handleSelectBuilderFocus = useCallback(
-    (focusId: RoutineFocusId, label: string) => {
-      const assistantId = crypto.randomUUID();
-      setBuilderFocus(focusId);
-      setBuilderStepByMsgId((prev) => ({ ...prev, [assistantId]: "choose_duration" }));
-      const userMsg: ChatMessage = {
-        id: crypto.randomUUID(),
-        role: "user",
-        content: label,
-        timestamp: Date.now(),
-      };
-      const step2Msg: ChatMessage = {
-        id: assistantId,
-        role: "assistant",
-        content:
-          "Paso 2 de 3 · Perfecto. Ya tomé en cuenta tu Ficha 360° (peso, nivel y cuidado articular). ¿Qué duración y estilo prefieres?",
-        timestamp: Date.now(),
-        isStreaming: false,
-      };
-      setMessages((prev) => {
-        const next = [...prev, userMsg, step2Msg];
-        persist(next);
-        return next;
-      });
-    },
-    [persist],
-  );
-
-  const handleSelectBuilderDuration = useCallback(
-    (durationStyle: RoutineDurationStyleId, label: string, explicitFocus?: RoutineFocusId) => {
-      const focus = explicitFocus ?? builderFocus ?? "push";
-      appendRoutineBuilderResult(focus, durationStyle, label);
-    },
-    [appendRoutineBuilderResult, builderFocus],
-  );
+  const handleGenerateFromStudio = useCallback(() => {
+    const focusLabel =
+      ROUTINE_FOCUS_OPTIONS.find((f) => f.id === studioFocus)?.label ?? studioFocus;
+    const durationLabel =
+      ROUTINE_DURATION_OPTIONS.find((d) => d.id === studioDuration)?.label ?? studioDuration;
+    setShowRoutineStudio(false);
+    appendRoutineBuilderResult(
+      studioFocus,
+      studioDuration,
+      `Crear rutina: ${focusLabel} · ${durationLabel}`,
+    );
+  }, [appendRoutineBuilderResult, studioDuration, studioFocus]);
 
   const handleStartGeneratedRoutine = useCallback(
     (routine: GuidedRoutineResult) => {
@@ -516,36 +462,17 @@ export function CoachChat({
       const intent = detectRoutineIntent(trimmed);
       if (intent.isRoutineRequest) {
         setDraft("");
-        if (intent.focus && intent.durationStyle) {
-          appendRoutineBuilderResult(intent.focus, intent.durationStyle, trimmed);
-          return;
-        }
         if (intent.focus) {
-          const assistantId = crypto.randomUUID();
-          setBuilderFocus(intent.focus);
-          setBuilderStepByMsgId((prev) => ({ ...prev, [assistantId]: "choose_duration" }));
-          const userMsg: ChatMessage = {
-            id: crypto.randomUUID(),
-            role: "user",
-            content: trimmed,
-            timestamp: Date.now(),
-          };
-          const step2Msg: ChatMessage = {
-            id: assistantId,
-            role: "assistant",
-            content:
-              "Paso 2 de 3 · Perfecto. Ya consideré tu Ficha 360°. ¿Qué duración y estilo prefieres para esta rutina?",
-            timestamp: Date.now(),
-            isStreaming: false,
-          };
-          setMessages((prev) => {
-            const next = [...prev, userMsg, step2Msg];
-            persist(next);
-            return next;
-          });
+          setShowRoutineStudio(false);
+          appendRoutineBuilderResult(
+            intent.focus,
+            intent.durationStyle ?? studioDuration,
+            trimmed,
+          );
           return;
         }
-        startGuidedRoutineWizard(trimmed);
+        // Generic routine request without muscle focus: open the compact 1-screen studio instead of multi-step chat messages
+        setShowRoutineStudio(true);
         return;
       }
 
@@ -645,7 +572,7 @@ export function CoachChat({
           setBusy(false);
         });
     },
-    [assistantContext, busy, messages, persist],
+    [appendRoutineBuilderResult, assistantContext, busy, messages, online, persist, studioDuration],
   );
 
   const handleToolCalls = (toolCalls: ToolCall[]) => {
@@ -709,7 +636,7 @@ export function CoachChat({
         zIndex: 1000,
         display: "flex",
         flexDirection: "column",
-        backgroundColor: "#000000",
+        backgroundColor: SURFACE.base,
         color: TEXT.primary,
       }
     : {
@@ -721,7 +648,7 @@ export function CoachChat({
     alignItems: "center",
     justifyContent: "space-between",
     padding: `${SPACE.lg} ${SPACE.xl}`,
-    borderBottom: fullScreen ? `1px solid ${TEXT.tertiary}22` : undefined,
+    borderBottom: fullScreen ? `1px solid ${GLASS.border}` : undefined,
     minHeight: fullScreen ? 60 : undefined,
   };
 
@@ -751,7 +678,7 @@ export function CoachChat({
     width: 40,
     height: 40,
     borderRadius: RADIUS.control,
-    border: `1px solid ${TEXT.tertiary}33`,
+    border: `1px solid ${GLASS.border}`,
     backgroundColor: SCRIM.recessed,
     color: TEXT.primary,
     cursor: "pointer",
@@ -785,8 +712,8 @@ export function CoachChat({
     minHeight: MOTION.minTouchTarget,
     padding: `${SPACE.xs} ${SPACE.md}`,
     borderRadius: RADIUS.pill,
-    border: "1px solid rgba(39,39,42,0.5)",
-    backgroundColor: "rgba(24,24,27,0.8)",
+    border: `1px solid ${GLASS.border}`,
+    backgroundColor: SURFACE.l1,
     color: TEXT.secondary,
     fontSize: TYPE.caption.size,
     fontWeight: TYPE.subhead.weight,
@@ -799,10 +726,10 @@ export function CoachChat({
 
   const inputAreaStyle: React.CSSProperties = {
     padding: `${SPACE.lg} ${SPACE.xl}`,
-    borderTop: "1px solid rgba(255,255,255,0.04)",
-    backgroundColor: "rgba(0,0,0,0.6)",
-    backdropFilter: "blur(20px)",
-    WebkitBackdropFilter: "blur(20px)",
+    borderTop: `1px solid ${GLASS.border}`,
+    backgroundColor: SCRIM.recessed,
+    backdropFilter: GLASS.blurPlain20,
+    WebkitBackdropFilter: GLASS.blurPlain20,
   };
 
   // --------------------------------------------------------------- historial
@@ -1051,9 +978,6 @@ export function CoachChat({
                   recommended={recommended}
                   feedback={feedbackByMsgId[message.id] ?? null}
                   onFeedback={(vote) => handleFeedback(message.id, vote)}
-                  builderStep={builderStepByMsgId[message.id] ?? null}
-                  onSelectFocus={handleSelectBuilderFocus}
-                  onSelectDuration={handleSelectBuilderDuration}
                   guidedRoutine={guidedRoutinesByMsgId[message.id] ?? null}
                   onRenameGuidedRoutine={(nextName) => {
                     setGuidedRoutinesByMsgId((prev) => {
@@ -1123,25 +1047,128 @@ export function CoachChat({
         </div>
       )}
 
+      {/* Single-block Inline Routine Studio (replaces multi-step chat cascade) */}
+      {showRoutineStudio && (
+        <div
+          role="region"
+          aria-label="Generador rápido de rutina en un solo paso"
+          className="mx-4 mb-2.5 rounded-3xl border p-3.5 space-y-3"
+          style={{
+            backgroundColor: SOLID.card,
+            borderColor: GLASS.borderStrong,
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Sparkles size={14} style={{ color: ACCENT.base, flexShrink: 0 }} aria-hidden="true" />
+              <span className="text-xs font-bold truncate" style={{ color: TEXT.primary }}>
+                Crear rutina en 1 toque
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRoutineStudio(false)}
+              aria-label="Cerrar generador de rutina"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
+              style={{
+                backgroundColor: SURFACE.l2,
+                color: TEXT.secondary,
+              }}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="m-0 text-[11px] font-semibold uppercase tracking-wider" style={{ color: TEXT.tertiary }}>
+              Enfoque muscular
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {ROUTINE_FOCUS_OPTIONS.map((opt) => {
+                const selected = studioFocus === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setStudioFocus(opt.id)}
+                    className="rounded-full px-3 py-1.5 text-xs font-medium text-left"
+                    style={{
+                      backgroundColor: selected ? ACCENT.subtle : SURFACE.l1,
+                      border: `1px solid ${selected ? ACCENT.border : GLASS.border}`,
+                      color: selected ? ACCENT.text : TEXT.primary,
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="m-0 text-[11px] font-semibold uppercase tracking-wider" style={{ color: TEXT.tertiary }}>
+              Duración y estilo
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {ROUTINE_DURATION_OPTIONS.map((opt) => {
+                const selected = studioDuration === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setStudioDuration(opt.id)}
+                    className="rounded-full px-3 py-1.5 text-xs font-medium text-left"
+                    style={{
+                      backgroundColor: selected ? ACCENT.subtle : SURFACE.l1,
+                      border: `1px solid ${selected ? ACCENT.border : GLASS.border}`,
+                      color: selected ? ACCENT.text : TEXT.secondary,
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGenerateFromStudio}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl text-xs font-bold"
+            style={{
+              backgroundColor: ACCENT.base,
+              color: TEXT.onAccent,
+            }}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>Generar rutina ahora</span>
+          </button>
+        </div>
+      )}
+
       <div style={chipsStyle}>
         <button
           type="button"
           disabled={!online}
-          onClick={() => startGuidedRoutineWizard("Crear rutina paso a paso")}
-          aria-label="Crear rutina paso a paso"
+          aria-expanded={showRoutineStudio}
+          onClick={() => setShowRoutineStudio((prev) => !prev)}
+          aria-label="Crear rutina"
           style={{
             ...chipStyle(),
             borderColor: ACCENT.border,
-            backgroundColor: ACCENT.subtle,
-            color: ACCENT.text,
+            backgroundColor: showRoutineStudio ? ACCENT.base : ACCENT.subtle,
+            color: showRoutineStudio ? TEXT.onAccent : ACCENT.text,
             fontWeight: 600,
             opacity: online ? 1 : 0.5,
           }}
         >
           <Layers size={13} aria-hidden="true" />
-          <span>Crear rutina paso a paso</span>
+          <span>{showRoutineStudio ? "Ocultar generador" : "Crear rutina"}</span>
         </button>
         {[
+          "Rutina de pierna 60 min",
           "¿Cómo uso esta máquina?",
           "Dame una variante para pecho",
           "¿Qué me toca hoy?",
@@ -1151,7 +1178,7 @@ export function CoachChat({
             key={suggestion}
             type="button"
             disabled={!online}
-            className="bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800/50 active:scale-95 transition-transform disabled:opacity-50"
+            className="active:scale-95 disabled:opacity-50"
             onClick={() => {
               setDraft(suggestion);
               send(suggestion);
@@ -1257,8 +1284,8 @@ export function CoachChat({
             marginTop: SPACE.md,
             padding: "9px 12px",
             borderRadius: RADIUS.control,
-            border: `1px solid #f871712e`,
-            backgroundColor: "#f8717112",
+            border: `1px solid ${STATUS.error.border}`,
+            backgroundColor: STATUS.error.muted,
             fontSize: TYPE.caption.size,
             color: TEXT.primary,
           }}
@@ -1292,6 +1319,156 @@ export function CoachChat({
   );
 }
 
+// --------------------------------------------------------------- structured text
+
+function renderInlineBold(text: string): React.ReactNode {
+  if (!text.includes("**")) return text;
+  const segments = text.split(/(\*\*[^*]+\*\*)/g);
+  return segments.map((seg, i) => {
+    if (seg.startsWith("**") && seg.endsWith("**") && seg.length > 4) {
+      return (
+        <strong key={i} style={{ color: TEXT.primary, fontWeight: 600 }}>
+          {seg.slice(2, -2)}
+        </strong>
+      );
+    }
+    return seg;
+  });
+}
+
+function StructuredMessageBody({
+  text,
+  isStreaming,
+}: {
+  text: string;
+  isStreaming?: boolean;
+}) {
+  const lines = text.split("\n");
+  const hasStructure =
+    lines.length > 1 ||
+    text.includes("**") ||
+    /^\s*(\d+\.|[-•*])\s+/.test(text) ||
+    /clave biomec[aá]nica:/i.test(text);
+
+  const caret = isStreaming ? (
+    <span
+      aria-hidden="true"
+      className="cronos-chat--caret"
+      style={{
+        display: "inline-block",
+        width: 6,
+        height: 13,
+        marginLeft: 2,
+        verticalAlign: "-2px",
+        backgroundColor: ACCENT.text,
+        animation: `cronos-caret ${MOTION.loop.caret} steps(2, start) infinite`,
+      }}
+    />
+  ) : null;
+
+  if (!hasStructure) {
+    return (
+      <p style={{ margin: 0, fontSize: TYPE.subhead.size, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+        {text}
+        {caret}
+      </p>
+    );
+  }
+
+  const nonEmptyLines = lines.map((l) => l.trimEnd());
+  let lastNonEmptyIdx = -1;
+  for (let i = nonEmptyLines.length - 1; i >= 0; i -= 1) {
+    if (nonEmptyLines[i].trim() !== "") {
+      lastNonEmptyIdx = i;
+      break;
+    }
+  }
+
+  return (
+    <div className="space-y-2" style={{ fontSize: TYPE.subhead.size, lineHeight: 1.55 }}>
+      {nonEmptyLines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) return null;
+        const isLast = idx === lastNonEmptyIdx;
+
+        // Highlight "Clave biomecánica:" callout box
+        const biomechMatch = /^clave biomec[aá]nica:\s*(.*)$/i.exec(line);
+        if (biomechMatch) {
+          return (
+            <div
+              key={idx}
+              className="rounded-xl px-3 py-2"
+              style={{
+                backgroundColor: SURFACE.sunken,
+                borderLeft: `2px solid ${ACCENT.base}`,
+              }}
+            >
+              <span
+                className="block text-[10px] font-bold uppercase tracking-wider mb-0.5"
+                style={{ color: ACCENT.text }}
+              >
+                Clave biomecánica
+              </span>
+              <span style={{ color: TEXT.primary }}>
+                {renderInlineBold(biomechMatch[1])}
+                {isLast ? caret : null}
+              </span>
+            </div>
+          );
+        }
+
+        // Numbered item ("1. ...")
+        const numMatch = /^(\d+)\.\s+(.*)$/.exec(line);
+        if (numMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2">
+              <span
+                className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold tabular-nums"
+                style={{
+                  backgroundColor: ACCENT.subtle,
+                  color: ACCENT.text,
+                }}
+              >
+                {numMatch[1]}
+              </span>
+              <p className="m-0 flex-1" style={{ color: TEXT.primary }}>
+                {renderInlineBold(numMatch[2])}
+                {isLast ? caret : null}
+              </p>
+            </div>
+          );
+        }
+
+        // Bullet item ("- ..." / "• ...")
+        const bulletMatch = /^[-•*]\s+(.*)$/.exec(line);
+        if (bulletMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span
+                aria-hidden="true"
+                className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: ACCENT.base }}
+              />
+              <p className="m-0 flex-1" style={{ color: TEXT.primary }}>
+                {renderInlineBold(bulletMatch[1])}
+                {isLast ? caret : null}
+              </p>
+            </div>
+          );
+        }
+
+        // Regular paragraph
+        return (
+          <p key={idx} className="m-0" style={{ color: TEXT.primary }}>
+            {renderInlineBold(line)}
+            {isLast ? caret : null}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 // --------------------------------------------------------------- bubble
 
 function Bubble({
@@ -1299,9 +1476,6 @@ function Bubble({
   recommended = [],
   feedback = null,
   onFeedback,
-  builderStep = null,
-  onSelectFocus,
-  onSelectDuration,
   guidedRoutine = null,
   onRenameGuidedRoutine,
   onSwapGuidedExercise,
@@ -1313,9 +1487,6 @@ function Bubble({
   recommended?: ReturnType<typeof resolveRecommendedExercisesFromAIResponse>;
   feedback?: "up" | "down" | null;
   onFeedback?: (vote: "up" | "down") => void;
-  builderStep?: "choose_focus" | "choose_duration" | null;
-  onSelectFocus?: (focusId: RoutineFocusId, label: string) => void;
-  onSelectDuration?: (durationStyle: RoutineDurationStyleId, label: string) => void;
   guidedRoutine?: GuidedRoutineResult | null;
   onRenameGuidedRoutine?: (nextName: string) => void;
   onSwapGuidedExercise?: (index: number) => void;
@@ -1390,64 +1561,7 @@ function Bubble({
           color: TEXT.primary,
         }}
       >
-        <p style={{ margin: 0, fontSize: TYPE.subhead.size, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
-          {displayText}
-          {message.isStreaming && (
-            <span
-              aria-hidden="true"
-              className="cronos-chat--caret"
-              style={{
-                display: "inline-block",
-                width: 6,
-                height: 13,
-                marginLeft: 2,
-                verticalAlign: "-2px",
-                backgroundColor: ACCENT.text,
-                animation: `cronos-caret ${MOTION.loop.caret} steps(2, start) infinite`,
-              }}
-            />
-          )}
-        </p>
-
-        {builderStep === "choose_focus" && onSelectFocus ? (
-          <div className="flex flex-wrap gap-1.5 mt-3">
-            {ROUTINE_FOCUS_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onSelectFocus(opt.id, opt.label)}
-                className="px-3 py-2 rounded-full text-xs font-medium text-left"
-                style={{
-                  backgroundColor: SOLID.card,
-                  color: TEXT.primary,
-                  border: `1px solid ${GLASS.borderStrong}`,
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        {builderStep === "choose_duration" && onSelectDuration ? (
-          <div className="flex flex-wrap gap-1.5 mt-3">
-            {ROUTINE_DURATION_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onSelectDuration(opt.id, opt.label)}
-                className="px-3 py-2 rounded-full text-xs font-medium text-left"
-                style={{
-                  backgroundColor: SOLID.card,
-                  color: TEXT.primary,
-                  border: `1px solid ${GLASS.borderStrong}`,
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <StructuredMessageBody text={displayText} isStreaming={message.isStreaming} />
 
         {message.action && message.action.type !== "routine_proposal" && (
           <div
@@ -1599,7 +1713,7 @@ function ProposedRoutineCard({
         padding: "9px 12px",
         borderRadius: RADIUS.control,
         border: `1px solid ${ACCENT.border}`,
-        backgroundColor: `${ACCENT.base}14`,
+        backgroundColor: ACCENT.subtle,
       }}
     >
       <p style={{ margin: 0, fontSize: TYPE.subhead.size, fontWeight: 600, color: ACCENT.text }}>

@@ -639,3 +639,28 @@ describe("accessibility", () => {
     expect(screen.getByLabelText(CHAT_INPUT_PLACEHOLDER)).toBeTruthy();
   });
 });
+
+describe("single-prompt routine builder and structured replies", () => {
+  it("opens the inline 1-step routine studio without pushing step-by-step chat messages", async () => {
+    renderChat();
+    await screen.findByText(T.chatEmpty);
+
+    fireEvent.click(screen.getByRole("button", { name: "Crear rutina" }));
+    expect(screen.getByRole("region", { name: /Generador rápido de rutina/i })).toBeTruthy();
+    expect(screen.queryByText(/Paso 1 de 3/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Generar rutina ahora/i }));
+    expect(await screen.findByText(/RUTINA CRONOS IA/i)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /Generador rápido de rutina/i })).toBeNull();
+  });
+
+  it("generates a complete routine card immediately in 1 shot when focus is named in prompt", async () => {
+    renderChat();
+    await screen.findByText(T.chatEmpty);
+
+    await ask("Armame una rutina de pierna");
+    expect(await screen.findByText(/RUTINA CRONOS IA/i)).toBeTruthy();
+    expect(screen.queryByText(/Paso 2 de 3/i)).toBeNull();
+    expect(screen.getByText(/Clave biomecánica/i)).toBeTruthy();
+  });
+});

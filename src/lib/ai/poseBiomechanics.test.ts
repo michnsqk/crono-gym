@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { OneEuroFilter, PoseLandmarkSmoother } from "./oneEuroFilter";
+import { buildPoseTelemetryPrompt } from "./poseAiFeedback";
 import {
+  BIOMECH_MODE_OPTIONS,
   POSE_IDX,
   angleBetween3DDeg,
   angleBetweenDeg,
@@ -27,6 +29,8 @@ function makePose(overrides: Partial<Record<number, PoseLandmark>> = {}): PoseLa
   base[POSE_IDX.RIGHT_KNEE] = { x: 0.52, y: 0.75, z: 0, visibility: 0.92 };
   base[POSE_IDX.LEFT_ANKLE] = { x: 0.5, y: 0.93, z: 0, visibility: 0.95 };
   base[POSE_IDX.RIGHT_ANKLE] = { x: 0.52, y: 0.93, z: 0, visibility: 0.92 };
+  base[POSE_IDX.LEFT_FOOT_INDEX] = { x: 0.58, y: 0.95, z: 0, visibility: 0.95 };
+  base[POSE_IDX.RIGHT_FOOT_INDEX] = { x: 0.6, y: 0.95, z: 0, visibility: 0.92 };
   base[POSE_IDX.LEFT_ELBOW] = { x: 0.5, y: 0.4, z: 0, visibility: 0.95 };
   base[POSE_IDX.RIGHT_ELBOW] = { x: 0.52, y: 0.4, z: 0, visibility: 0.92 };
   base[POSE_IDX.LEFT_WRIST] = { x: 0.5, y: 0.15, z: 0, visibility: 0.95 };
@@ -38,18 +42,27 @@ function makePose(overrides: Partial<Record<number, PoseLandmark>> = {}): PoseLa
   return base;
 }
 
-describe("poseBiomechanics v2 (3D angles + 10 exercises + rep judge)", () => {
-  it("resolves all 10 exercise modes accurately from movement pattern and Spanish names", () => {
+describe("poseBiomechanics v3 (3D angles + 18 exercises + rep judge + OpenRouter prompt)", () => {
+  it("resolves all 18 exercise modes accurately from movement pattern and Spanish names", () => {
+    expect(BIOMECH_MODE_OPTIONS).toHaveLength(18);
     expect(resolveBiomechMode("squat", "Sentadilla libre")).toBe("squat");
+    expect(resolveBiomechMode(null, "Sentadilla frontal con barra")).toBe("front_squat");
     expect(resolveBiomechMode(null, "Sentadilla búlgara con mancuernas")).toBe("lunge");
+    expect(resolveBiomechMode("hinge", "Peso muerto rumano")).toBe("hinge");
+    expect(resolveBiomechMode(null, "Hip Thrust en banco")).toBe("hip_thrust");
+    expect(resolveBiomechMode(null, "Extensión de cuádriceps en máquina")).toBe("leg_extension");
+    expect(resolveBiomechMode(null, "Curl femoral sentado")).toBe("leg_curl");
+    expect(resolveBiomechMode(null, "Elevación de talones de pie (gemelos)")).toBe("calf_raise");
     expect(resolveBiomechMode("horizontal_push", "Press banca plano")).toBe("push");
+    expect(resolveBiomechMode(null, "Press inclinado con mancuernas")).toBe("incline_push");
+    expect(resolveBiomechMode(null, "Fondos en paralelas")).toBe("dips");
     expect(resolveBiomechMode("vertical_push", "Press militar")).toBe("overhead_press");
+    expect(resolveBiomechMode("vertical_pull", "Jalón al pecho")).toBe("pulldown");
+    expect(resolveBiomechMode("horizontal_pull", "Remo con barra")).toBe("row");
     expect(resolveBiomechMode("curl", "Curl con barra Z")).toBe("curl");
     expect(resolveBiomechMode(null, "Extensión de tríceps en polea")).toBe("triceps_extension");
-    expect(resolveBiomechMode("hinge", "Peso muerto rumano")).toBe("hinge");
-    expect(resolveBiomechMode("horizontal_pull", "Remo con barra")).toBe("row");
-    expect(resolveBiomechMode("vertical_pull", "Jalón al pecho")).toBe("pulldown");
     expect(resolveBiomechMode(null, "Elevaciones laterales con mancuerna")).toBe("lateral_raise");
+    expect(resolveBiomechMode("core", "Crunch abdominal en polea")).toBe("crunch");
   });
 
   it("computes accurate 2D and perspective-invariant 3D joint angles", () => {
@@ -98,9 +111,26 @@ describe("poseBiomechanics v2 (3D angles + 10 exercises + rep judge)", () => {
     expect(state.repHistory).toHaveLength(2);
     expect(state.repHistory[1].qualityScore).toBeGreaterThanOrEqual(85);
     expect(state.avgTechniqueScore).not.toBeNull();
+
+    // Verify OpenRouter telemetry prompt stays safely within the 500-char Edge Function limit
+    const prompt = buildPoseTelemetryPrompt({ exerciseName: "Sentadilla libre con barra", judge: state });
+    expect(prompt.length).toBeLessThanOrEqual(480);
+    expect(prompt).toContain("Reps válidas: 1");
+    expect(prompt).toContain("no contaron: 1");
   });
 
-  it("validates overhead press, lateral raise, and transitions to tracking_lost on occlusion", () => {
+  it("counts hip_thrust and leg_extension reps cleanly and validates overhead press + occlusion", () => {
+    const pose = makePose();
+    let thrust = createBiomechJudgeState("hip_thrust", "guided");
+    thrust = stepBiomechJudge(thrust, pose, 0, 108, pose);
+    thrust = stepBiomechJudge(thrust, pose, 350, 108, pose);
+    expect(thrust.phase).toBe("idle_start");
+    thrust = stepBiomechJudge(thrust, pose, 700, 140, pose);
+    thrust = stepBiomechJudge(thrust, pose, 1100, 174, pose);
+    thrust = stepBiomechJudge(thrust, pose, 1200, 174, pose);
+    thrust = stepBiomechJudge(thrust, pose, 1650, 108, pose);
+    expect(thrust.validReps).toBe(1);
+
     const overheadPose = makePose({
       [POSE_IDX.LEFT_WRIST]: { x: 0.5, y: 0.08, z: 0, visibility: 0.95 },
     });

@@ -58,7 +58,10 @@ export function MobileNav() {
 
   const go = (path: string) => {
     hapticLight();
-    navigate(path);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+    }
+    navigate(path, { state: { resetAt: Date.now() } });
   };
 
   const handleTrain = () => {
@@ -66,7 +69,10 @@ export function MobileNav() {
     if (session) {
       navigate(TRAIN_PATH);
     } else {
-      navigate(ROUTINES_PATH);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+      }
+      navigate(ROUTINES_PATH, { state: { resetAt: Date.now() } });
     }
   };
 

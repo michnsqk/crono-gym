@@ -14,6 +14,8 @@ import { Check, Dumbbell, Play, RefreshCw, Save, Sparkles } from "lucide-react";
 import { MuscleReadonlyMap } from "@/components/MuscleReadonlyMap";
 import {
   ACCENT,
+  COPPER,
+  DIAGRAM,
   GLASS,
   NUMERIC,
   SOLID,
@@ -23,6 +25,12 @@ import {
   TYPE,
 } from "@/design/tokens";
 import type { GuidedRoutineResult } from "@/lib/ai/cronosIntelligence";
+
+const ROLE_LABELS: Record<"warmup" | "compound" | "isolation", string> = {
+  warmup: "Activación",
+  compound: "Compuesto",
+  isolation: "Aislamiento",
+};
 
 interface GeneratedRoutineCardProps {
   routine: GuidedRoutineResult;
@@ -69,11 +77,12 @@ export function GeneratedRoutineCard({
       {/* Header: Badge + Editable Title + Mini Muscle Map */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
+          <div
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
             style={{ backgroundColor: ACCENT.subtle, color: ACCENT.text }}
           >
             <Sparkles className="h-3 w-3" aria-hidden="true" />
-            <span>RUTINA DISEÑADA POR CRONOS IA</span>
+            <span>RUTINA CRONOS IA</span>
           </div>
 
           <input
@@ -106,7 +115,10 @@ export function GeneratedRoutineCard({
           ) : null}
         </div>
 
-        <div className="w-16 shrink-0 rounded-2xl p-1" style={{ backgroundColor: SURFACE.base }}>
+        <div
+          className="w-16 shrink-0 rounded-2xl p-1"
+          style={{ backgroundColor: SURFACE.sunken, border: `1px solid ${GLASS.border}` }}
+        >
           <MuscleReadonlyMap
             counts={
               new Map(Object.entries(routine.muscleCounts)) as ComponentProps<
@@ -114,13 +126,18 @@ export function GeneratedRoutineCard({
               >["counts"]
             }
             side="front"
+            backgroundColor="transparent"
+            inertFill={DIAGRAM.inertFill}
+            litFill={COPPER.base}
+            mostLitFill={ACCENT.base}
+            caption={null}
             label={`Músculos trabajados en ${title}`}
           />
         </div>
       </div>
 
-      {/* Exercise List with Live GIFs */}
-      <ul className="space-y-2">
+      {/* Numbered Exercise List with Live GIFs */}
+      <ol className="space-y-2 list-none p-0 m-0">
         {routine.exercises.map((ex, idx) => {
           const gifSrc = ex.gifUrl
             ? ex.gifUrl.startsWith("http") || ex.gifUrl.startsWith("/")
@@ -136,7 +153,17 @@ export function GeneratedRoutineCard({
                 border: `1px solid ${GLASS.border}`,
               }}
             >
-              <div className="w-12 h-12 shrink-0 rounded-xl bg-white overflow-hidden flex items-center justify-center">
+              <span
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold tabular-nums"
+                style={{
+                  backgroundColor: ex.role === "compound" ? ACCENT.subtle : SURFACE.l2,
+                  color: ex.role === "compound" ? ACCENT.text : TEXT.secondary,
+                }}
+              >
+                {idx + 1}
+              </span>
+
+              <div className="w-11 h-11 shrink-0 rounded-xl bg-white overflow-hidden flex items-center justify-center">
                 {gifSrc ? (
                   <img
                     src={gifSrc}
@@ -154,7 +181,7 @@ export function GeneratedRoutineCard({
                   {ex.name}
                 </p>
                 <p className="text-[11px] truncate" style={{ color: TEXT.tertiary }}>
-                  {ex.equipmentName}
+                  {ROLE_LABELS[ex.role]} · {ex.equipmentName}
                 </p>
                 <p
                   className="text-[11px] mt-0.5"
@@ -187,7 +214,7 @@ export function GeneratedRoutineCard({
             </li>
           );
         })}
-      </ul>
+      </ol>
 
       {/* Footer Actions */}
       <div className="flex flex-col sm:flex-row gap-2 pt-1">

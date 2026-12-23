@@ -23,15 +23,23 @@ export interface PoseLandmark {
 
 export type BiomechExerciseMode =
   | "squat"
+  | "front_squat"
   | "lunge"
+  | "hinge"
+  | "hip_thrust"
+  | "leg_extension"
+  | "leg_curl"
+  | "calf_raise"
   | "push"
+  | "incline_push"
+  | "dips"
   | "overhead_press"
+  | "pulldown"
+  | "row"
   | "curl"
   | "triceps_extension"
-  | "hinge"
-  | "row"
-  | "pulldown"
-  | "lateral_raise";
+  | "lateral_raise"
+  | "crunch";
 
 export type JudgeStrictness = "guided" | "strict";
 
@@ -139,6 +147,21 @@ export const BIOMECH_SPECS: Record<BiomechExerciseMode, BiomechModeSpec> = {
     showTorsoPlumb: true,
     missedShortLabel: (peak, target) => `No contó · baja más la cadera (${peak}° > ${target}°)`,
   },
+  front_squat: {
+    mode: "front_squat",
+    label: "Sentadilla Frontal / Goblet",
+    cameraHint: "Coloca la cámara de perfil o a 45°",
+    direction: "lower",
+    finishDeg: 155,
+    enterAttemptDeg: 132,
+    validTargetDeg: 92,
+    leftTriplet: [POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE, POSE_IDX.LEFT_ANKLE],
+    rightTriplet: [POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE, POSE_IDX.RIGHT_ANKLE],
+    trailLandmarkLeft: POSE_IDX.LEFT_HIP,
+    trailLandmarkRight: POSE_IDX.RIGHT_HIP,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · baja más profundo con pecho alto (${peak}° > ${target}°)`,
+  },
   lunge: {
     mode: "lunge",
     label: "Zancadas / Búlgara",
@@ -154,9 +177,84 @@ export const BIOMECH_SPECS: Record<BiomechExerciseMode, BiomechModeSpec> = {
     showTorsoPlumb: true,
     missedShortLabel: (peak, target) => `No contó · baja más la rodilla trasera (${peak}° > ${target}°)`,
   },
+  hinge: {
+    mode: "hinge",
+    label: "Peso Muerto / RDL / Buenos Días",
+    cameraHint: "Coloca la cámara de perfil",
+    direction: "lower",
+    finishDeg: 160,
+    enterAttemptDeg: 138,
+    validTargetDeg: 108,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE],
+    trailLandmarkLeft: POSE_IDX.LEFT_HIP,
+    trailLandmarkRight: POSE_IDX.RIGHT_HIP,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · lleva la cadera más atrás (${peak}° > ${target}°)`,
+  },
+  hip_thrust: {
+    mode: "hip_thrust",
+    label: "Hip Thrust / Puente de Glúteo",
+    cameraHint: "Coloca la cámara de perfil al banco",
+    direction: "higher",
+    finishDeg: 112,
+    enterAttemptDeg: 132,
+    validTargetDeg: 168,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE],
+    trailLandmarkLeft: POSE_IDX.LEFT_HIP,
+    trailLandmarkRight: POSE_IDX.RIGHT_HIP,
+    showTorsoPlumb: false,
+    missedShortLabel: (peak, target) => `No contó · extiende completa la cadera arriba (${peak}° < ${target}°)`,
+  },
+  leg_extension: {
+    mode: "leg_extension",
+    label: "Extensión de Cuádriceps (Máquina)",
+    cameraHint: "Coloca la cámara de perfil a la máquina",
+    direction: "higher",
+    finishDeg: 92,
+    enterAttemptDeg: 115,
+    validTargetDeg: 162,
+    leftTriplet: [POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE, POSE_IDX.LEFT_ANKLE],
+    rightTriplet: [POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE, POSE_IDX.RIGHT_ANKLE],
+    trailLandmarkLeft: POSE_IDX.LEFT_ANKLE,
+    trailLandmarkRight: POSE_IDX.RIGHT_ANKLE,
+    showTorsoPlumb: false,
+    missedShortLabel: (peak, target) => `No contó · extiende más la rodilla arriba (${peak}° < ${target}°)`,
+  },
+  leg_curl: {
+    mode: "leg_curl",
+    label: "Curl Femoral (Sentado / Acostado)",
+    cameraHint: "Coloca la cámara de perfil a la máquina",
+    direction: "lower",
+    finishDeg: 158,
+    enterAttemptDeg: 135,
+    validTargetDeg: 78,
+    leftTriplet: [POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE, POSE_IDX.LEFT_ANKLE],
+    rightTriplet: [POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE, POSE_IDX.RIGHT_ANKLE],
+    trailLandmarkLeft: POSE_IDX.LEFT_ANKLE,
+    trailLandmarkRight: POSE_IDX.RIGHT_ANKLE,
+    showTorsoPlumb: false,
+    missedShortLabel: (peak, target) => `No contó · flexiona más los isquios (${peak}° > ${target}°)`,
+  },
+  calf_raise: {
+    mode: "calf_raise",
+    label: "Elevación de Talones / Gemelos",
+    cameraHint: "Coloca la cámara de perfil enfocando tobillos",
+    direction: "higher",
+    finishDeg: 102,
+    enterAttemptDeg: 114,
+    validTargetDeg: 128,
+    leftTriplet: [POSE_IDX.LEFT_KNEE, POSE_IDX.LEFT_ANKLE, POSE_IDX.LEFT_FOOT_INDEX],
+    rightTriplet: [POSE_IDX.RIGHT_KNEE, POSE_IDX.RIGHT_ANKLE, POSE_IDX.RIGHT_FOOT_INDEX],
+    trailLandmarkLeft: POSE_IDX.LEFT_ANKLE,
+    trailLandmarkRight: POSE_IDX.RIGHT_ANKLE,
+    showTorsoPlumb: false,
+    missedShortLabel: (peak, target) => `No contó · sube más los talones arriba (${peak}° < ${target}°)`,
+  },
   push: {
     mode: "push",
-    label: "Press Banca / Lagartijas / Fondos",
+    label: "Press Banca Plano / Lagartijas",
     cameraHint: "Coloca la cámara de perfil o a 45°",
     direction: "lower",
     finishDeg: 152,
@@ -168,6 +266,36 @@ export const BIOMECH_SPECS: Record<BiomechExerciseMode, BiomechModeSpec> = {
     trailLandmarkRight: POSE_IDX.RIGHT_WRIST,
     showTorsoPlumb: false,
     missedShortLabel: (peak, target) => `No contó · baja más en excéntrica (${peak}° > ${target}°)`,
+  },
+  incline_push: {
+    mode: "incline_push",
+    label: "Press Inclinado (Barra / Mancuerna / Máquina)",
+    cameraHint: "Coloca la cámara a 45° lateral",
+    direction: "lower",
+    finishDeg: 154,
+    enterAttemptDeg: 132,
+    validTargetDeg: 88,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_WRIST,
+    trailLandmarkRight: POSE_IDX.RIGHT_WRIST,
+    showTorsoPlumb: false,
+    missedShortLabel: (peak, target) => `No contó · baja controlado hasta el pecho alto (${peak}° > ${target}°)`,
+  },
+  dips: {
+    mode: "dips",
+    label: "Fondos en Paralelas / Máquina",
+    cameraHint: "Coloca la cámara de perfil",
+    direction: "lower",
+    finishDeg: 156,
+    enterAttemptDeg: 134,
+    validTargetDeg: 90,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_SHOULDER,
+    trailLandmarkRight: POSE_IDX.RIGHT_SHOULDER,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · baja hasta codo a 90° (${peak}° > ${target}°)`,
   },
   overhead_press: {
     mode: "overhead_press",
@@ -183,6 +311,36 @@ export const BIOMECH_SPECS: Record<BiomechExerciseMode, BiomechModeSpec> = {
     trailLandmarkRight: POSE_IDX.RIGHT_WRIST,
     showTorsoPlumb: true,
     missedShortLabel: (peak, target) => `No contó · extiende completo arriba (${peak}° < ${target}°)`,
+  },
+  pulldown: {
+    mode: "pulldown",
+    label: "Jalón al Pecho / Dominadas",
+    cameraHint: "Coloca la cámara frontal o trasera a 45°",
+    direction: "lower",
+    finishDeg: 150,
+    enterAttemptDeg: 124,
+    validTargetDeg: 78,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_ELBOW,
+    trailLandmarkRight: POSE_IDX.RIGHT_ELBOW,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · baja más los codos (${peak}° > ${target}°)`,
+  },
+  row: {
+    mode: "row",
+    label: "Remo con Barra / Polea / Mancuerna",
+    cameraHint: "Coloca la cámara de perfil o a 45°",
+    direction: "lower",
+    finishDeg: 148,
+    enterAttemptDeg: 124,
+    validTargetDeg: 82,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_ELBOW,
+    trailLandmarkRight: POSE_IDX.RIGHT_ELBOW,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · lleva el codo más atrás (${peak}° > ${target}°)`,
   },
   curl: {
     mode: "curl",
@@ -214,51 +372,6 @@ export const BIOMECH_SPECS: Record<BiomechExerciseMode, BiomechModeSpec> = {
     showTorsoPlumb: false,
     missedShortLabel: (peak, target) => `No contó · extiende el codo al final (${peak}° < ${target}°)`,
   },
-  hinge: {
-    mode: "hinge",
-    label: "Peso Muerto / RDL / Hip Thrust",
-    cameraHint: "Coloca la cámara de perfil",
-    direction: "lower",
-    finishDeg: 160,
-    enterAttemptDeg: 138,
-    validTargetDeg: 108,
-    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE],
-    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE],
-    trailLandmarkLeft: POSE_IDX.LEFT_HIP,
-    trailLandmarkRight: POSE_IDX.RIGHT_HIP,
-    showTorsoPlumb: true,
-    missedShortLabel: (peak, target) => `No contó · lleva la cadera más atrás (${peak}° > ${target}°)`,
-  },
-  row: {
-    mode: "row",
-    label: "Remo con Barra / Polea / Mancuerna",
-    cameraHint: "Coloca la cámara de perfil o a 45°",
-    direction: "lower",
-    finishDeg: 148,
-    enterAttemptDeg: 124,
-    validTargetDeg: 82,
-    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
-    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
-    trailLandmarkLeft: POSE_IDX.LEFT_ELBOW,
-    trailLandmarkRight: POSE_IDX.RIGHT_ELBOW,
-    showTorsoPlumb: true,
-    missedShortLabel: (peak, target) => `No contó · lleva el codo más atrás (${peak}° > ${target}°)`,
-  },
-  pulldown: {
-    mode: "pulldown",
-    label: "Jalón al Pecho / Dominadas",
-    cameraHint: "Coloca la cámara frontal o trasera a 45°",
-    direction: "lower",
-    finishDeg: 150,
-    enterAttemptDeg: 124,
-    validTargetDeg: 78,
-    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
-    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
-    trailLandmarkLeft: POSE_IDX.LEFT_ELBOW,
-    trailLandmarkRight: POSE_IDX.RIGHT_ELBOW,
-    showTorsoPlumb: true,
-    missedShortLabel: (peak, target) => `No contó · baja más los codos (${peak}° > ${target}°)`,
-  },
   lateral_raise: {
     mode: "lateral_raise",
     label: "Elevaciones Laterales / Hombro",
@@ -274,19 +387,42 @@ export const BIOMECH_SPECS: Record<BiomechExerciseMode, BiomechModeSpec> = {
     showTorsoPlumb: true,
     missedShortLabel: (peak, target) => `No contó · eleva hasta paralelo al hombro (${peak}° < ${target}°)`,
   },
+  crunch: {
+    mode: "crunch",
+    label: "Crunch Abdominal / Polea Alta",
+    cameraHint: "Coloca la cámara de perfil",
+    direction: "lower",
+    finishDeg: 138,
+    enterAttemptDeg: 120,
+    validTargetDeg: 88,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE],
+    trailLandmarkLeft: POSE_IDX.LEFT_SHOULDER,
+    trailLandmarkRight: POSE_IDX.RIGHT_SHOULDER,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · flexiona más el tronco al contraer (${peak}° > ${target}°)`,
+  },
 };
 
 export const BIOMECH_MODE_OPTIONS: { value: BiomechExerciseMode; label: string }[] = [
   { value: "squat", label: BIOMECH_SPECS.squat.label },
+  { value: "front_squat", label: BIOMECH_SPECS.front_squat.label },
   { value: "lunge", label: BIOMECH_SPECS.lunge.label },
   { value: "hinge", label: BIOMECH_SPECS.hinge.label },
+  { value: "hip_thrust", label: BIOMECH_SPECS.hip_thrust.label },
+  { value: "leg_extension", label: BIOMECH_SPECS.leg_extension.label },
+  { value: "leg_curl", label: BIOMECH_SPECS.leg_curl.label },
+  { value: "calf_raise", label: BIOMECH_SPECS.calf_raise.label },
   { value: "push", label: BIOMECH_SPECS.push.label },
+  { value: "incline_push", label: BIOMECH_SPECS.incline_push.label },
+  { value: "dips", label: BIOMECH_SPECS.dips.label },
   { value: "overhead_press", label: BIOMECH_SPECS.overhead_press.label },
   { value: "pulldown", label: BIOMECH_SPECS.pulldown.label },
   { value: "row", label: BIOMECH_SPECS.row.label },
   { value: "curl", label: BIOMECH_SPECS.curl.label },
   { value: "triceps_extension", label: BIOMECH_SPECS.triceps_extension.label },
   { value: "lateral_raise", label: BIOMECH_SPECS.lateral_raise.label },
+  { value: "crunch", label: BIOMECH_SPECS.crunch.label },
 ];
 
 export function resolveBiomechMode(
@@ -295,6 +431,17 @@ export function resolveBiomechMode(
 ): BiomechExerciseMode {
   const name = (exerciseName ?? "").toLowerCase();
   if (/(zancad|desplante|b[uú]lgar|bulgarian|split squat|lunge)/.test(name)) return "lunge";
+  if (/(frontal|front squat|goblet)/.test(name)) return "front_squat";
+  if (/(hip thrust|puente de gl[uú]teo|glute bridge|empuje de cadera)/.test(name)) {
+    return "hip_thrust";
+  }
+  if (/(extensi[oó]n de cu[aá]dricep|extensi[oó]n de pierna|leg extension|sill[oó]n de cu[aá]dricep)/.test(name)) {
+    return "leg_extension";
+  }
+  if (/(curl femoral|femoral.*acostado|femoral.*sentado|leg curl|isquio)/.test(name)) {
+    return "leg_curl";
+  }
+  if (/(gemelo|pantorrilla|talones|calf|s[oó]leo)/.test(name)) return "calf_raise";
   if (/(elevaci[oó]n lateral|elevaciones laterales|lateral raise|vuelos|p[aá]jaro)/.test(name)) {
     return "lateral_raise";
   }
@@ -305,10 +452,15 @@ export function resolveBiomechMode(
   if (/(jal[oó]n|pulldown|dominad|pull[- ]?up|chin[- ]?up)/.test(name)) return "pulldown";
   if (/(remo|row|face pull|seal row)/.test(name)) return "row";
   if (/(militar|hombro|overhead|shoulder press|arnold)/.test(name)) return "overhead_press";
-  if (/(peso muerto|deadlift|rdl|rumano|hip thrust|buenos d[ií]as|good morning)/.test(name)) {
+  if (/(fondos|dips?\b|paralelas)/.test(name)) return "dips";
+  if (/(inclinado|incline)/.test(name) && /(press|pecho|banca|chest|mancuerna|barra|m[aá]quina)/.test(name)) {
+    return "incline_push";
+  }
+  if (/(crunch|abdomen|abdominal|encogimiento|sit[- ]?up)/.test(name)) return "crunch";
+  if (/(peso muerto|deadlift|rdl|rumano|buenos d[ií]as|good morning)/.test(name)) {
     return "hinge";
   }
-  if (/(press|banca|bench|pecho|lagartija|flexi[oó]n|push[- ]?up|fondos|dip)/.test(name)) {
+  if (/(press|banca|bench|pecho|lagartija|flexi[oó]n|push[- ]?up)/.test(name)) {
     return "push";
   }
 
@@ -323,6 +475,7 @@ export function resolveBiomechMode(
   if (pattern === "extension") return "triceps_extension";
   if (pattern === "lateral_raise" || pattern === "abduction") return "lateral_raise";
   if (pattern === "hinge") return "hinge";
+  if (pattern === "core" || pattern === "flexion") return "crunch";
 
   return "squat";
 }
@@ -555,9 +708,17 @@ function detectSecondaryFault(
     if (torsoTiltDeg !== null && torsoTiltDeg > 52) {
       return "Mantén el pecho erguido (torso inclinado)";
     }
+  } else if (mode === "front_squat") {
+    if (torsoTiltDeg !== null && torsoTiltDeg > 36) {
+      return "Eleva los codos · mantén el torso vertical";
+    }
   } else if (mode === "lunge") {
     if (torsoTiltDeg !== null && torsoTiltDeg > 40) {
       return "Mantén el tronco vertical en la zancada";
+    }
+  } else if (mode === "dips") {
+    if (torsoTiltDeg !== null && torsoTiltDeg > 42) {
+      return "Controla la inclinación del torso en el fondo";
     }
   } else if (mode === "curl" && elbow) {
     const shoulderSwing = angleBetweenDeg(hip, shoulder, elbow);
@@ -568,6 +729,11 @@ function detectSecondaryFault(
   } else if (mode === "hinge" && knee && ankle) {
     const kneeAngle = angleBetweenDeg(hip, knee, ankle);
     if (kneeAngle < 126) return "Mantén rodillas semirrígidas (no conviertas en sentadilla)";
+  } else if (mode === "hip_thrust" && knee && ankle) {
+    const kneeAngle = angleBetweenDeg(hip, knee, ankle);
+    if (kneeAngle < 68 || kneeAngle > 118) {
+      return "Ajusta pies · busca tibia vertical (90°) arriba";
+    }
   } else if (mode === "overhead_press") {
     if (torsoTiltDeg !== null && torsoTiltDeg > 26) {
       return "Activa abdomen · evita arquear la espalda baja";
