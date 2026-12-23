@@ -1,9 +1,33 @@
 -- ============================================================================
--- CRONOS GYM - FASE 5: Pulso Real de Piso + Mantenimiento (IDEA-09)
+-- CRONOS GYM - FASE 5: Grants de Onboarding/Perfil + Pulso Real de Piso (IDEA-09)
 --                      & Rutinas Comunitarias + Pulso Relativo Opt-In (IDEA-10)
 -- ============================================================================
 -- Idempotent, security-hardened migration (SECURITY DEFINER + fixed search_path,
 -- strict RLS with initplan `(SELECT auth.uid())`, zero PII exposure, anon revoked).
+
+-- ---------------------------------------------------------------------------
+-- 0) Onboarding / Profile column grants (garantiza escritura de campos extendidos)
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS goals text[],
+  ADD COLUMN IF NOT EXISTS weekly_days_target smallint DEFAULT 4,
+  ADD COLUMN IF NOT EXISTS preferred_session_minutes smallint DEFAULT 60,
+  ADD COLUMN IF NOT EXISTS training_location text DEFAULT 'commercial_gym',
+  ADD COLUMN IF NOT EXISTS injuries_or_notes text,
+  ADD COLUMN IF NOT EXISTS opt_in_relative_pulse boolean NOT NULL DEFAULT false;
+
+UPDATE public.profiles
+SET goals = ARRAY[goal]::text[]
+WHERE goals IS NULL;
+
+GRANT UPDATE (
+  weekly_days_target,
+  preferred_session_minutes,
+  training_location,
+  injuries_or_notes,
+  goals,
+  opt_in_relative_pulse
+) ON TABLE public.profiles TO authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 1) IDEA-09: Hardening de machine_reports + RPC get_gym_floor_pulse()

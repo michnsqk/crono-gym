@@ -49,6 +49,89 @@ export interface ProfileState {
   update: (patch: Partial<Profile>) => Promise<boolean>;
 }
 
+const EXTENDED_PROFILE_COLUMNS = [
+  "goals",
+  "weekly_days_target",
+  "preferred_session_minutes",
+  "training_location",
+  "injuries_or_notes",
+] as const;
+
+type ExtendedProfileColumn = (typeof EXTENDED_PROFILE_COLUMNS)[number];
+type StoredExtendedProfile = Partial<Pick<Profile, ExtendedProfileColumn>>;
+
+const PROFILE_EXT_STORAGE_PREFIX = "cronos:profile_ext_v1:";
+
+function loadLocalExtendedProfile(userId: string): StoredExtendedProfile {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(`${PROFILE_EXT_STORAGE_PREFIX}${userId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as StoredExtendedProfile) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalExtendedProfile(userId: string, patch: Partial<Profile>): void {
+  if (typeof window === "undefined") return;
+  const next: StoredExtendedProfile = { ...loadLocalExtendedProfile(userId) };
+  let changed = false;
+  for (const key of EXTENDED_PROFILE_COLUMNS) {
+    if (key in patch && patch[key] !== undefined) {
+      (next as Record<string, unknown>)[key] = patch[key];
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  try {
+    window.localStorage.setItem(`${PROFILE_EXT_STORAGE_PREFIX}${userId}`, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota failure
+  }
+}
+
+function isColumnPermissionOrSchemaError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const code = (err.code ?? "").toUpperCase();
+  const msg = (err.message ?? "").toLowerCase();
+  return (
+    code === "42501" ||
+    code === "42703" ||
+    code === "PGRST204" ||
+    msg.includes("permission denied") ||
+    msg.includes("schema cache") ||
+    msg.includes("does not exist")
+  );
+}
+
+function mergeWithLocalExtended(
+  row: Record<string, unknown>,
+  userId: string,
+): Record<string, unknown> {
+  const local = loadLocalExtendedProfile(userId);
+  if (Object.keys(local).length === 0) return row;
+  const merged: Record<string, unknown> = { ...row };
+  // Merge locally persisted extended preferences when DB doesn't store them yet
+  if ((!Array.isArray(row.goals) || row.goals.length === 0) && Array.isArray(local.goals) && local.goals.length > 0) {
+    merged.goals = local.goals;
+  }
+  if (row.weekly_days_target == null && local.weekly_days_target != null) {
+    merged.weekly_days_target = local.weekly_days_target;
+  }
+  if (row.preferred_session_minutes == null && local.preferred_session_minutes != null) {
+    merged.preferred_session_minutes = local.preferred_session_minutes;
+  }
+  if (row.training_location == null && local.training_location != null) {
+    merged.training_location = local.training_location;
+  }
+  if (row.injuries_or_notes == null && local.injuries_or_notes != null) {
+    merged.injuries_or_notes = local.injuries_or_notes;
+  }
+  return merged;
+}
+
 /**
  * Maps a database row onto the app-level {@link Profile}, defaulting the
  * non-nullable enum columns that PostgREST may still hand back as strings.
@@ -113,11 +196,11 @@ export function useProfile(userId: string | null): ProfileState {
       if (fetched) {
         profileCache.set(userId, fetched as Record<string, unknown>);
       }
-      if (data) setProfile(toProfile(data as Record<string, unknown>));
+      if (data) setProfile(toProfile(mergeWithLocalExtended(data as Record<string, unknown>, userId)));
       else setProfile(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo cargar el perfil");
-      setProfile(cached ? toProfile(cached) : null);
+      setProfile(cached ? toProfile(mergeWithLocalExtended(cached, userId)) : null);
     } finally {
       setLoading(false);
     }
@@ -138,13 +221,72 @@ export function useProfile(userId: string | null): ProfileState {
       // rather than a destructure so `noUnusedLocals` cannot mask it.
       const safe: Partial<Profile> = { ...patch };
       delete safe.user_id;
+      if (Array.isArray(safe.goals) && safe.goals.length > 0 && !safe.goal) {
+        safe.goal = safe.goals[0];
+      }
+
+      const executeCoreFallback = async (
+        basePatch: Partial<Profile>,
+      ): Promise<{ data: Record<string, unknown> | null; error: { code?: string; message?: string; details?: string | null; hint?: string | null } | null }> => {
+        saveLocalExtendedProfile(userId, basePatch);
+        const corePatch: Partial<Profile> = { ...basePatch };
+        for (const extCol of EXTENDED_PROFILE_COLUMNS) {
+          delete corePatch[extCol];
+        }
+        if (Object.keys(corePatch).length === 0) {
+          // Only extended columns were patched and persisted locally
+          const cached = profileCache.get(userId) ?? { user_id: userId };
+          return { data: mergeWithLocalExtended({ ...cached, ...basePatch }, userId), error: null };
+        }
+        const retry = await supabase
+          .from("profiles")
+          .update(corePatch)
+          .eq("user_id", userId)
+          .select("*")
+          .single();
+        if (!retry.error && retry.data) {
+          return {
+            data: mergeWithLocalExtended({ ...(retry.data as Record<string, unknown>), ...basePatch }, userId),
+            error: null,
+          };
+        }
+        if (retry.error?.code === "PGRST116") {
+          const upserted = await supabase
+            .from("profiles")
+            .upsert({ user_id: userId, ...corePatch } as never, { onConflict: "user_id" })
+            .select("*")
+            .single();
+          if (!upserted.error && upserted.data) {
+            return {
+              data: mergeWithLocalExtended({ ...(upserted.data as Record<string, unknown>), ...basePatch }, userId),
+              error: null,
+            };
+          }
+          return { data: null, error: upserted.error };
+        }
+        return { data: null, error: retry.error };
+      };
+
       try {
-        const { data, error: err } = await supabase
+        let { data, error: err } = await supabase
           .from("profiles")
           .update(safe)
           .eq("user_id", userId)
           .select("*")
           .single();
+
+        // Self-healing retry #1: missing column or missing column-level UPDATE grant on extended onboarding columns
+        const hasExtendedInPatch = EXTENDED_PROFILE_COLUMNS.some((col) => col in safe);
+        if (err && hasExtendedInPatch && isColumnPermissionOrSchemaError(err)) {
+          const fallback = await executeCoreFallback(safe);
+          data = fallback.data as typeof data;
+          err = fallback.error as typeof err;
+        } else if (err?.code === "PGRST116") {
+          // Self-healing retry #2: profile row missing -> upsert core row
+          const fallback = await executeCoreFallback(safe);
+          data = fallback.data as typeof data;
+          err = fallback.error as typeof err;
+        }
 
         if (err) {
           console.error("[useProfile] profile update failed", {
@@ -157,8 +299,10 @@ export function useProfile(userId: string | null): ProfileState {
           return false;
         }
         if (data) {
-          setProfile(toProfile(data as Record<string, unknown>));
-          profileCache.set(userId, data as Record<string, unknown>);
+          const hydrated = mergeWithLocalExtended(data as Record<string, unknown>, userId);
+          saveLocalExtendedProfile(userId, safe);
+          setProfile(toProfile(hydrated));
+          profileCache.set(userId, hydrated);
         }
         return true;
       } catch (error) {

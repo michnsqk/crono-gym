@@ -1,15 +1,15 @@
 /**
- * Onboarding.tsx — first-run profile capture.
+ * Onboarding.tsx — Compact, zero-overlap iOS 18 OLED first-run profile capture.
  *
- * Multi-step so each screen asks for one kind of input, with the legal
- * minor check surfaced before anything else is submitted. Steps are validated
- * individually: a user can move forward and come back.
- *
- * Body metrics are captured and stored in kg and cm.
+ * - Full-screen distraction-free layout (never overlaps MobileNav)
+ * - Tight, rhythmic vertical sizing tailored for 360-430px mobile screens
+ * - 100% compliant with `src/design/tokens.ts` (zero raw hex/rgba)
+ * - Multi-step individual validation with minor guardian guard
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Info } from "lucide-react";
+import { ACCENT, GLASS, MOTION, STATUS, SURFACE, TEXT, Z_INDEX } from "@/design/tokens";
 import {
   ACTIVITY_FACTORS,
   ageFrom,
@@ -86,22 +86,22 @@ interface OnboardingProps {
 const STEPS: { key: OnboardingStep; title: string; subtitle: string }[] = [
   { key: "about", title: "Sobre ti", subtitle: "Datos básicos para calcular tu energía" },
   { key: "body", title: "Medidas", subtitle: "Altura y peso de referencia" },
-  { key: "training", title: "Entrenamiento", subtitle: "Tu experiencia y objetivo" },
+  { key: "training", title: "Entrenamiento", subtitle: "Tu experiencia y objetivos" },
   { key: "summary", title: "Resumen", subtitle: "Tu punto de partida" },
 ] as const;
 
 const EXPERIENCE: { value: Profile["experience_level"]; label: string; hint: string }[] = [
-  { value: "beginner", label: EXPERIENCE_LABELS.beginner, hint: "Menos de 1 año entrenando" },
+  { value: "beginner", label: EXPERIENCE_LABELS.beginner, hint: "Menos de 1 año" },
   { value: "intermediate", label: EXPERIENCE_LABELS.intermediate, hint: "1 a 3 años" },
   { value: "advanced", label: EXPERIENCE_LABELS.advanced, hint: "Más de 3 años" },
 ];
 
 const GOALS: { value: ProfileGoal; label: string; description: string }[] = [
-  { value: "lose_weight", label: GOAL_LABELS.lose_weight, description: "Reducir grasa de forma gradual." },
+  { value: "lose_weight", label: GOAL_LABELS.lose_weight, description: "Reducir grasa gradualmente." },
   { value: "gain_muscle", label: GOAL_LABELS.gain_muscle, description: "Aumentar masa muscular." },
-  { value: "strength", label: GOAL_LABELS.strength, description: "Mejorar tus cargas en los ejercicios." },
-  { value: "maintain", label: GOAL_LABELS.maintain, description: "Conservar tu composición y rendimiento." },
-  { value: "endurance", label: GOAL_LABELS.endurance, description: "Mejorar tu capacidad y aguante." },
+  { value: "strength", label: GOAL_LABELS.strength, description: "Subir tus cargas." },
+  { value: "maintain", label: GOAL_LABELS.maintain, description: "Conservar composición y nivel." },
+  { value: "endurance", label: GOAL_LABELS.endurance, description: "Mejorar capacidad y aguante." },
 ];
 
 const ACTIVITY: { value: Profile["activity_level"]; label: string }[] = [
@@ -135,7 +135,6 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
     guardianConsent: profile.guardian_consent_at !== null,
   });
 
-  /** Patch helper so step components never see the raw setter. */
   function patchDraft(patch: Partial<Draft>) {
     setDraft((d) => ({ ...d, ...patch }));
     setError(null);
@@ -248,104 +247,174 @@ export function Onboarding({ profile, onSave, onFinish }: OnboardingProps) {
   }, [effectiveWeightKg, effectiveHeightCm]);
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center px-4 py-8 sm:px-6 sm:py-10">
-      <header className="mb-6 sm:mb-8">
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-neutral-300">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#FF3B30]" aria-hidden="true" />
-          Paso {stepIndex + 1} de {STEPS.length}
-        </div>
-        <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          Configura tu perfil
-        </h1>
-        <p className="mt-1 text-sm text-neutral-400">
-          {step.subtitle}
-        </p>
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
-          <div
-            className="h-full rounded-full bg-[#FF3B30] transition-all duration-300 ease-out"
-            style={{ width: `${((stepIndex + 1) / STEPS.length) * 100}%` }}
-          />
-        </div>
-      </header>
-
-      <div className="rounded-[28px] border border-white/10 bg-[#0A0A0C]/95 p-5 shadow-2xl backdrop-blur-xl sm:p-7">
-        {step.key === "about" && (
-          <StepAbout
-            birthDate={draft.birthDate}
-            sex={draft.sex}
-            age={age}
-            needsGuardian={needsGuardian}
-            guardianConsent={draft.guardianConsent}
-            errors={visibleErrors}
-            onChange={patchDraft}
-          />
-        )}
-
-        {step.key === "body" && (
-          <StepBody
-            draft={draft}
-            setDraft={setDraft}
-            errors={visibleErrors}
-          />
-        )}
-
-        {step.key === "training" && (
-          <StepTraining draft={draft} setDraft={setDraft} errors={visibleErrors} />
-        )}
-
-        {step.key === "summary" && (
-          <StepSummary
-            draft={draft}
-            energy={energy}
-            display={display}
-            needsGuardian={needsGuardian}
-          />
-        )}
-
-        {error && (
-          <div role="alert" className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-3 text-sm text-[#FF3B30]">
-            <span>{error}</span>
-            <button type="button" onClick={handleNext} disabled={saving} className="shrink-0 rounded-lg border border-[#FF3B30]/30 px-3 py-1.5 font-semibold disabled:opacity-50">
-              Reintentar
-            </button>
+    <div
+      className="fixed inset-0 overflow-y-auto"
+      style={{
+        backgroundColor: SURFACE.base,
+        zIndex: Z_INDEX.modal,
+        paddingTop: "max(12px, env(safe-area-inset-top))",
+        paddingBottom: "max(20px, env(safe-area-inset-bottom))",
+      }}
+    >
+      <div className="mx-auto flex w-full max-w-md flex-col px-3.5 py-2 sm:max-w-lg sm:px-5 sm:py-5">
+        <header className="mb-3">
+          <div className="flex items-center justify-between gap-2">
+            <div
+              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+              style={{
+                backgroundColor: SURFACE.l1,
+                borderColor: GLASS.border,
+                color: TEXT.secondary,
+              }}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: ACCENT.base }}
+                aria-hidden="true"
+              />
+              Paso {stepIndex + 1} de {STEPS.length}
+            </div>
+            <span className="text-[11px] font-medium" style={{ color: TEXT.tertiary }}>
+              {step.title}
+            </span>
           </div>
-        )}
 
-        <footer className="mt-7 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              setShowStepErrors(false);
-              setError(null);
-              setStepIndex((i) => Math.max(i - 1, 0));
-            }}
-            disabled={stepIndex === 0}
-            className="flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-medium text-neutral-200 transition hover:bg-white/[0.08] active:scale-[0.98] disabled:opacity-30"
+          <h1
+            className="mt-2 text-xl font-bold tracking-tight sm:text-2xl"
+            style={{ color: TEXT.primary }}
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> Atrás
-          </button>
-          <button
-            type="button"
-            onClick={handleNext}
-            disabled={saving || (showStepErrors && !stepValid)}
-            aria-disabled={!stepValid || saving}
-            aria-busy={saving}
-            className="flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-[#FF3B30] px-6 py-2 text-xs font-semibold text-white shadow-lg shadow-[#FF3B30]/25 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
+            Configura tu perfil
+          </h1>
+          <p className="mt-0.5 text-xs" style={{ color: TEXT.secondary }}>
+            {step.subtitle}
+          </p>
+          <div
+            className="mt-2.5 h-1 overflow-hidden rounded-full"
+            style={{ backgroundColor: GLASS.fill }}
           >
-            {step.key === "summary" ? (
-              <>
-                <Check className="h-4 w-4" /> {saving ? "Guardando..." : "Finalizar"}
-              </>
-            ) : (
-              <>
-                Siguiente <ArrowRight className="h-3.5 w-3.5" />
-              </>
-            )}
-          </button>
-        </footer>
+            <div
+              className="h-full rounded-full"
+              style={{
+                backgroundColor: ACCENT.base,
+                width: `${((stepIndex + 1) / STEPS.length) * 100}%`,
+                transition: `width ${MOTION.normal} ${MOTION.easeOut}`,
+              }}
+            />
+          </div>
+        </header>
+
+        <div
+          className="rounded-3xl border p-4 shadow-2xl sm:p-5"
+          style={{
+            backgroundColor: SURFACE.l1,
+            borderColor: GLASS.border,
+          }}
+        >
+          {step.key === "about" && (
+            <StepAbout
+              birthDate={draft.birthDate}
+              sex={draft.sex}
+              age={age}
+              needsGuardian={needsGuardian}
+              guardianConsent={draft.guardianConsent}
+              errors={visibleErrors}
+              onChange={patchDraft}
+            />
+          )}
+
+          {step.key === "body" && (
+            <StepBody
+              draft={draft}
+              setDraft={setDraft}
+              errors={visibleErrors}
+            />
+          )}
+
+          {step.key === "training" && (
+            <StepTraining draft={draft} setDraft={setDraft} errors={visibleErrors} />
+          )}
+
+          {step.key === "summary" && (
+            <StepSummary
+              draft={draft}
+              energy={energy}
+              display={display}
+              needsGuardian={needsGuardian}
+            />
+          )}
+
+          {error && (
+            <div
+              role="alert"
+              className="mt-3.5 flex flex-col gap-2.5 rounded-2xl border px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+              style={{
+                backgroundColor: ACCENT.subtle,
+                borderColor: ACCENT.border,
+                color: ACCENT.text,
+              }}
+            >
+              <span className="leading-snug">{error}</span>
+              <button
+                type="button"
+                onClick={handleNext}
+                disabled={saving}
+                className="flex h-10 shrink-0 items-center justify-center rounded-xl border px-3.5 text-xs font-bold transition active:scale-[0.98] disabled:opacity-50"
+                style={{
+                  backgroundColor: SURFACE.l2,
+                  borderColor: ACCENT.border,
+                  color: TEXT.primary,
+                }}
+              >
+                Reintentar
+              </button>
+            </div>
+          )}
+
+          <footer className="mt-4 flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowStepErrors(false);
+                setError(null);
+                setStepIndex((i) => Math.max(i - 1, 0));
+              }}
+              disabled={stepIndex === 0}
+              className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl border px-4 text-xs font-semibold transition active:scale-[0.98] disabled:opacity-30"
+              style={{
+                backgroundColor: SURFACE.l2,
+                borderColor: GLASS.border,
+                color: TEXT.primary,
+              }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Atrás
+            </button>
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={saving || (showStepErrors && !stepValid)}
+              aria-disabled={!stepValid || saving}
+              aria-busy={saving}
+              className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-2xl px-5 text-xs font-bold transition active:scale-[0.98] disabled:opacity-40"
+              style={{
+                backgroundColor: ACCENT.base,
+                color: TEXT.onAccent,
+              }}
+            >
+              {step.key === "summary" ? (
+                <>
+                  <Check className="h-4 w-4" aria-hidden="true" /> {saving ? "Guardando..." : "Finalizar"}
+                </>
+              ) : (
+                <>
+                  Siguiente <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </footer>
+        </div>
+
+        <LegalNotice />
       </div>
-
-      <LegalNotice />
     </div>
   );
 }
@@ -369,16 +438,19 @@ function StepAbout({
   errors: Record<string, string>;
   onChange: DraftPatch;
 }) {
-  // Auto-apply text scale for age >= 45
   useEffect(() => {
     if (age !== null && age >= 45) {
       document.documentElement.setAttribute("data-text-scale", "large");
     }
   }, [age]);
   return (
-    <fieldset className="space-y-5">
+    <fieldset className="space-y-3.5">
       <div>
-        <label htmlFor="onboarding-birthDate" className="mb-1 block text-xs text-neutral-400">
+        <label
+          htmlFor="onboarding-birthDate"
+          className="mb-1 block text-xs font-medium"
+          style={{ color: TEXT.secondary }}
+        >
           Fecha de nacimiento
         </label>
         <input
@@ -388,17 +460,25 @@ function StepAbout({
           onChange={(event) => onChange({ birthDate: event.target.value })}
           aria-invalid={Boolean(errors.birthDate)}
           aria-describedby={errors.birthDate ? "onboarding-birthDate-error" : undefined}
-          className={`w-full rounded-lg border bg-transparent px-3 py-2 text-base focus:outline-none focus:ring-1 ${
-            errors.birthDate
-              ? "border-[#FF3B30] focus:border-[#FF3B30] focus:ring-[#FF3B30]"
-              : "border-white/10 focus:border-accent focus:ring-accent"
-          }`}
+          className="h-11 w-full rounded-xl border px-3 text-sm outline-none"
+          style={{
+            backgroundColor: SURFACE.sunken,
+            borderColor: errors.birthDate ? ACCENT.base : GLASS.border,
+            color: TEXT.primary,
+          }}
         />
         <FieldError id="onboarding-birthDate-error" message={errors.birthDate} />
       </div>
 
       {needsGuardian && (
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+        <label
+          className="flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs"
+          style={{
+            backgroundColor: STATUS.warning.muted,
+            borderColor: STATUS.warning.border,
+            color: STATUS.warning.text,
+          }}
+        >
           <input
             id="onboarding-guardianConsent"
             type="checkbox"
@@ -406,51 +486,55 @@ function StepAbout({
             onChange={(e) => onChange({ guardianConsent: e.target.checked })}
             aria-invalid={Boolean(errors.birthDate)}
             aria-describedby={errors.birthDate ? "onboarding-birthDate-error" : undefined}
-            className="mt-0.5 accent-accent"
+            className="mt-0.5"
           />
           <span>
-            <span className="block text-xs text-amber-200">
-              Menor de 18 años
-            </span>
-            <span className="block text-[11px] leading-relaxed text-amber-100/70">
-              Necesitas el consentimiento de un adulto responsable. Al continuar
-              confirmas que lo tienes.
+            <span className="block font-semibold">Menor de 18 años</span>
+            <span className="block text-[11px] leading-snug opacity-85">
+              Necesitas consentimiento de un adulto responsable. Al continuar confirmas que lo tienes.
             </span>
           </span>
         </label>
       )}
 
       <div>
-        <span id="onboarding-sex-label" className="mb-1.5 block text-xs text-neutral-400">Sexo biológico</span>
-        <p className="mb-2 text-[11px] text-neutral-500">
-          Se usa únicamente en la fórmula de energía (Mifflin-St Jeor). Puedes elegir
-          &quot;Prefiero no decirlo&quot;.
+        <span
+          id="onboarding-sex-label"
+          className="mb-1 block text-xs font-medium"
+          style={{ color: TEXT.secondary }}
+        >
+          Sexo biológico
+        </span>
+        <p className="mb-2 text-[11px]" style={{ color: TEXT.tertiary }}>
+          Se usa únicamente en la fórmula de energía (Mifflin-St Jeor).
         </p>
-        <div className="grid gap-2 sm:grid-cols-3" role="group" aria-labelledby="onboarding-sex-label">
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-labelledby="onboarding-sex-label">
           {([
             { value: "male", label: "Hombre" },
             { value: "female", label: "Mujer" },
             { value: "other", label: "Prefiero no decirlo" },
-          ] as const).map((option) => (
-            <button
-              key={option.value}
-              id={option.value === "male" ? "onboarding-sex" : undefined}
-              type="button"
-              onClick={() => onChange({ sex: option.value })}
-              aria-pressed={sex === option.value}
-              aria-invalid={option.value === "male" ? Boolean(errors.sex) : undefined}
-              aria-describedby={option.value === "male" && errors.sex ? "onboarding-sex-error" : undefined}
-              className={`rounded-lg border px-3 py-2 text-xs transition ${
-                sex === option.value
-                  ? "border-accent bg-accent/10 text-accent"
-                  : errors.sex
-                    ? "border-[#FF3B30]/70 text-neutral-300 hover:border-[#FF3B30]"
-                    : "border-white/10 text-neutral-300 hover:border-white/20"
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
+          ] as const).map((option) => {
+            const active = sex === option.value;
+            return (
+              <button
+                key={option.value}
+                id={option.value === "male" ? "onboarding-sex" : undefined}
+                type="button"
+                onClick={() => onChange({ sex: option.value })}
+                aria-pressed={active}
+                aria-invalid={option.value === "male" ? Boolean(errors.sex) : undefined}
+                aria-describedby={option.value === "male" && errors.sex ? "onboarding-sex-error" : undefined}
+                className="flex min-h-11 items-center justify-center rounded-xl border px-2 text-center text-xs font-semibold transition active:scale-[0.98]"
+                style={{
+                  backgroundColor: active ? ACCENT.subtle : SURFACE.sunken,
+                  borderColor: active ? ACCENT.base : errors.sex ? ACCENT.border : GLASS.border,
+                  color: active ? ACCENT.text : TEXT.primary,
+                }}
+              >
+                {option.label}
+              </button>
+            );
+          })}
         </div>
         <FieldError id="onboarding-sex-error" message={errors.sex} />
       </div>
@@ -468,9 +552,9 @@ function StepBody({
   errors: Record<string, string>;
 }) {
   return (
-    <fieldset className="space-y-5">
+    <fieldset className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
       <div>
-        <span className="mb-1 block text-xs text-neutral-400">
+        <span className="mb-1 block text-xs font-medium" style={{ color: TEXT.secondary }}>
           Altura (cm)
         </span>
         <NumberField
@@ -484,7 +568,9 @@ function StepBody({
       </div>
 
       <div>
-        <span className="mb-1 block text-xs text-neutral-400">Peso actual (kg)</span>
+        <span className="mb-1 block text-xs font-medium" style={{ color: TEXT.secondary }}>
+          Peso actual (kg)
+        </span>
         <NumberField
           id="onboarding-weightKg"
           label="Peso en kilogramos"
@@ -493,7 +579,11 @@ function StepBody({
           onChange={(v) => setDraft((d) => ({ ...d, weightKg: v }))}
         />
         <FieldError id="onboarding-weightKg-error" message={errors.weightKg} />
-        {draft.weightKg !== null && <p className="mt-1.5 text-[11px] text-neutral-500">{draft.weightKg} kg</p>}
+        {draft.weightKg !== null && (
+          <p className="mt-1 font-mono text-[11px] tabular-nums" style={{ color: TEXT.tertiary }}>
+            {draft.weightKg} kg
+          </p>
+        )}
       </div>
     </fieldset>
   );
@@ -522,10 +612,16 @@ function StepTraining({
   }
 
   return (
-    <fieldset className="space-y-5">
+    <fieldset className="space-y-3.5">
       <div>
-        <span id="onboarding-experience-label" className="mb-1.5 block text-xs text-neutral-400">Nivel de experiencia</span>
-        <div className="space-y-2" role="group" aria-labelledby="onboarding-experience-label">
+        <span
+          id="onboarding-experience-label"
+          className="mb-1.5 block text-xs font-medium"
+          style={{ color: TEXT.secondary }}
+        >
+          Nivel de experiencia
+        </span>
+        <div className="space-y-1.5" role="group" aria-labelledby="onboarding-experience-label">
           {EXPERIENCE.map((option, index) => (
             <ChoiceRow
               key={option.value}
@@ -543,14 +639,20 @@ function StepTraining({
       </div>
 
       <div>
-        <span id="onboarding-activity-label" className="mb-1.5 block text-xs text-neutral-400">Actividad diaria</span>
-        <div className="space-y-2" role="group" aria-labelledby="onboarding-activity-label">
+        <span
+          id="onboarding-activity-label"
+          className="mb-1.5 block text-xs font-medium"
+          style={{ color: TEXT.secondary }}
+        >
+          Actividad diaria
+        </span>
+        <div className="space-y-1.5" role="group" aria-labelledby="onboarding-activity-label">
           {ACTIVITY.map((option, index) => (
             <ChoiceRow
               key={option.value}
               id={index === 0 ? "onboarding-activity" : undefined}
               label={option.label}
-              hint={`Factor ×${ACTIVITY_FACTORS[option.value]}`}
+              hint={`×${ACTIVITY_FACTORS[option.value]}`}
               selected={draft.activity === option.value}
               invalid={index === 0 && Boolean(errors.activity)}
               describedBy={index === 0 && errors.activity ? "onboarding-activity-error" : undefined}
@@ -562,109 +664,125 @@ function StepTraining({
       </div>
 
       <div>
-        <span id="onboarding-goals-label" className="mb-1.5 block text-xs text-neutral-400">
-          ¿Qué quieres lograr?
+        <span
+          id="onboarding-goals-label"
+          className="mb-1 block text-xs font-medium"
+          style={{ color: TEXT.secondary }}
+        >
+          ¿Qué quieres lograr? (1 a 3)
         </span>
-        <p className="mb-2 text-[11px] text-neutral-500">
-          Elige entre 1 y 3 objetivos. Puedes cambiar estos ajustes más adelante desde la app.
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {GOALS.map((option, index) => (
-            <button
-              key={option.value}
-              id={index === 0 ? "onboarding-goals" : undefined}
-              type="button"
-              onClick={() => toggleGoal(option.value)}
-              aria-pressed={draft.goals.includes(option.value)}
-              aria-invalid={index === 0 ? Boolean(errors.goals) : undefined}
-              aria-describedby={index === 0 && errors.goals ? "onboarding-goals-error" : undefined}
-              className={`min-h-[42px] rounded-2xl border px-3.5 py-2 text-xs font-medium transition active:scale-[0.98] ${
-                draft.goals.includes(option.value)
-                  ? "border-[#FF3B30] bg-[#FF3B30]/15 text-white"
-                  : errors.goals && index === 0
-                    ? "border-[#FF3B30]/70 bg-white/[0.02] text-neutral-300"
-                    : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
-              }`}
-            >
-              <span className="block text-left">{option.label}</span>
-              <span className="mt-1 block text-left text-[11px] font-normal text-neutral-400">
-                {option.description}
-              </span>
-            </button>
-          ))}
+        <div className="grid grid-cols-2 gap-1.5">
+          {GOALS.map((option, index) => {
+            const active = draft.goals.includes(option.value);
+            return (
+              <button
+                key={option.value}
+                id={index === 0 ? "onboarding-goals" : undefined}
+                type="button"
+                onClick={() => toggleGoal(option.value)}
+                aria-pressed={active}
+                aria-invalid={index === 0 ? Boolean(errors.goals) : undefined}
+                aria-describedby={index === 0 && errors.goals ? "onboarding-goals-error" : undefined}
+                className="min-h-11 rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]"
+                style={{
+                  backgroundColor: active ? ACCENT.subtle : SURFACE.sunken,
+                  borderColor: active ? ACCENT.base : errors.goals && index === 0 ? ACCENT.border : GLASS.border,
+                }}
+              >
+                <span className="block text-xs font-semibold" style={{ color: TEXT.primary }}>
+                  {option.label}
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-snug" style={{ color: TEXT.tertiary }}>
+                  {option.description}
+                </span>
+              </button>
+            );
+          })}
         </div>
         <FieldError id="onboarding-goals-error" message={errors.goals} />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <span id="onboarding-weeklyDaysTarget-label" className="mb-1.5 block text-xs text-neutral-400">
-            ¿Cuántos días a la semana puedes entrenar?
+          <span
+            id="onboarding-weeklyDaysTarget-label"
+            className="mb-1.5 block text-xs font-medium"
+            style={{ color: TEXT.secondary }}
+          >
+            Días por semana
           </span>
-          <p className="mb-2 text-[11px] text-neutral-500">
-            Lo usamos para armar tu rutina y distribuir tus días de descanso.
-          </p>
           <div className="grid grid-cols-5 gap-1.5" role="group" aria-labelledby="onboarding-weeklyDaysTarget-label">
-            {WEEKLY_DAYS_OPTIONS.map((days, index) => (
-              <button
-                key={days}
-                id={index === 0 ? "onboarding-weeklyDaysTarget" : undefined}
-                type="button"
-                onClick={() => setDraft((d) => ({ ...d, weeklyDaysTarget: days }))}
-                aria-pressed={draft.weeklyDaysTarget === days}
-                aria-invalid={index === 0 ? Boolean(errors.weeklyDaysTarget) : undefined}
-                aria-describedby={index === 0 && errors.weeklyDaysTarget ? "onboarding-weeklyDaysTarget-error" : undefined}
-                className={`min-h-[40px] rounded-xl border text-xs font-semibold transition active:scale-[0.97] ${
-                  draft.weeklyDaysTarget === days
-                    ? "border-[#FF3B30] bg-[#FF3B30]/15 text-white"
-                    : errors.weeklyDaysTarget && index === 0
-                      ? "border-[#FF3B30]/70 bg-white/[0.02] text-neutral-300"
-                      : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
-                }`}
-              >
-                {days}
-              </button>
-            ))}
+            {WEEKLY_DAYS_OPTIONS.map((days, index) => {
+              const active = draft.weeklyDaysTarget === days;
+              return (
+                <button
+                  key={days}
+                  id={index === 0 ? "onboarding-weeklyDaysTarget" : undefined}
+                  type="button"
+                  onClick={() => setDraft((d) => ({ ...d, weeklyDaysTarget: days }))}
+                  aria-pressed={active}
+                  aria-invalid={index === 0 ? Boolean(errors.weeklyDaysTarget) : undefined}
+                  aria-describedby={index === 0 && errors.weeklyDaysTarget ? "onboarding-weeklyDaysTarget-error" : undefined}
+                  className="h-10 rounded-xl border font-mono text-xs font-bold transition active:scale-[0.97]"
+                  style={{
+                    backgroundColor: active ? ACCENT.subtle : SURFACE.sunken,
+                    borderColor: active ? ACCENT.base : GLASS.border,
+                    color: active ? ACCENT.text : TEXT.primary,
+                  }}
+                >
+                  {days}
+                </button>
+              );
+            })}
           </div>
           <FieldError id="onboarding-weeklyDaysTarget-error" message={errors.weeklyDaysTarget} />
         </div>
 
         <div>
-          <span id="onboarding-preferredSessionMinutes-label" className="mb-1.5 block text-xs text-neutral-400">
-            Duración por sesión
+          <span
+            id="onboarding-preferredSessionMinutes-label"
+            className="mb-1.5 block text-xs font-medium"
+            style={{ color: TEXT.secondary }}
+          >
+            Minutos por sesión
           </span>
           <div className="grid grid-cols-4 gap-1.5" role="group" aria-labelledby="onboarding-preferredSessionMinutes-label">
-            {SESSION_MINUTES_OPTIONS.map((mins, index) => (
-              <button
-                key={mins}
-                id={index === 0 ? "onboarding-preferredSessionMinutes" : undefined}
-                type="button"
-                onClick={() => setDraft((d) => ({ ...d, preferredSessionMinutes: mins }))}
-                aria-pressed={draft.preferredSessionMinutes === mins}
-                aria-invalid={index === 0 ? Boolean(errors.preferredSessionMinutes) : undefined}
-                aria-describedby={index === 0 && errors.preferredSessionMinutes ? "onboarding-preferredSessionMinutes-error" : undefined}
-                className={`min-h-[40px] rounded-xl border text-xs font-semibold transition active:scale-[0.97] ${
-                  draft.preferredSessionMinutes === mins
-                    ? "border-[#FF3B30] bg-[#FF3B30]/15 text-white"
-                    : errors.preferredSessionMinutes && index === 0
-                      ? "border-[#FF3B30]/70 bg-white/[0.02] text-neutral-300"
-                      : "border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/20"
-                }`}
-              >
-                {mins}
-              </button>
-            ))}
+            {SESSION_MINUTES_OPTIONS.map((mins, index) => {
+              const active = draft.preferredSessionMinutes === mins;
+              return (
+                <button
+                  key={mins}
+                  id={index === 0 ? "onboarding-preferredSessionMinutes" : undefined}
+                  type="button"
+                  onClick={() => setDraft((d) => ({ ...d, preferredSessionMinutes: mins }))}
+                  aria-pressed={active}
+                  aria-invalid={index === 0 ? Boolean(errors.preferredSessionMinutes) : undefined}
+                  aria-describedby={index === 0 && errors.preferredSessionMinutes ? "onboarding-preferredSessionMinutes-error" : undefined}
+                  className="h-10 rounded-xl border font-mono text-xs font-bold transition active:scale-[0.97]"
+                  style={{
+                    backgroundColor: active ? ACCENT.subtle : SURFACE.sunken,
+                    borderColor: active ? ACCENT.base : GLASS.border,
+                    color: active ? ACCENT.text : TEXT.primary,
+                  }}
+                >
+                  {mins}
+                </button>
+              );
+            })}
           </div>
           <FieldError id="onboarding-preferredSessionMinutes-error" message={errors.preferredSessionMinutes} />
-          <p className="mt-1.5 text-[11px] text-neutral-500">minutos</p>
         </div>
       </div>
 
       <div>
-        <span id="onboarding-trainingLocation-label" className="mb-1.5 block text-xs text-neutral-400">
-          Equipo y lugar de entrenamiento
+        <span
+          id="onboarding-trainingLocation-label"
+          className="mb-1.5 block text-xs font-medium"
+          style={{ color: TEXT.secondary }}
+        >
+          Equipo y lugar
         </span>
-        <div className="space-y-2" role="group" aria-labelledby="onboarding-trainingLocation-label">
+        <div className="space-y-1.5" role="group" aria-labelledby="onboarding-trainingLocation-label">
           {TRAINING_LOCATIONS.map((option, index) => (
             <ChoiceRow
               key={option.value}
@@ -682,8 +800,12 @@ function StepTraining({
       </div>
 
       <div>
-        <label htmlFor="onboarding-injuries-notes" className="mb-1.5 block text-xs text-neutral-400">
-          Lesiones, molestias o notas para tu Coach e IA (opcional)
+        <label
+          htmlFor="onboarding-injuries-notes"
+          className="mb-1 block text-xs font-medium"
+          style={{ color: TEXT.secondary }}
+        >
+          Lesiones o notas (opcional)
         </label>
         <textarea
           id="onboarding-injuries-notes"
@@ -691,8 +813,13 @@ function StepTraining({
           maxLength={280}
           value={draft.injuriesOrNotes}
           onChange={(e) => setDraft((d) => ({ ...d, injuriesOrNotes: e.target.value }))}
-          placeholder="Ej. molestia en hombro derecho, priorizar glúteo o evitar alto impacto..."
-          className="w-full resize-none rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white placeholder:text-neutral-500 focus:border-[#FF3B30]/60 focus:outline-none"
+          placeholder="Ej. molestia en hombro derecho o priorizar glúteo..."
+          className="w-full resize-none rounded-xl border px-3 py-2 text-xs outline-none"
+          style={{
+            backgroundColor: SURFACE.sunken,
+            borderColor: GLASS.border,
+            color: TEXT.primary,
+          }}
         />
       </div>
     </fieldset>
@@ -716,59 +843,79 @@ function StepSummary({
     .join(", ");
 
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3">
-        <Stat label="Metabolismo basal" value={energy.bmr !== null ? `${energy.bmr} kcal` : "—"} />
-        <Stat label="Gasto total (TDEE)" value={energy.tdee !== null ? `${energy.tdee} kcal` : "—"} />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        <Stat label="Basal (BMR)" value={energy.bmr !== null ? `${energy.bmr} kcal` : "—"} />
+        <Stat label="Gasto (TDEE)" value={energy.tdee !== null ? `${energy.tdee} kcal` : "—"} />
         <Stat
           label="Objetivo diario"
           value={energy.maintenance > 0 ? `${energy.target} kcal` : "—"}
           highlight
         />
         <Stat
-          label="Proteína sugerida"
+          label="Proteína"
           value={energy.proteinGrams !== null ? `${energy.proteinGrams} g` : "—"}
         />
       </div>
 
       {energy.weeklyRate !== 0 && energy.maintenance > 0 && (
-        <p className="rounded-lg border border-white/10 bg-white/[0.03] px-4 py-3 text-xs text-neutral-400">
+        <p
+          className="m-0 rounded-xl border px-3 py-2 text-[11px] leading-snug"
+          style={{
+            backgroundColor: SURFACE.sunken,
+            borderColor: GLASS.border,
+            color: TEXT.secondary,
+          }}
+        >
           Proyección estimada:{" "}
-          <span className="font-semibold text-neutral-200">
+          <span className="font-mono font-semibold tabular-nums" style={{ color: TEXT.primary }}>
             {energy.weeklyRate > 0 ? "+" : ""}
-            {energy.weeklyRate} kg/semana
+            {energy.weeklyRate} kg/sem
           </span>
           {energy.expectedChangePercent !== null && (
-            <> ({(energy.expectedChangePercent > 0 ? "+" : "") + energy.expectedChangePercent}% de tu peso)</>
+            <> ({(energy.expectedChangePercent > 0 ? "+" : "") + energy.expectedChangePercent}%)</>
           )}
-          . Es una estimación; ajusta según tu progreso.
+          . Ajusta según tu progreso real.
         </p>
       )}
 
       {energy.clampedByFloor && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-200">
-          Tu objetivo se ha ajustado al mínimo de {floor} kcal. {" "}
-          {needsGuardian ? "Para menores de 18 años el mínimo es 1.200 kcal" : "El mínimo para adultos es 1.500 kcal"}
-          , por seguridad. Baja más rápido no es recomendable.
+        <div
+          className="rounded-xl border px-3 py-2 text-[11px] leading-snug"
+          style={{
+            backgroundColor: STATUS.warning.muted,
+            borderColor: STATUS.warning.border,
+            color: STATUS.warning.text,
+          }}
+        >
+          Ajustado al mínimo seguro de {floor} kcal (
+          {needsGuardian ? "menores: 1.200 kcal" : "adultos: 1.500 kcal"}).
         </div>
       )}
 
       {needsGuardian && (
-        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+        <p
+          className="m-0 rounded-xl border px-3 py-2 text-[11px]"
+          style={{
+            backgroundColor: STATUS.warning.muted,
+            borderColor: STATUS.warning.border,
+            color: STATUS.warning.text,
+          }}
+        >
           Registraremos el consentimiento de tu adulto responsable junto a tu perfil.
         </p>
       )}
 
       {display && (
-        <dl className="space-y-1 border-t border-white/10 pt-4 text-xs">
+        <dl
+          className="space-y-1.5 border-t pt-3 text-xs"
+          style={{ borderColor: GLASS.border }}
+        >
           <SummaryRow
             label="Medidas"
             value={`${display.height} ${display.heightLabel} · ${display.weight} ${display.weightLabel}`}
           />
-          <SummaryRow
-            label="Objetivo"
-            value={goalSummary}
-          />
+          <SummaryRow label="Objetivo" value={goalSummary} />
           <SummaryRow
             label="Nivel"
             value={EXPERIENCE.find((e) => e.value === draft.experience)?.label ?? draft.experience}
@@ -779,7 +926,7 @@ function StepSummary({
           />
           <SummaryRow
             label="Disponibilidad"
-            value={`${draft.weeklyDaysTarget} días/sem · ${draft.preferredSessionMinutes} min/sesión`}
+            value={`${draft.weeklyDaysTarget} días/sem · ${draft.preferredSessionMinutes} min`}
           />
           <SummaryRow
             label="Equipo"
@@ -789,10 +936,7 @@ function StepSummary({
             }
           />
           {draft.injuriesOrNotes.trim().length > 0 && (
-            <SummaryRow
-              label="Notas Coach / IA"
-              value={draft.injuriesOrNotes.trim()}
-            />
+            <SummaryRow label="Notas" value={draft.injuriesOrNotes.trim()} />
           )}
         </dl>
       )}
@@ -828,9 +972,12 @@ function NumberField({
         const raw = e.target.value;
         onChange(raw === "" ? null : Number.parseFloat(raw));
       }}
-      className={`w-full rounded-lg border bg-neutral-950/60 px-3 py-2 text-sm ${
-        error ? "border-[#FF3B30] focus:border-[#FF3B30]" : "border-white/10"
-      }`}
+      className="h-11 w-full rounded-xl border px-3 font-mono text-sm font-semibold outline-none"
+      style={{
+        backgroundColor: SURFACE.sunken,
+        borderColor: error ? ACCENT.base : GLASS.border,
+        color: TEXT.primary,
+      }}
     />
   );
 }
@@ -838,7 +985,7 @@ function NumberField({
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
   return (
-    <p id={id} role="alert" className="mt-1.5 text-xs text-[#FF3B30]">
+    <p id={id} role="alert" className="mt-1 text-xs" style={{ color: ACCENT.text }}>
       {message}
     </p>
   );
@@ -869,16 +1016,20 @@ function ChoiceRow({
       aria-pressed={selected}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
-      className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
-        invalid
-          ? "border-[#FF3B30]/70"
-          : selected
-            ? "border-accent bg-accent/10"
-            : "border-white/10 hover:border-white/20"
-      }`}
+      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition active:scale-[0.99]"
+      style={{
+        backgroundColor: selected ? ACCENT.subtle : SURFACE.sunken,
+        borderColor: invalid ? ACCENT.base : selected ? ACCENT.base : GLASS.border,
+      }}
     >
-      <span className="text-xs text-neutral-200">{label}</span>
-      <span className="text-[11px] text-neutral-500">{hint}</span>
+      <span className="text-xs font-semibold" style={{ color: TEXT.primary }}>
+        {label}
+      </span>
+      {hint && (
+        <span className="shrink-0 text-[11px]" style={{ color: TEXT.tertiary }}>
+          {hint}
+        </span>
+      )}
     </button>
   );
 }
@@ -894,13 +1045,21 @@ function Stat({
 }) {
   return (
     <div
-      className={`rounded-xl border px-4 py-3 ${
-        highlight ? "border-accent/40 bg-accent/10" : "border-white/10 bg-white/[0.03]"
-      }`}
+      className="rounded-xl border px-3 py-2.5"
+      style={{
+        backgroundColor: highlight ? ACCENT.subtle : SURFACE.sunken,
+        borderColor: highlight ? ACCENT.border : GLASS.border,
+      }}
     >
-      <p className="text-[10px] uppercase tracking-wide text-neutral-500">{label}</p>
       <p
-        className={`mt-1 text-lg font-semibold ${highlight ? "text-accent" : "text-neutral-100"}`}
+        className="m-0 truncate text-[10px] font-semibold uppercase tracking-wide"
+        style={{ color: TEXT.tertiary }}
+      >
+        {label}
+      </p>
+      <p
+        className="mt-0.5 font-mono text-base font-bold tabular-nums"
+        style={{ color: highlight ? ACCENT.text : TEXT.primary }}
       >
         {value}
       </p>
@@ -910,21 +1069,27 @@ function Stat({
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <dt className="text-neutral-500">{label}</dt>
-      <dd className="text-right text-neutral-300">{value}</dd>
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="shrink-0" style={{ color: TEXT.tertiary }}>
+        {label}
+      </dt>
+      <dd className="m-0 min-w-0 truncate text-right font-medium" style={{ color: TEXT.primary }}>
+        {value}
+      </dd>
     </div>
   );
 }
 
 function LegalNotice() {
   return (
-    <p className="mt-6 flex items-start gap-2 text-[11px] leading-relaxed text-neutral-600">
-      <Info className="mt-0.5 h-3 w-3 shrink-0" />
+    <p
+      className="mt-3 flex items-start gap-1.5 px-1 text-[10px] leading-snug"
+      style={{ color: TEXT.tertiary }}
+    >
+      <Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
       <span>
-        Los datos de salud y los cálculos de energía son orientativos y no sustituyen
-        el consejo de un profesional de la salud. Tus datos se almacenan de forma
-        privada y solo tú puedes acceder a ellos.
+        Los cálculos de energía son orientativos y no sustituyen consejo médico. Tus datos se
+        guardan de forma privada solo para ti.
       </span>
     </p>
   );
