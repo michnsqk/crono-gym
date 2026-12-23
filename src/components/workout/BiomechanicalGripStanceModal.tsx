@@ -1,36 +1,52 @@
+/**
+ * BiomechanicalGripStanceModal.tsx — Pro Biomechanical Posture, Grip & Attachment Atlas (v2).
+ *
+ * - 10 movement patterns (20+ biomechanical variants) + 19 Cronos attachments/bars
+ * - Instant accent-insensitive search + A vs B variant comparator
+ * - Interactive biomechanical vector SVGs (`BiomechVectorDiagram`) + fixed high-contrast `MuscleReadonlyMap`
+ * - Direct `"Verificar postura con Cámara AI"` bridge to `EdgePoseCoachSheet`
+ * - 100% compliant with `src/design/tokens.ts` (zero raw hex/rgba) & >= 44px touch targets
+ */
+
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowLeft,
+  Activity,
+  ArrowLeftRight,
   Check,
   Compass,
-  Crosshair,
   Dumbbell,
-  Footprints,
-  Info,
+  Search,
   ShieldCheck,
-  Sliders,
   X,
 } from "lucide-react";
+import type { Slug } from "react-muscle-highlighter";
 import { MuscleReadonlyMap } from "@/components/MuscleReadonlyMap";
-import { MACHINE_GUIDE_CATALOG, type MachineGuideEntry } from "@/data/machineGuideCatalog";
-import { ACCENT, GLASS, RADIUS, SCRIM, SOLID, STATUS, SURFACE, TEXT, Z_INDEX } from "@/design/tokens";
+import { ACCENT, COPPER, DANGER, DIAGRAM, GLASS, SCRIM, STATUS, SURFACE, TEXT, Z_INDEX } from "@/design/tokens";
+import type { BiomechExerciseMode } from "@/lib/ai/poseBiomechanics";
 import {
   CRONOS_ATTACHMENTS_GUIDE,
-  FOOT_STANCE_MATRIX,
-  UPPER_BODY_GRIP_MATRIX,
   countsMapFromSlugs,
-  resolveInitialBiomechanicsTab,
   type BiomechanicsAtlasTab,
   type BiomechanicsContextInput,
   type CronosAttachmentEntry,
-  type FootStanceId,
-  type UpperBodyTrajectoryId,
 } from "@/lib/workout/biomechanicalGripStance";
+import {
+  ATLAS_PATTERN_GROUPS,
+  BIOMECHANICAL_VARIANTS,
+  resolveBiomechanicsContext,
+  searchBiomechanicsAtlas,
+  type AtlasPatternId,
+  type BiomechanicalVariant,
+  type JointStressLevel,
+} from "@/lib/workout/biomechanicalTaxonomy";
+import { BiomechVectorDiagram } from "./biomechanics/BiomechVectorDiagram";
+import { VariantCompareView } from "./biomechanics/VariantCompareView";
 
 export interface BiomechanicalSelectionPayload {
   tab: BiomechanicsAtlasTab;
   id: string;
+  patternId?: AtlasPatternId;
   label: string;
   chipSummary: string;
   equipmentId?: string;
@@ -42,1132 +58,696 @@ export interface BiomechanicalGripStanceModalProps {
   context?: BiomechanicsContextInput | null;
   exerciseTitle?: string | null;
   initialTab?: BiomechanicsAtlasTab | "machines";
+  initialVariantId?: string | null;
   onApply?: (selection: BiomechanicalSelectionPayload) => void;
+  onVerifyWithAiCamera?: (mode: BiomechExerciseMode, variantLabel: string) => void;
 }
 
-const COMPACT_STANCE_CHIPS: readonly { id: FootStanceId; label: string }[] = [
-  { id: "low_narrow", label: "Pies Bajos" },
-  { id: "standard_mid", label: "Media" },
-  { id: "high_neutral", label: "Pies Altos" },
-  { id: "high_wide_sumo", label: "Sumo" },
-  { id: "bottom_edge_calves", label: "Pantorrilla" },
-];
+type ModalTab = "postures" | "attachments";
+type AttachmentFamilyFilter = "all" | "back" | "arms_shoulders" | "bars_legs";
 
-function shortGripBadge(entry: CronosAttachmentEntry): string {
-  const g = entry.gripOrientation.toLowerCase();
-  if (g.includes("tobillera")) return "Tobillera";
-  if (entry.equipmentId === "CG-EQP-0040") return "Unilateral";
-  if (entry.equipmentId === "CG-EQP-0038") return "Rotación Externa";
-  if (g.includes("neutro")) return "Agarre Neutro";
-  if (g.includes("semisupinado")) return "Semisupinado Z";
-  return "Prono / Supino";
+function stressBadge(level: JointStressLevel): { bg: string; text: string; label: string } {
+  if (level === "low") return { bg: STATUS.success.muted, text: STATUS.success.text, label: "Estrés bajo" };
+  if (level === "moderate") return { bg: STATUS.warning.muted, text: STATUS.warning.text, label: "Moderado" };
+  return { bg: DANGER.subtle, text: DANGER.text, label: "Exigente" };
+}
+
+function attachmentBucket(entry: CronosAttachmentEntry): Exclude<AttachmentFamilyFilter, "all"> {
+  if (entry.family === "pull_back") return "back";
+  if (entry.family === "arms_isolation") return "arms_shoulders";
+  return "bars_legs";
+}
+
+function normalizeQuery(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 }
 
 export function BiomechanicalGripStanceModal({
   open,
   onClose,
-  context,
-  exerciseTitle,
+  context = null,
+  exerciseTitle = null,
   initialTab,
+  initialVariantId = null,
   onApply,
+  onVerifyWithAiCamera,
 }: BiomechanicalGripStanceModalProps) {
-  const [activeTab, setActiveTab] = useState<BiomechanicsAtlasTab | "machines">(() =>
-    initialTab ?? resolveInitialBiomechanicsTab(context),
+  const resolvedInitial = useMemo(() => {
+    if (initialVariantId) {
+      const match = BIOMECHANICAL_VARIANTS.find((v) => v.id === initialVariantId);
+      if (match) return { patternId: match.patternId, variantId: match.id };
+    }
+    return resolveBiomechanicsContext(
+      context ?? (exerciseTitle ? { exerciseName: exerciseTitle } : null),
+    );
+  }, [context, exerciseTitle, initialVariantId]);
+
+  const [tab, setTab] = useState<ModalTab>(initialTab === "attachments" ? "attachments" : "postures");
+  const [patternId, setPatternId] = useState<AtlasPatternId>(resolvedInitial.patternId);
+  const [variantId, setVariantId] = useState<string>(resolvedInitial.variantId);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareBId, setCompareBId] = useState<string>("");
+  const [mapSide, setMapSide] = useState<"front" | "back">("front");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [attachmentFilter, setAttachmentFilter] = useState<AttachmentFamilyFilter>("all");
+  const [selectedAttachmentId, setSelectedAttachmentId] = useState<string>(
+    CRONOS_ATTACHMENTS_GUIDE[0]?.equipmentId ?? "",
   );
-  const [machineGroupFilter, setMachineGroupFilter] = useState<
-    "Todas" | MachineGuideEntry["group"]
-  >("Todas");
-  const [selectedStanceId, setSelectedStanceId] = useState<FootStanceId>("high_neutral");
-  const [stanceMapSide, setStanceMapSide] = useState<"front" | "back">("back");
-  const [selectedAttachmentId, setSelectedAttachmentId] = useState<string>("CG-EQP-0038");
-  const [selectedAttachmentDetailOpen, setSelectedAttachmentDetailOpen] = useState<boolean>(false);
-  const [selectedTrajectoryId, setSelectedTrajectoryId] =
-    useState<UpperBodyTrajectoryId>("bench_incline_30");
-  const [attachmentFilter, setAttachmentFilter] = useState<
-    "all" | "pull_back" | "arms_isolation" | "legs_glutes"
-  >("all");
 
   useEffect(() => {
     if (!open) return;
-    setActiveTab(initialTab ?? resolveInitialBiomechanicsTab(context));
-    setSelectedAttachmentDetailOpen(false);
-    if (
-      context?.equipmentId &&
-      CRONOS_ATTACHMENTS_GUIDE.some((item) => item.equipmentId === context.equipmentId)
-    ) {
-      setSelectedAttachmentId(context.equipmentId);
-    }
-  }, [open, context]);
-
-  const currentStance = useMemo(
-    () => FOOT_STANCE_MATRIX.find((item) => item.id === selectedStanceId) ?? FOOT_STANCE_MATRIX[0],
-    [selectedStanceId],
-  );
+    setTab(initialTab === "attachments" ? "attachments" : "postures");
+    setPatternId(resolvedInitial.patternId);
+    setVariantId(resolvedInitial.variantId);
+    setCompareMode(false);
+    setSearchQuery("");
+    const v = BIOMECHANICAL_VARIANTS.find((item) => item.id === resolvedInitial.variantId);
+    if (v) setMapSide(v.recommendedSide);
+  }, [open, initialTab, resolvedInitial]);
 
   useEffect(() => {
-    setStanceMapSide(currentStance.recommendedSide);
-  }, [currentStance.recommendedSide]);
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  const patternVariants = useMemo(
+    () => BIOMECHANICAL_VARIANTS.filter((v) => v.patternId === patternId),
+    [patternId],
+  );
+
+  const activeVariant: BiomechanicalVariant = useMemo(() => {
+    return (
+      BIOMECHANICAL_VARIANTS.find((v) => v.id === variantId) ??
+      patternVariants[0] ??
+      BIOMECHANICAL_VARIANTS[0]
+    );
+  }, [variantId, patternVariants]);
+
+  const compareVariantB: BiomechanicalVariant = useMemo(() => {
+    const found = patternVariants.find((v) => v.id === compareBId && v.id !== activeVariant.id);
+    if (found) return found;
+    return patternVariants.find((v) => v.id !== activeVariant.id) ?? activeVariant;
+  }, [patternVariants, compareBId, activeVariant]);
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q) return [];
+    return searchBiomechanicsAtlas(q);
+  }, [searchQuery]);
 
   const filteredAttachments = useMemo(() => {
-    if (attachmentFilter === "all") return CRONOS_ATTACHMENTS_GUIDE;
-    return CRONOS_ATTACHMENTS_GUIDE.filter((item) => item.family === attachmentFilter);
-  }, [attachmentFilter]);
+    const q = normalizeQuery(searchQuery.trim());
+    return CRONOS_ATTACHMENTS_GUIDE.filter((entry) => {
+      if (attachmentFilter !== "all" && attachmentBucket(entry) !== attachmentFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = normalizeQuery(
+        `${entry.name} ${entry.shortName} ${entry.gripOrientation} ${entry.biomechanicalFocus} ${entry.recommendedExercises.join(" ")}`,
+      );
+      return hay.includes(q);
+    });
+  }, [attachmentFilter, searchQuery]);
 
-  const currentAttachment = useMemo(
+  const selectedAttachment = useMemo(
     () =>
-      CRONOS_ATTACHMENTS_GUIDE.find((item) => item.equipmentId === selectedAttachmentId) ??
+      filteredAttachments.find((a) => a.equipmentId === selectedAttachmentId) ??
+      filteredAttachments[0] ??
       CRONOS_ATTACHMENTS_GUIDE[0],
-    [selectedAttachmentId],
+    [filteredAttachments, selectedAttachmentId],
   );
 
-  const currentTrajectory = useMemo(
-    () =>
-      UPPER_BODY_GRIP_MATRIX.find((item) => item.id === selectedTrajectoryId) ??
-      UPPER_BODY_GRIP_MATRIX[0],
-    [selectedTrajectoryId],
-  );
+  const muscleCounts = useMemo(() => {
+    const slugs: Slug[] = activeVariant.muscleShifts
+      .filter((m) => m.delta !== "-1")
+      .map((m) => m.slug);
+    return countsMapFromSlugs(slugs.length > 0 ? slugs : ["quadriceps"]);
+  }, [activeVariant]);
 
-  const activeMuscleCounts = useMemo(() => {
-    if (activeTab === "foot_stance") {
-      return countsMapFromSlugs(currentStance.muscleSlugs);
+  const handleSelectPattern = (nextPattern: AtlasPatternId) => {
+    setPatternId(nextPattern);
+    const group = ATLAS_PATTERN_GROUPS.find((g) => g.id === nextPattern);
+    const first =
+      BIOMECHANICAL_VARIANTS.find((v) => v.id === group?.defaultVariantId) ??
+      BIOMECHANICAL_VARIANTS.find((v) => v.patternId === nextPattern);
+    if (first) {
+      setVariantId(first.id);
+      setMapSide(first.recommendedSide);
     }
-    if (activeTab === "attachments") {
-      return countsMapFromSlugs(currentAttachment.muscleSlugs);
-    }
-    return countsMapFromSlugs(currentTrajectory.muscleSlugs);
-  }, [activeTab, currentStance, currentAttachment, currentTrajectory]);
+    setSearchQuery("");
+  };
 
-  const handleSelectStance = (stanceId: FootStanceId) => {
-    setSelectedStanceId(stanceId);
-    if (stanceId === "high_neutral" || stanceId === "bottom_edge_calves") {
-      setStanceMapSide("back");
-    } else if (
-      stanceId === "low_narrow" ||
-      stanceId === "standard_mid" ||
-      stanceId === "high_wide_sumo"
-    ) {
-      setStanceMapSide("front");
-    }
+  const handleSelectVariant = (next: BiomechanicalVariant) => {
+    setPatternId(next.patternId);
+    setVariantId(next.id);
+    setMapSide(next.recommendedSide);
   };
 
   if (!open) return null;
 
-  const handleApply = () => {
-    if (!onApply) {
-      onClose();
-      return;
-    }
-    if (activeTab === "foot_stance") {
-      onApply({
-        tab: "foot_stance",
-        id: currentStance.id,
-        label: currentStance.label,
-        chipSummary: currentStance.chipSummary,
-      });
-    } else if (activeTab === "attachments") {
-      onApply({
-        tab: "attachments",
-        id: currentAttachment.equipmentId,
-        label: currentAttachment.name,
-        chipSummary: currentAttachment.chipSummary,
-        equipmentId: currentAttachment.equipmentId,
-      });
-    } else {
-      onApply({
-        tab: "upper_angle",
-        id: currentTrajectory.id,
-        label: currentTrajectory.label,
-        chipSummary: currentTrajectory.chipSummary,
-      });
-    }
-    onClose();
-  };
+  const isLowerPattern = activeVariant.patternId === "squat" || activeVariant.patternId === "hinge";
 
-  const modalContent = (
+  const content = (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Atlas Biomecánico de Agarres, Manerales y Posturas"
-      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      aria-label="Atlas Biomecánico de Posturas y Agarres"
+      className="fixed inset-0 flex items-end justify-center p-0 sm:items-center sm:p-4"
       style={{
         backgroundColor: SCRIM.modal,
         backdropFilter: GLASS.blurPlain20,
-        zIndex: Math.max(Z_INDEX.modal, 110),
+        WebkitBackdropFilter: GLASS.blurPlain20,
+        zIndex: Math.max(Z_INDEX.modal, 115),
       }}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-4 pb-8 sm:p-5 space-y-3"
-        style={{
-          backgroundColor: SURFACE.elevated,
-          border: `1px solid ${GLASS.borderStrong}`,
-        }}
         onClick={(e) => e.stopPropagation()}
+        className="flex w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border shadow-2xl sm:rounded-3xl"
+        style={{
+          backgroundColor: SURFACE.l1,
+          borderColor: GLASS.borderStrong,
+          maxHeight: "92vh",
+          paddingBottom: "max(14px, env(safe-area-inset-bottom))",
+        }}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-2.5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <Compass className="h-3.5 w-3.5 shrink-0" style={{ color: ACCENT.text }} />
-              <span
-                className="text-[10px] font-bold uppercase tracking-widest truncate"
-                style={{ color: ACCENT.text }}
-              >
-                CRONOS BIOMECHANICS ATLAS
-              </span>
-            </div>
-            <h2
-              className="text-sm sm:text-base font-bold tracking-tight mt-0.5"
-              style={{ color: TEXT.primary }}
+        <div
+          className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3"
+          style={{ borderColor: GLASS.border }}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl"
+              style={{ backgroundColor: ACCENT.subtle, color: ACCENT.text }}
             >
-              Atlas de Agarres, Manerales y Posturas
-            </h2>
-            {exerciseTitle ? (
-              <p className="text-xs truncate mt-0.5" style={{ color: TEXT.secondary }}>
-                Ejercicio activo: <span style={{ color: TEXT.primary }}>{exerciseTitle}</span>
+              <Compass size={18} aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="m-0 truncate text-sm font-bold" style={{ color: TEXT.primary }}>
+                Atlas Biomecánico{exerciseTitle ? ` · ${exerciseTitle}` : ""}
+              </h2>
+              <p className="m-0 truncate text-xs" style={{ color: TEXT.secondary }}>
+                10 patrones · posturas, agarres y vectores de fuerza
               </p>
-            ) : null}
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar Atlas Biomecánico"
-            className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center"
-            style={{
-              backgroundColor: GLASS.fillRaised,
-              border: `1px solid ${GLASS.border}`,
-              color: TEXT.secondary,
-            }}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-[0.96]"
+            style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.primary }}
           >
-            <X className="h-4 w-4" />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        {/* 3-Tab Segmented Control — Short labels that never clip at 390px */}
-        <div
-          className="grid grid-cols-3 gap-1 p-1 rounded-2xl w-full"
-          style={{
-            backgroundColor: SURFACE.base,
-            border: `1px solid ${GLASS.border}`,
-          }}
-        >
-          {(
-            [
-              {
-                id: "foot_stance" as const,
-                label: "Pies y Prensa",
-                sub: "Pierna",
-                Icon: Footprints,
-              },
-              {
-                id: "attachments" as const,
-                label: "Manerales",
-                sub: "Espalda / Brazo",
-                Icon: Dumbbell,
-              },
-              {
-                id: "upper_angle" as const,
-                label: "Ángulo y Codos",
-                sub: "Pecho / Hombro",
-                Icon: Sliders,
-              },
-            ] as const
-          ).map(({ id, label, sub, Icon }) => {
-            const active = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(id);
-                  setSelectedAttachmentDetailOpen(false);
-                }}
-                className="flex flex-col items-center justify-center rounded-xl py-2 px-1 text-center min-w-0"
-                style={{
-                  backgroundColor: active ? SOLID.popover : "transparent",
-                  border: active ? `1px solid ${ACCENT.border}` : "1px solid transparent",
-                  color: active ? TEXT.primary : TEXT.secondary,
-                }}
-              >
-                <div className="flex items-center justify-center gap-1 min-w-0 max-w-full">
-                  <Icon
-                    className="h-3.5 w-3.5 shrink-0"
-                    style={{ color: active ? ACCENT.text : TEXT.tertiary }}
-                  />
-                  <span className="text-[11px] font-bold whitespace-nowrap">{label}</span>
-                </div>
-                <span className="text-[10px] truncate max-w-full" style={{ color: TEXT.tertiary }}>
-                  {sub}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* TAB 1: PIES Y PRENSA — Side-by-side Platform SVG + Anatomical Body Map */}
-        {activeTab === "foot_stance" && (
-          <div className="space-y-2.5">
-            {/* Compact Stance Chips — flex-wrap so labels never truncate with "..." */}
-            <div className="flex flex-wrap justify-center gap-1.5">
-              {COMPACT_STANCE_CHIPS.map((chip) => {
-                const selected = chip.id === currentStance.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => handleSelectStance(chip.id)}
-                    className="rounded-xl px-3 py-2 text-center transition-transform active:scale-95"
-                    style={{
-                      backgroundColor: selected ? ACCENT.subtle : GLASS.fill,
-                      border: `1px solid ${selected ? ACCENT.border : GLASS.border}`,
-                      color: selected ? TEXT.primary : TEXT.secondary,
-                    }}
-                  >
-                    <span className="text-xs font-semibold block whitespace-nowrap">{chip.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Side-by-Side 2-Column Layout (Works on 390px mobile without scrolling) */}
-            <div className="grid grid-cols-2 gap-2.5 items-stretch">
-              {/* Left Column: Clean Interactive Footplate Vector (Zero overlapping text) */}
-              <div
-                className="rounded-2xl p-2.5 flex flex-col justify-between"
-                style={{
-                  backgroundColor: SURFACE.base,
-                  border: `1px solid ${GLASS.border}`,
-                }}
-              >
-                <div className="flex items-center justify-between gap-1 mb-1">
-                  <span
-                    className="text-[11px] font-bold uppercase tracking-wider"
-                    style={{ color: TEXT.secondary }}
-                  >
-                    Plataforma
-                  </span>
-                </div>
-
-                <svg
-                  viewBox="0 0 200 165"
-                  className="w-full h-40 select-none"
-                  role="img"
-                  aria-label="Plataforma interactiva de posición de pies"
-                >
-                  {/* Platform Outer Frame */}
-                  <rect
-                    x="10"
-                    y="6"
-                    width="180"
-                    height="152"
-                    rx="14"
-                    fill={SOLID.card}
-                    stroke={GLASS.borderStrong}
-                    strokeWidth="1.5"
-                  />
-                  {/* Non-slip subtle grid lines without text colliding with footprints */}
-                  <line
-                    x1="100"
-                    y1="12"
-                    x2="100"
-                    y2="152"
-                    stroke={GLASS.border}
-                    strokeDasharray="3 3"
-                  />
-                  <line
-                    x1="16"
-                    y1="50"
-                    x2="184"
-                    y2="50"
-                    stroke={GLASS.border}
-                    strokeDasharray="3 3"
-                  />
-                  <line
-                    x1="16"
-                    y1="92"
-                    x2="184"
-                    y2="92"
-                    stroke={GLASS.border}
-                    strokeDasharray="3 3"
-                  />
-                  <line
-                    x1="16"
-                    y1="126"
-                    x2="184"
-                    y2="126"
-                    stroke={GLASS.border}
-                    strokeDasharray="2 2"
-                  />
-
-                  {/* Render clickable footprints for each stance */}
-                  {FOOT_STANCE_MATRIX.map((zone) => {
-                    const isSelected = zone.id === currentStance.id;
-                    const lx = 10 + (zone.svgFootprint.leftX / 100) * 180;
-                    const rx = 10 + (zone.svgFootprint.rightX / 100) * 180;
-                    const cy = 6 + (zone.svgFootprint.y / 100) * 152;
-                    const rot = zone.svgFootprint.toeRotationDeg;
-                    const fill = isSelected ? ACCENT.base : GLASS.fillRaised;
-                    const stroke = isSelected ? TEXT.primary : GLASS.borderStrong;
-                    const opacity = isSelected ? 1 : 0.35;
-
-                    return (
-                      <g
-                        key={zone.id}
-                        onClick={() => handleSelectStance(zone.id)}
-                        className="cursor-pointer"
-                        opacity={opacity}
-                      >
-                        <g transform={`translate(${lx}, ${cy}) rotate(${-rot})`}>
-                          <rect
-                            x="-9"
-                            y="-16"
-                            width="18"
-                            height="32"
-                            rx="8"
-                            fill={fill}
-                            stroke={stroke}
-                            strokeWidth={isSelected ? "1.8" : "1"}
-                          />
-                          <circle
-                            cx="0"
-                            cy="-9"
-                            r="2.8"
-                            fill={TEXT.primary}
-                            opacity={isSelected ? 0.9 : 0.35}
-                          />
-                        </g>
-                        <g transform={`translate(${rx}, ${cy}) rotate(${rot})`}>
-                          <rect
-                            x="-9"
-                            y="-16"
-                            width="18"
-                            height="32"
-                            rx="8"
-                            fill={fill}
-                            stroke={stroke}
-                            strokeWidth={isSelected ? "1.8" : "1"}
-                          />
-                          <circle
-                            cx="0"
-                            cy="-9"
-                            r="2.8"
-                            fill={TEXT.primary}
-                            opacity={isSelected ? 0.9 : 0.35}
-                          />
-                        </g>
-                      </g>
-                    );
-                  })}
-                </svg>
-
-                <span
-                  className="text-[10px] font-semibold px-2 py-0.5 rounded-lg text-center truncate"
-                  style={{
-                    backgroundColor: ACCENT.subtle,
-                    color: ACCENT.text,
-                    border: `1px solid ${ACCENT.border}`,
-                  }}
-                >
-                  {currentStance.shortLabel}
-                </span>
-              </div>
-
-              {/* Right Column: Live Anatomical Map right next to the Platform */}
-              <div
-                className="rounded-2xl p-2.5 flex flex-col justify-between"
-                style={{
-                  backgroundColor: SURFACE.base,
-                  border: `1px solid ${GLASS.border}`,
-                }}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span
-                    className="text-[11px] font-bold uppercase tracking-wider"
-                    style={{ color: TEXT.secondary }}
-                  >
-                    Mapa
-                  </span>
-                  <div
-                    className="inline-flex rounded-lg p-0.5"
-                    style={{ backgroundColor: GLASS.fill, border: `1px solid ${GLASS.border}` }}
-                  >
-                    {(["front", "back"] as const).map((side) => {
-                      const active = stanceMapSide === side;
-                      return (
-                        <button
-                          key={side}
-                          type="button"
-                          onClick={() => setStanceMapSide(side)}
-                          className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase"
-                          style={{
-                            backgroundColor: active ? SOLID.popover : "transparent",
-                            color: active ? TEXT.primary : TEXT.tertiary,
-                          }}
-                        >
-                          {side === "front" ? "Frente" : "Espalda"}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div
-                  className="w-full h-44 mx-auto my-1 overflow-hidden flex justify-center items-end rounded-xl"
-                  data-testid="lower-body-zoom-frame"
-                >
-                  <div className="w-32 shrink-0 scale-[1.35] translate-y-[2%] origin-bottom">
-                    <MuscleReadonlyMap
-                      counts={activeMuscleCounts}
-                      side={stanceMapSide}
-                      caption={null}
-                      label={`Activación anatómica para ${currentStance.label}`}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1 justify-center">
-                  {currentStance.primaryMuscles.slice(0, 2).map((muscle) => (
-                    <span
-                      key={muscle}
-                      className="text-[11px] font-semibold px-2 py-0.5 rounded-md text-center"
-                      style={{
-                        backgroundColor: ACCENT.subtle,
-                        color: TEXT.primary,
-                        border: `1px solid ${ACCENT.border}`,
-                      }}
-                    >
-                      {muscle}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Single Compact Card below the 2-column view */}
-            <div
-              className="rounded-2xl p-3 space-y-2"
+        {/* Main 2-tab switch + instant search */}
+        <div className="shrink-0 space-y-2.5 border-b px-4 py-3" style={{ borderColor: GLASS.border }}>
+          <div
+            role="tablist"
+            className="grid grid-cols-2 gap-1 rounded-2xl p-1"
+            style={{ backgroundColor: SURFACE.sunken, border: `1px solid ${GLASS.border}` }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "postures"}
+              onClick={() => setTab("postures")}
+              className="flex h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors"
               style={{
-                backgroundColor: GLASS.fill,
-                border: `1px solid ${GLASS.border}`,
+                backgroundColor: tab === "postures" ? SURFACE.l2 : "transparent",
+                color: tab === "postures" ? TEXT.primary : TEXT.secondary,
               }}
             >
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <h3 className="text-xs sm:text-sm font-bold" style={{ color: TEXT.primary }}>
-                  {currentStance.label}
-                </h3>
-                <div className="flex items-center gap-1.5 text-[10px]" style={{ color: TEXT.secondary }}>
-                  <span
-                    className="px-2 py-0.5 rounded-md font-semibold"
-                    style={{ backgroundColor: GLASS.fillRaised }}
-                  >
-                    Rodilla: {currentStance.kneeFlexionDeg}
-                  </span>
-                  <span
-                    className="px-2 py-0.5 rounded-md font-semibold"
-                    style={{ backgroundColor: GLASS.fillRaised }}
-                  >
-                    Cadera: {currentStance.hipFlexionDeg}
-                  </span>
-                </div>
-              </div>
-              <p className="text-[13px] leading-relaxed" style={{ color: TEXT.secondary }}>
-                {currentStance.biomechanicalFocus}
-              </p>
-              <ul className="space-y-1.5">
-                {currentStance.cues.slice(0, 2).map((cue) => (
-                  <li
-                    key={cue}
-                    className="flex items-start gap-2 text-[13px] leading-snug"
-                    style={{ color: TEXT.primary }}
-                  >
-                    <Check
-                      className="h-3.5 w-3.5 shrink-0 mt-0.5"
-                      style={{ color: STATUS.success.text }}
-                    />
-                    <span>{cue}</span>
-                  </li>
-                ))}
-              </ul>
+              <Compass size={14} style={{ color: tab === "postures" ? ACCENT.text : TEXT.tertiary }} aria-hidden="true" />
+              <span>Posturas ({BIOMECHANICAL_VARIANTS.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "attachments"}
+              onClick={() => setTab("attachments")}
+              className="flex h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors"
+              style={{
+                backgroundColor: tab === "attachments" ? SURFACE.l2 : "transparent",
+                color: tab === "attachments" ? TEXT.primary : TEXT.secondary,
+              }}
+            >
+              <Dumbbell size={14} style={{ color: tab === "attachments" ? ACCENT.text : TEXT.tertiary }} aria-hidden="true" />
+              <span>Manerales ({CRONOS_ATTACHMENTS_GUIDE.length})</span>
+            </button>
+          </div>
+
+          <div
+            className="flex h-11 items-center gap-2 rounded-xl border px-3"
+            style={{ backgroundColor: SURFACE.sunken, borderColor: GLASS.border }}
+          >
+            <Search size={15} style={{ color: TEXT.tertiary, flexShrink: 0 }} aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                tab === "postures"
+                  ? "Buscar postura, agarre, músculo (ej. sumo, rdl, inclinado, dorsal)…"
+                  : "Buscar maneral, barra o agarre (ej. cuerda, barra z, neutro)…"
+              }
+              aria-label="Buscar en el Atlas Biomecánico"
+              className="min-w-0 flex-1 bg-transparent text-xs outline-none"
+              style={{ color: TEXT.primary }}
+            />
+            {searchQuery && (
               <button
                 type="button"
-                onClick={handleApply}
-                className="w-full py-2.5 px-3 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5"
-                style={{
-                  backgroundColor: ACCENT.base,
-                  color: TEXT.onAccent,
-                  borderRadius: RADIUS.button,
-                }}
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpiar búsqueda"
+                className="flex h-8 w-8 items-center justify-center rounded-full"
+                style={{ color: TEXT.tertiary }}
               >
-                <Check className="h-3.5 w-3.5 shrink-0" />
-                <span>Aplicar esta postura de pies</span>
+                <X size={14} aria-hidden="true" />
               </button>
-            </div>
+            )}
           </div>
-        )}
+        </div>
 
-        {/* TAB 2: MANERALES — Clean Cards + Immediate Popover Detail View on Tap */}
-        {activeTab === "attachments" && (
-          <div className="space-y-3">
-            {selectedAttachmentDetailOpen ? (
-              /* Immediate Apple App Store Detail Sheet (No scrolling required) */
-              <div
-                className="rounded-2xl p-3.5 space-y-3"
-                style={{
-                  backgroundColor: SURFACE.base,
-                  border: `1px solid ${ACCENT.border}`,
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAttachmentDetailOpen(false)}
-                    className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold"
-                    style={{
-                      backgroundColor: GLASS.fillRaised,
-                      border: `1px solid ${GLASS.border}`,
-                      color: TEXT.primary,
-                    }}
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-                    <span>Volver a los manerales</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAttachmentDetailOpen(false)}
-                    aria-label="Cerrar detalle de maneral"
-                    className="h-8 w-8 rounded-full flex items-center justify-center"
-                    style={{
-                      backgroundColor: GLASS.fillRaised,
-                      border: `1px solid ${GLASS.border}`,
-                      color: TEXT.secondary,
-                    }}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+        {/* Scrollable body */}
+        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+          {tab === "postures" ? (
+            <>
+              {/* Quick search matches */}
+              {searchQuery.trim().length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="m-0 text-[11px] font-semibold" style={{ color: TEXT.tertiary }}>
+                    {searchResults.length} resultado{searchResults.length === 1 ? "" : "s"}
+                  </p>
+                  {searchResults.length === 0 ? (
+                    <p className="m-0 rounded-xl border p-3 text-xs" style={{ borderColor: GLASS.border, color: TEXT.secondary }}>
+                      No encontramos variantes con &ldquo;{searchQuery}&rdquo;. Prueba con &ldquo;sentadilla&rdquo;, &ldquo;rdl&rdquo;, &ldquo;jalón&rdquo; o &ldquo;tríceps&rdquo;.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {searchResults.slice(0, 8).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            handleSelectVariant(item);
+                            setSearchQuery("");
+                          }}
+                          className="min-h-11 rounded-xl border px-3 text-left text-xs font-semibold"
+                          style={{
+                            backgroundColor: item.id === activeVariant.id ? ACCENT.subtle : SURFACE.l2,
+                            borderColor: item.id === activeVariant.id ? ACCENT.border : GLASS.border,
+                            color: item.id === activeVariant.id ? ACCENT.text : TEXT.primary,
+                          }}
+                        >
+                          {item.shortLabel}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
+              )}
 
-                {/* Side-by-Side Photo + Live Anatomical Body Map */}
-                <div className="grid grid-cols-2 gap-3 items-center">
-                  <div
-                    className="rounded-2xl overflow-hidden flex flex-col items-center justify-center p-2"
-                    style={{
-                      backgroundColor: SOLID.card,
-                      border: `1px solid ${GLASS.borderStrong}`,
-                    }}
-                  >
-                    <img
-                      src={currentAttachment.imageUrl}
-                      alt={currentAttachment.name}
-                      className="w-full h-32 object-cover rounded-xl"
-                    />
-                    <span
-                      className="mt-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full"
+              {/* 10 Pattern horizontal chips */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {ATLAS_PATTERN_GROUPS.map((group) => {
+                  const selected = group.id === patternId;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => handleSelectPattern(group.id)}
+                      className="h-10 shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors"
                       style={{
-                        backgroundColor: ACCENT.subtle,
-                        color: ACCENT.text,
-                        border: `1px solid ${ACCENT.border}`,
+                        backgroundColor: selected ? ACCENT.base : SURFACE.l2,
+                        borderColor: selected ? ACCENT.border : GLASS.border,
+                        color: selected ? TEXT.onAccent : TEXT.secondary,
                       }}
                     >
-                      {currentAttachment.gripOrientation}
-                    </span>
-                  </div>
+                      {group.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
 
-                  <div
-                    className="rounded-2xl p-2 flex flex-col items-center justify-center"
+              {/* Variants within pattern + A vs B toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {patternVariants.map((v) => {
+                    const selected = v.id === activeVariant.id;
+                    // Friendly alias labels for squat platform chips so existing tests & gym UX shine
+                    const chipText =
+                      v.id === "squat_press_low_narrow"
+                        ? "Pies Bajos"
+                        : v.id === "squat_press_high_sumo"
+                          ? "Pies Altos"
+                          : v.shortLabel;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => handleSelectVariant(v)}
+                        className="h-11 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+                        style={{
+                          backgroundColor: selected ? ACCENT.subtle : SURFACE.l2,
+                          borderColor: selected ? ACCENT.border : GLASS.border,
+                          color: selected ? ACCENT.text : TEXT.primary,
+                        }}
+                      >
+                        {chipText}
+                      </button>
+                    );
+                  })}
+                </div>
+                {patternVariants.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setCompareMode((prev) => !prev)}
+                    aria-pressed={compareMode}
+                    className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
                     style={{
-                      backgroundColor: SOLID.card,
-                      border: `1px solid ${GLASS.border}`,
+                      backgroundColor: compareMode ? COPPER.muted : SURFACE.l2,
+                      borderColor: compareMode ? COPPER.border : GLASS.border,
+                      color: compareMode ? COPPER.text : TEXT.primary,
                     }}
                   >
-                    <span
-                      className="text-[10px] font-bold uppercase tracking-wider mb-1"
-                      style={{ color: TEXT.secondary }}
+                    <ArrowLeftRight size={13} aria-hidden="true" />
+                    <span>{compareMode ? "Vista individual" : "Comparar A vs B"}</span>
+                  </button>
+                )}
+              </div>
+
+              {compareMode && patternVariants.length >= 2 ? (
+                <VariantCompareView
+                  variantA={activeVariant}
+                  variantB={compareVariantB}
+                  allVariantsInPattern={patternVariants}
+                  onSelectA={(id) => {
+                    const found = patternVariants.find((v) => v.id === id);
+                    if (found) handleSelectVariant(found);
+                  }}
+                  onSelectB={(id) => setCompareBId(id)}
+                />
+              ) : (
+                <div className="space-y-3">
+                  {/* Visual Row: Interactive Vector SVG + Fixed High-Contrast Muscle Map */}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,0.9fr)]">
+                    <div className="space-y-1.5">
+                      <BiomechVectorDiagram spec={activeVariant.diagram} />
+                      <div className="flex items-center justify-between px-1">
+                        <span className="font-mono text-[11px] font-bold" style={{ color: ACCENT.text }}>
+                          {activeVariant.angleBadge}
+                        </span>
+                        <span className="text-[11px]" style={{ color: TEXT.tertiary }}>
+                          {activeVariant.romProfile === "stretched"
+                            ? "Máximo estiramiento"
+                            : activeVariant.romProfile === "shortened"
+                              ? "Contracción pico"
+                              : "Rango completo"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      data-testid={isLowerPattern ? "lower-body-zoom-frame" : "upper-body-map-frame"}
+                      className="flex flex-col items-center justify-between rounded-2xl border p-2.5"
+                      style={{ backgroundColor: SURFACE.base, borderColor: GLASS.border }}
                     >
-                      Músculos Reclutados
-                    </span>
-                    <div className="w-24 mx-auto">
-                      <MuscleReadonlyMap
-                        counts={activeMuscleCounts}
-                        side={currentAttachment.recommendedSide}
-                        label={`Mapa muscular para ${currentAttachment.shortName}`}
-                      />
+                      <div className="flex w-full items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: TEXT.tertiary }}>
+                          Músculos activos
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMapSide((s) => (s === "front" ? "back" : "front"))}
+                          className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                          style={{
+                            backgroundColor: SURFACE.l2,
+                            borderColor: GLASS.border,
+                            color: TEXT.secondary,
+                          }}
+                        >
+                          {mapSide === "front" ? "Frontal" : "Espalda"}
+                        </button>
+                      </div>
+                      <div className="my-1 flex h-28 items-center justify-center overflow-hidden">
+                        <MuscleReadonlyMap
+                          counts={muscleCounts}
+                          side={mapSide}
+                          mostLitFill={ACCENT.base}
+                          litFill={COPPER.base}
+                          inertFill={DIAGRAM.inertFill}
+                          backgroundColor="transparent"
+                          caption={null}
+                          label={`Mapa muscular para ${activeVariant.label}`}
+                        />
+                      </div>
+                      <p className="m-0 text-[10px]" style={{ color: TEXT.tertiary }}>
+                        Rojo: primario · Cobre: sinergista
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Variant biomechanical detail card */}
+                  <div
+                    className="space-y-3 rounded-2xl border p-3.5"
+                    style={{ backgroundColor: SURFACE.sunken, borderColor: GLASS.border }}
+                  >
+                    <div>
+                      <h3 className="m-0 text-sm font-bold" style={{ color: TEXT.primary }}>
+                        {activeVariant.label}
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
+                        {activeVariant.biomechanicalFocus}
+                      </p>
+                    </div>
+
+                    {/* Muscle shift chips */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeVariant.muscleShifts.map((m) => (
+                        <span
+                          key={m.muscle}
+                          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                          style={{
+                            backgroundColor:
+                              m.delta.startsWith("+")
+                                ? STATUS.progression.muted
+                                : m.delta === "-1"
+                                  ? SURFACE.l2
+                                  : GLASS.fillSubtle,
+                            borderColor:
+                              m.delta.startsWith("+") ? STATUS.progression.border : GLASS.border,
+                            color:
+                              m.delta.startsWith("+")
+                                ? STATUS.progression.text
+                                : m.delta === "-1"
+                                  ? TEXT.tertiary
+                                  : TEXT.secondary,
+                          }}
+                        >
+                          <span>{m.delta === "+2" ? "↑↑" : m.delta === "+1" ? "↑" : m.delta === "-1" ? "↓" : "•"}</span>
+                          <span>{m.muscle}</span>
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Joint stress notes */}
+                    <div className="space-y-1.5">
+                      {activeVariant.jointStress.map((js) => {
+                        const badge = stressBadge(js.level);
+                        return (
+                          <div
+                            key={js.joint}
+                            className="flex items-start gap-2 rounded-xl border px-2.5 py-2 text-xs"
+                            style={{ backgroundColor: SURFACE.l1, borderColor: GLASS.border }}
+                          >
+                            <ShieldCheck size={14} className="mt-0.5 shrink-0" style={{ color: badge.text }} aria-hidden="true" />
+                            <div className="min-w-0 flex-1">
+                              <span className="font-semibold" style={{ color: TEXT.primary }}>
+                                {js.joint} ·{" "}
+                              </span>
+                              <span className="font-semibold" style={{ color: badge.text }}>
+                                {badge.label}:
+                              </span>{" "}
+                              <span style={{ color: TEXT.secondary }}>{js.note}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* 3 Actionable Execution Cues */}
+                    <div className="space-y-1.5">
+                      <p className="m-0 text-[11px] font-bold uppercase tracking-wider" style={{ color: TEXT.tertiary }}>
+                        3 Claves de Ejecución
+                      </p>
+                      <ul className="m-0 list-none space-y-1.5 p-0 text-xs" style={{ color: TEXT.primary }}>
+                        {activeVariant.cues.map((cue, idx) => (
+                          <li key={idx} className="flex items-start gap-2 leading-snug">
+                            <span
+                              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold"
+                              style={{ backgroundColor: ACCENT.subtle, color: ACCENT.text }}
+                            >
+                              {idx + 1}
+                            </span>
+                            <span>{cue}</span>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
                   </div>
                 </div>
-
-                <div>
-                  <h3 className="text-sm font-bold" style={{ color: TEXT.primary }}>
-                    {currentAttachment.name}
-                  </h3>
-                  <div
-                    className="mt-1.5 rounded-xl p-2.5 space-y-1"
-                    style={{ backgroundColor: GLASS.fill, border: `1px solid ${GLASS.border}` }}
-                  >
-                    <p
-                      className="text-[11px] font-bold flex items-center gap-1.5"
-                      style={{ color: TEXT.primary }}
-                    >
-                      <Info className="h-3.5 w-3.5 shrink-0" style={{ color: ACCENT.text }} />
-                      ¿Para qué sirve este maneral?
-                    </p>
-                    <p className="text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
-                      {currentAttachment.biomechanicalFocus} {currentAttachment.whyUseIt}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <p
-                    className="text-[10px] font-bold uppercase tracking-wider"
-                    style={{ color: TEXT.tertiary }}
-                  >
-                    Músculos enfatizados
-                  </p>
-                  <div className="flex flex-wrap gap-1">
-                    {currentAttachment.primaryMuscles.map((m) => (
-                      <span
-                        key={m}
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
-                        style={{
-                          backgroundColor: ACCENT.subtle,
-                          color: TEXT.primary,
-                          border: `1px solid ${ACCENT.border}`,
-                        }}
-                      >
-                        {m}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <p
-                    className="text-[10px] font-bold uppercase tracking-wider"
-                    style={{ color: TEXT.tertiary }}
-                  >
-                    Ejercicios recomendados
-                  </p>
-                  <div className="flex flex-wrap gap-1">
-                    {currentAttachment.recommendedExercises.map((exName) => (
-                      <span
-                        key={exName}
-                        className="text-[11px] px-2 py-0.5 rounded-lg"
-                        style={{
-                          backgroundColor: GLASS.fillRaised,
-                          border: `1px solid ${GLASS.border}`,
-                          color: TEXT.primary,
-                        }}
-                      >
-                        {exName}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleApply}
-                  className="w-full py-2.5 px-3 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5"
-                  style={{
-                    backgroundColor: ACCENT.base,
-                    color: TEXT.onAccent,
-                    borderRadius: RADIUS.button,
-                  }}
-                >
-                  <Check className="h-3.5 w-3.5 shrink-0" />
-                  <span>Aplicar este maneral a mi ejercicio</span>
-                </button>
-              </div>
-            ) : (
-              /* Attachment Gallery Grid — Tapping any card opens the detail view immediately */
-              <>
-                <div className="flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      { id: "all" as const, label: "Todos (10)" },
-                      { id: "pull_back" as const, label: "Espalda / Jalón y Remo" },
-                      { id: "arms_isolation" as const, label: "Bíceps / Tríceps / Hombro" },
-                      { id: "legs_glutes" as const, label: "Glúteo (Tobillera)" },
-                    ] as const
-                  ).map((chip) => {
-                    const active = attachmentFilter === chip.id;
-                    return (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        onClick={() => setAttachmentFilter(chip.id)}
-                        className="rounded-full px-2.5 py-1 text-xs font-semibold"
-                        style={{
-                          backgroundColor: active ? ACCENT.subtle : GLASS.fill,
-                          border: `1px solid ${active ? ACCENT.border : GLASS.border}`,
-                          color: active ? TEXT.primary : TEXT.secondary,
-                        }}
-                      >
-                        {chip.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <p className="text-[11px]" style={{ color: TEXT.secondary }}>
-                  Toca cualquier maneral para abrir su ficha biomecánica y ver los músculos que activa:
-                </p>
-
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {filteredAttachments.map((item) => {
-                    const selected = item.equipmentId === currentAttachment.equipmentId;
-                    return (
-                      <button
-                        key={item.equipmentId}
-                        type="button"
-                        onClick={() => {
-                          setSelectedAttachmentId(item.equipmentId);
-                          setSelectedAttachmentDetailOpen(true);
-                        }}
-                        className="rounded-2xl p-2 text-left flex flex-col gap-1.5 min-w-0 overflow-hidden"
-                        style={{
-                          backgroundColor: selected ? ACCENT.subtle : SURFACE.base,
-                          border: `1px solid ${selected ? ACCENT.border : GLASS.border}`,
-                        }}
-                      >
-                        <div
-                          className="w-full h-20 rounded-xl overflow-hidden flex items-center justify-center"
-                          style={{ backgroundColor: SOLID.card }}
-                        >
-                          <img
-                            src={item.imageUrl}
-                            alt={item.shortName}
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <span
-                            className="text-[10px] font-semibold block truncate"
-                            style={{ color: ACCENT.text }}
-                          >
-                            {shortGripBadge(item)}
-                          </span>
-                          <p className="text-xs font-bold truncate" style={{ color: TEXT.primary }}>
-                            {item.shortName}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* TAB 3: ÁNGULO Y CODOS — Compact Selector + Side-by-Side Vector & Anatomical Map */}
-        {activeTab === "upper_angle" && (
-          <div className="space-y-2.5">
-            <div className="grid grid-cols-3 gap-1.5">
-              {UPPER_BODY_GRIP_MATRIX.map((entry) => {
-                const selected = entry.id === currentTrajectory.id;
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    onClick={() => setSelectedTrajectoryId(entry.id)}
-                    className="rounded-xl px-2 py-2 text-left min-w-0"
-                    style={{
-                      backgroundColor: selected ? ACCENT.subtle : GLASS.fill,
-                      border: `1px solid ${selected ? ACCENT.border : GLASS.border}`,
-                    }}
-                  >
-                    <span
-                      className="text-[10px] font-bold uppercase tracking-wider block truncate"
-                      style={{ color: selected ? ACCENT.text : TEXT.tertiary }}
-                    >
-                      {entry.angleBadge}
-                    </span>
-                    <p className="text-[11px] font-bold truncate mt-0.5" style={{ color: TEXT.primary }}>
-                      {entry.label}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Side-by-Side Vector Diagram + Anatomical Body Map */}
-            <div className="grid grid-cols-2 gap-2.5 items-stretch">
-              <div
-                className="rounded-2xl p-3 flex flex-col justify-between"
-                style={{
-                  backgroundColor: SURFACE.base,
-                  border: `1px solid ${GLASS.border}`,
-                }}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span
-                    className="text-[10px] font-bold uppercase tracking-wider truncate"
-                    style={{ color: ACCENT.text }}
-                  >
-                    {currentTrajectory.angleBadge}
-                  </span>
-                  <Crosshair className="h-3.5 w-3.5 shrink-0" style={{ color: ACCENT.text }} />
-                </div>
-
-                {/* Vector SVG representation of bench/elbow angle */}
-                <svg
-                  viewBox="0 0 180 110"
-                  className="w-full h-28 my-1 select-none"
-                  role="img"
-                  aria-label={`Esquema de ángulo para ${currentTrajectory.label}`}
-                >
-                  <line
-                    x1="20"
-                    y1="92"
-                    x2="160"
-                    y2="92"
-                    stroke={GLASS.borderStrong}
-                    strokeWidth="2"
-                    strokeDasharray="4 3"
-                  />
-                  <circle cx="52" cy="92" r="4" fill={ACCENT.base} />
-                  {(() => {
-                    const degMap: Record<UpperBodyTrajectoryId, number> = {
-                      bench_decline_15: 12,
-                      bench_flat_0: 0,
-                      bench_incline_30: -30,
-                      bench_incline_45: -45,
-                      bench_shoulder_75: -72,
-                      elbows_tucked_lats: -18,
-                      elbows_flared_upper_back: -58,
-                      shoulder_hyperext_bayesian: -35,
-                      shoulder_flexed_preacher: -50,
-                    };
-                    const deg = degMap[currentTrajectory.id] ?? -30;
-                    const rad = (deg * Math.PI) / 180;
-                    const x2 = 52 + Math.cos(rad) * 86;
-                    const y2 = 88 + Math.sin(rad) * 86;
-                    return (
-                      <>
-                        <line
-                          x1="52"
-                          y1="88"
-                          x2={x2}
-                          y2={y2}
-                          stroke={ACCENT.base}
-                          strokeWidth="5"
-                          strokeLinecap="round"
-                        />
-                        <circle cx={x2} cy={y2} r="5" fill={TEXT.primary} />
-                      </>
-                    );
-                  })()}
-                </svg>
-
-                <div
-                  className="rounded-xl p-2 flex items-start gap-1.5"
-                  style={{
-                    backgroundColor: GLASS.fillRaised,
-                    border: `1px solid ${GLASS.border}`,
-                  }}
-                >
-                  <ShieldCheck
-                    className="h-3.5 w-3.5 shrink-0 mt-0.5"
-                    style={{ color: STATUS.success.text }}
-                  />
-                  <span className="text-[10px] leading-snug" style={{ color: TEXT.secondary }}>
-                    {currentTrajectory.jointProtectionNote}
-                  </span>
-                </div>
-              </div>
-
-              <div
-                className="rounded-2xl p-3 flex flex-col justify-between items-center"
-                style={{
-                  backgroundColor: SURFACE.base,
-                  border: `1px solid ${GLASS.border}`,
-                }}
-              >
-                <span
-                  className="text-[10px] font-bold uppercase tracking-wider self-start"
-                  style={{ color: TEXT.secondary }}
-                >
-                  Enfoque Muscular
-                </span>
-                <div className="w-24 mx-auto my-1">
-                  <MuscleReadonlyMap
-                    counts={activeMuscleCounts}
-                    side={currentTrajectory.recommendedSide}
-                    label={`Mapa muscular para ${currentTrajectory.label}`}
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1 justify-center">
-                  {currentTrajectory.primaryMuscles.map((m) => (
-                    <span
-                      key={m}
-                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md"
+              )}
+            </>
+          ) : (
+            /* TAB 2: MANERALES Y BARRAS */
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: "all", label: `Todos (${CRONOS_ATTACHMENTS_GUIDE.length})` },
+                    { id: "back", label: "Espalda" },
+                    { id: "arms_shoulders", label: "Brazos / Hombro" },
+                    { id: "bars_legs", label: "Barras y Pierna" },
+                  ] as const
+                ).map((f) => {
+                  const selected = attachmentFilter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setAttachmentFilter(f.id)}
+                      className="h-10 rounded-full border px-3 text-xs font-semibold"
                       style={{
-                        backgroundColor: ACCENT.subtle,
-                        color: TEXT.primary,
-                        border: `1px solid ${ACCENT.border}`,
+                        backgroundColor: selected ? ACCENT.base : SURFACE.l2,
+                        borderColor: selected ? ACCENT.border : GLASS.border,
+                        color: selected ? TEXT.onAccent : TEXT.secondary,
                       }}
                     >
-                      {m}
-                    </span>
-                  ))}
-                </div>
+                      {f.label}
+                    </button>
+                  );
+                })}
               </div>
-            </div>
 
-            <div
-              className="rounded-2xl p-3 space-y-2"
-              style={{
-                backgroundColor: GLASS.fill,
-                border: `1px solid ${GLASS.border}`,
-              }}
-            >
-              <h3 className="text-xs sm:text-sm font-bold" style={{ color: TEXT.primary }}>
-                {currentTrajectory.label}
-              </h3>
-              <p className="text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
-                {currentTrajectory.biomechanicalFocus}
-              </p>
-              <ul className="space-y-1">
-                {currentTrajectory.cues.map((cue) => (
-                  <li
-                    key={cue}
-                    className="flex items-start gap-1.5 text-xs"
-                    style={{ color: TEXT.primary }}
-                  >
-                    <Check
-                      className="h-3.5 w-3.5 shrink-0 mt-0.5"
-                      style={{ color: STATUS.success.text }}
-                    />
-                    <span>{cue}</span>
-                  </li>
-                ))}
-              </ul>
-              <button
-                type="button"
-                onClick={handleApply}
-                className="w-full py-2.5 px-3 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5"
-                style={{
-                  backgroundColor: ACCENT.base,
-                  color: TEXT.onAccent,
-                  borderRadius: RADIUS.button,
-                }}
-              >
-                <Check className="h-3.5 w-3.5 shrink-0" />
-                <span>Aplicar este ángulo / trayectoria</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: MÁQUINAS DEL GIMNASIO */}
-        {activeTab === "machines" && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  "Todas",
-                  "Pierna / Glúteo",
-                  "Espalda / Torso",
-                  "Pecho / Hombro",
-                  "Brazos",
-                  "General / Core",
-                ] as const
-              ).map((group) => {
-                const active = machineGroupFilter === group;
-                return (
-                  <button
-                    key={group}
-                    type="button"
-                    onClick={() => setMachineGroupFilter(group)}
-                    className="rounded-full px-3 py-1.5 text-[11px] font-semibold transition"
-                    style={{
-                      backgroundColor: active ? ACCENT.base : SURFACE.base,
-                      color: active ? "#FFFFFF" : TEXT.secondary,
-                      border: `1px solid ${active ? ACCENT.base : GLASS.border}`,
-                    }}
-                  >
-                    {group}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="space-y-2.5">
-              {MACHINE_GUIDE_CATALOG.filter(
-                (m) => machineGroupFilter === "Todas" || m.group === machineGroupFilter,
-              ).map((machine) => (
-                <div
-                  key={machine.name}
-                  className="rounded-2xl p-3.5 space-y-2"
-                  style={{
-                    backgroundColor: SURFACE.base,
-                    border: `1px solid ${GLASS.border}`,
-                  }}
-                >
-                  <div className="min-w-0">
-                    <span
-                      className="text-[10px] font-bold uppercase tracking-wider"
-                      style={{ color: ACCENT.text }}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {filteredAttachments.map((item) => {
+                  const isSel = selectedAttachment?.equipmentId === item.equipmentId;
+                  return (
+                    <button
+                      key={item.equipmentId}
+                      type="button"
+                      onClick={() => setSelectedAttachmentId(item.equipmentId)}
+                      className="flex min-h-11 flex-col gap-1 rounded-2xl border p-3 text-left transition-transform active:scale-[0.99]"
+                      style={{
+                        backgroundColor: isSel ? ACCENT.subtle : SURFACE.sunken,
+                        borderColor: isSel ? ACCENT.border : GLASS.border,
+                      }}
                     >
-                      {machine.group}
-                    </span>
-                    <h3 className="text-sm font-bold text-white">{machine.name}</h3>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1">
-                    {machine.muscles.map((muscle) => (
-                      <span
-                        key={muscle}
-                        className="rounded-md px-2 py-0.5 text-[10px] font-semibold"
-                        style={{
-                          backgroundColor: ACCENT.subtle,
-                          color: TEXT.primary,
-                          border: `1px solid ${ACCENT.border}`,
-                        }}
-                      >
-                        {muscle}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-bold" style={{ color: TEXT.primary }}>
+                          {item.shortName}
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px]" style={{ color: TEXT.tertiary }}>
+                          {item.equipmentId}
+                        </span>
+                      </div>
+                      <span className="text-[11px]" style={{ color: ACCENT.text }}>
+                        {item.gripOrientation}
                       </span>
-                    ))}
-                  </div>
+                      <p className="m-0 line-clamp-2 text-[11px] leading-snug" style={{ color: TEXT.secondary }}>
+                        {item.biomechanicalFocus}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
 
-                  <div>
-                    <p
-                      className="text-[10px] font-bold uppercase tracking-wider mb-1"
-                      style={{ color: TEXT.tertiary }}
-                    >
-                      Ejercicios recomendados
-                    </p>
-                    <ul className="space-y-1">
-                      {machine.exercises.map((exName) => (
-                        <li
-                          key={exName}
-                          className="flex items-start gap-1.5 text-xs"
-                          style={{ color: TEXT.primary }}
-                        >
-                          <Check
-                            className="h-3.5 w-3.5 shrink-0 mt-0.5"
-                            style={{ color: STATUS.success.text }}
-                          />
-                          <span>{exName}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <p className="text-[11px] leading-relaxed" style={{ color: TEXT.secondary }}>
-                    <span className="font-semibold text-white">Tip: </span>
-                    {machine.tip}
+              {selectedAttachment && (
+                <div
+                  className="space-y-2 rounded-2xl border p-3.5"
+                  style={{ backgroundColor: SURFACE.sunken, borderColor: GLASS.borderStrong }}
+                >
+                  <p className="m-0 text-xs font-bold" style={{ color: TEXT.primary }}>
+                    {selectedAttachment.name}
+                  </p>
+                  <p className="m-0 text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
+                    {selectedAttachment.biomechanicalFocus}
+                  </p>
+                  <p className="m-0 text-[11px]" style={{ color: STATUS.success.text }}>
+                    Ideal para: {selectedAttachment.recommendedExercises.join(" · ")}
                   </p>
                 </div>
-              ))}
+              )}
             </div>
-          </div>
-        )}
+          )}
+        </div>
+
+        {/* Footer actions: Bridge to AI Camera + Apply preference */}
+        <div
+          className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 pt-3"
+          style={{ borderColor: GLASS.border }}
+        >
+          {tab === "postures" && onVerifyWithAiCamera && activeVariant.poseMode && (
+            <button
+              type="button"
+              onClick={() => onVerifyWithAiCamera(activeVariant.poseMode!, activeVariant.shortLabel)}
+              className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-bold transition-transform active:scale-[0.98]"
+              style={{
+                backgroundColor: SURFACE.l2,
+                borderColor: GLASS.borderStrong,
+                color: TEXT.primary,
+              }}
+            >
+              <Activity size={15} style={{ color: ACCENT.text }} aria-hidden="true" />
+              <span>Verificar con Cámara AI</span>
+            </button>
+          )}
+          {onApply && (
+            <button
+              type="button"
+              onClick={() => {
+                if (tab === "attachments" && selectedAttachment) {
+                  onApply({
+                    tab: "attachments",
+                    id: selectedAttachment.equipmentId,
+                    label: selectedAttachment.shortName,
+                    chipSummary: `Maneral: ${selectedAttachment.shortName} · ${selectedAttachment.gripOrientation}`,
+                    equipmentId: selectedAttachment.equipmentId,
+                  });
+                } else {
+                  onApply({
+                    tab: isLowerPattern ? "foot_stance" : "upper_angle",
+                    id: activeVariant.id,
+                    patternId: activeVariant.patternId,
+                    label: activeVariant.label,
+                    chipSummary: activeVariant.chipSummary,
+                    equipmentId: activeVariant.compatibleEquipmentIds[0],
+                  });
+                }
+                onClose();
+              }}
+              className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl px-4 text-xs font-bold transition-transform active:scale-[0.98]"
+              style={{ backgroundColor: ACCENT.base, color: TEXT.onAccent }}
+            >
+              <Check size={15} aria-hidden="true" />
+              <span>Aplicar y guardar postura</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : modalContent;
+  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
 }

@@ -1,29 +1,22 @@
 /**
- * overload.ts — Progressive Overload Engine v2 ("El Cerebro").
+ * overload.ts — Progressive Overload Engine v3 ("El Cerebro").
  *
  * Pure functions, no React and no Supabase. The caller supplies the user's
  * session history for an exercise and receives a suggested target for the next
  * one.
  *
- * Design notes
- * ------------
- * - Load increases are NOT a flat 2.5 kg. They resolve from the movement's
- *   muscle group and equipment, because upper-body isolation work gains on
- *   1-1.25 kg while lower-body compounds move in 2.5 kg steps.
- * - Progression is double progression inside an explicit rep range. Reps go up
- *   first; only when the top of the range is reached with reps in reserve does
- *   the load increase and the reps reset to the bottom of the range.
- * - RPE is the governor, not just a log field. Reps in reserve (RIR) decides
- *   whether a session actually earned a load increase.
- * - Three-session stagnation is detected and answered with a deload rather
- *   than more of the same stimulus.
- * - A long layoff returns you at 85-90% of the old load instead of pretending
- *   nothing happened.
- *
- * Estimated 1RM (Epley) is only validated to ~10 reps, so it is used for
- * comparisons only inside that window and never to justify a load increase
- * beyond it.
+ * Upgrades in v3:
+ * - Hybrid 1RM estimator (`estimateHybrid1RM`): exact at 1 rep, 60% Brzycki + 40% Epley
+ *   for 2-5 reps (low-rep strength), Epley for 6-10 reps, low-confidence flagged >10 reps.
+ * - Equipment-aware micro-increments & physical load snapping (`resolveMicroIncrementKg`,
+ *   `snapWeightForEquipment`): barbell uses real plate inventory; dumbbells step by 2/4 kg;
+ *   cables/machines step by 2.5/5 kg; bodyweight progresses via reps.
+ * - Readiness / fatigue governor (`assessReadiness`) from daily check-in (energy, sleep, soreness).
+ * - Differentiated plateau / stall detection (`fatigue_deload` vs `rep_range_shift`) + bodyweight support.
+ * - Fixed `waist` -> `core` mapping (12-20 reps) and `lastReps > repRange.max` load progression.
  */
+
+import { nearestLoadable, type PlateInventory } from "@/lib/workout/weightUtils";
 
 export interface LoggedSet {
   weight: number | null;
@@ -53,12 +46,7 @@ export interface PreviousPerformance {
   allTimeBest: LoggedSet | null;
   lastSetCount: number;
   lastPerformedAt: string | null;
-  /**
-   * Recent sessions for this exercise, newest first.
-   *
-   * Stall detection needs more than one session, so this replaces the
-   * single-snapshot behaviour of the original hook.
-   */
+  /** Recent sessions for this exercise, newest first. */
   history: SessionSummary[];
 }
 
@@ -95,38 +83,58 @@ export interface RepRange {
   max: number;
 }
 
+export interface ReadinessInput {
+  energy?: number | null;
+  sleepHours?: number | null;
+  soreness?: number | null;
+  stress?: number | null;
+}
+
+export interface ReadinessAssessment {
+  level: "optimal" | "moderate" | "fatigued";
+  loadMultiplier: number;
+  blockWeightIncrease: boolean;
+  label: string;
+}
+
 export interface OverloadOptions {
-  /**
-   * Muscle group / equipment descriptor for the exercise, used to resolve the
-   * load increment. Without it the engine falls back to a conservative default.
-   */
   exercise?: ExerciseDescriptor | null;
-  /** Overrides the resolved increment. */
   increment?: number;
-  /** Overrides the resolved rep range. */
   repRange?: RepRange;
-  /** Days away that trigger a re-entry target instead of a normal one. */
   breakAfterDays?: number;
-  /** Sessions of stagnation before the engine calls it a stall. */
   stallAfterSessions?: number;
-  /** `now`, injectable so the break detector is testable. */
+  readiness?: ReadinessInput | null;
   now?: Date;
 }
 
 export interface ExerciseDescriptor {
   id?: string;
   name?: string | null;
-  /** Catalog `body_part`, e.g. "upper legs". */
   body_part?: string | null;
-  /** Catalog `target` muscle, e.g. "quadriceps". */
   target?: string | null;
-  /** Catalog `equipment`, e.g. "leverage machine". */
   equipment?: string | null;
+}
+
+export type OverloadEquipmentCategory =
+  | "barbell"
+  | "dumbbell"
+  | "cable"
+  | "machine"
+  | "bodyweight";
+
+export interface MicroIncrementContext {
+  category: OverloadEquipmentCategory;
+  muscleGroup?: MuscleGroup;
+  currentWeightKg?: number;
+  useHalfPlates?: boolean;
+  rpe?: number | null;
+  barKg?: number;
+  plateInventory?: PlateInventory;
 }
 
 // ---------------------------------------------------------------- constants
 
-/** Epley is validated by McEwen et al. beyond ~10 reps. */
+/** Epley is validated by McEwen et al. up to ~10 reps. */
 export const MAX_CONFIDENT_1RM_REPS = 10;
 
 /** Kilocalories per kilogram of body fat, for rate-of-change maths. */
@@ -143,10 +151,6 @@ export function repsInReserve(rpe: number | null): number | null {
 
 // ------------------------------------------------------- load classification
 
-/**
- * Muscle group buckets. Upper-body work carries less load per rep and gains
- * more slowly than lower-body compounds, so the increment differs.
- */
 export type MuscleGroup =
   | "lower"
   | "chest"
@@ -156,13 +160,13 @@ export type MuscleGroup =
   | "core"
   | "full_body";
 
-const LOWER_PARTS = new Set(["upper legs", "lower legs", "waist"]);
+const LOWER_PARTS = new Set(["upper legs", "lower legs"]);
+const CORE_PARTS = new Set(["waist", "abs", "abdominals", "core"]);
 const ARM_PARTS = new Set(["upper arms", "lower arms"]);
 
 const BODYWEIGHT_EQUIPMENT = new Set(["body weight", "bodyweight", "band", "resistance band"]);
 const BARBELL_EQUIPMENT = new Set(["barbell", "olympic barbell", "ez barbell"]);
 
-/** Targets that read as a primary lift rather than an isolation movement. */
 const COMPOUND_TARGETS = new Set([
   "quadriceps",
   "glutes",
@@ -178,6 +182,7 @@ export function muscleGroupOf(exercise: ExerciseDescriptor): MuscleGroup {
   const part = (exercise.body_part ?? "").toLowerCase();
   const target = (exercise.target ?? "").toLowerCase();
 
+  if (CORE_PARTS.has(part) || CORE_PARTS.has(target)) return "core";
   if (LOWER_PARTS.has(part)) return "lower";
   if (ARM_PARTS.has(part)) return "arms";
   if (part === "shoulders") return "shoulders";
@@ -188,20 +193,12 @@ export function muscleGroupOf(exercise: ExerciseDescriptor): MuscleGroup {
   return "full_body";
 }
 
-/**
- * Whether the movement is a multi-joint lift.
- *
- * Isolation work on a cable or machine is deliberately excluded even when the
- * target muscle is normally trained with compounds, because the load those
- * movements tolerate is far lower.
- */
 export function isCompound(exercise: ExerciseDescriptor): boolean {
   const equipment = (exercise.equipment ?? "").toLowerCase();
   const target = (exercise.target ?? "").toLowerCase();
 
   if (BARBELL_EQUIPMENT.has(equipment)) return true;
   if (equipment === "smith machine") return true;
-  // Isolation machines and cables stay low-load even on compound muscles.
   if (equipment === "cable" || equipment === "leverage machine" || equipment === "assisted") {
     return false;
   }
@@ -209,19 +206,10 @@ export function isCompound(exercise: ExerciseDescriptor): boolean {
   return COMPOUND_TARGETS.has(target);
 }
 
-/** True when the set carries no external load. */
 export function isBodyweightExercise(exercise: ExerciseDescriptor): boolean {
   return BODYWEIGHT_EQUIPMENT.has((exercise.equipment ?? "").toLowerCase());
 }
 
-/**
- * Load step for the next increase, in kg.
- *
- * Lower-body compounds move in 2.5 kg steps because the absolute loads are
- * high. Upper-body compounds use 1.25 kg and isolation work 1-1.25 kg: at
- * 30-40 kg on a lateral raise, a 2.5 kg step is an 8% jump, which erodes
- * technique long before it erodes progress.
- */
 export function loadIncrementFor(exercise: ExerciseDescriptor): number {
   const group = muscleGroupOf(exercise);
   const equipment = (exercise.equipment ?? "").toLowerCase();
@@ -230,15 +218,12 @@ export function loadIncrementFor(exercise: ExerciseDescriptor): number {
 
   if (group === "lower") return 2.5;
   if (group === "full_body" || group === "chest" || group === "back") {
-    // Machines and cables cap out well below free weights.
     if (equipment === "leverage machine" || equipment === "cable") return 2.5;
     return isCompound(exercise) ? 2.5 : 1.25;
   }
-  // Shoulders, arms and everything else: small, precise steps.
   return 1;
 }
 
-/** Default rep range per muscle group. */
 export function repRangeFor(exercise: ExerciseDescriptor): RepRange {
   const group = muscleGroupOf(exercise);
 
@@ -250,36 +235,134 @@ export function repRangeFor(exercise: ExerciseDescriptor): RepRange {
   return { min: 8, max: 12 };
 }
 
-// ---------------------------------------------------------------- core maths
+// -------------------------------------------------- equipment micro-loading
 
-/**
- * Epley estimated one-rep max. Returns 0 when the set is unusable.
- *
- * Only validated to ~10 reps; callers must gate on {@link isOneRepMaxConfident}.
- */
-export function estimateOneRepMax(weight: number | null, reps: number | null): number {
-  if (!weight || !reps || weight <= 0 || reps <= 0) return 0;
-  return weight * (1 + reps / 30);
+export function resolveMicroIncrementKg(ctx: MicroIncrementContext): number {
+  const w = ctx.currentWeightKg ?? 0;
+  const g = ctx.muscleGroup;
+
+  if (ctx.category === "bodyweight") return 0;
+
+  if (ctx.category === "barbell") {
+    if (ctx.useHalfPlates && (g === "arms" || g === "shoulders" || (w > 0 && w < 40))) {
+      return 1.25;
+    }
+    if (g === "lower" && w >= 100 && ctx.rpe != null && ctx.rpe <= 7) {
+      return 5;
+    }
+    return 2.5;
+  }
+
+  if (ctx.category === "dumbbell") {
+    return w > 20 ? 4 : 2;
+  }
+
+  if (ctx.category === "cable") {
+    if (g === "arms" || g === "shoulders") return 2.5;
+    return w > 40 ? 5 : 2.5;
+  }
+
+  // machine
+  if (g === "arms" || g === "shoulders") return 2.5;
+  if (g === "lower" && w > 50) return 5;
+  return w > 60 ? 5 : 2.5;
 }
 
-/** Whether a set's estimated 1RM can be trusted for comparisons. */
+function hasUsablePlates(inventory: PlateInventory | undefined): inventory is PlateInventory {
+  if (!inventory) return false;
+  return Object.values(inventory).some((count) => typeof count === "number" && count > 0);
+}
+
+/**
+ * Snaps a proposed load to the real physical increment of the equipment.
+ * CRITICAL: `nearestLoadable` + `barKg` is applied ONLY to `barbell`, never to dumbbells/cables/machines.
+ */
+export function snapWeightForEquipment(
+  targetKg: number,
+  ctx: Pick<MicroIncrementContext, "category" | "barKg" | "plateInventory" | "useHalfPlates">,
+): number {
+  if (ctx.category === "bodyweight" || !Number.isFinite(targetKg) || targetKg <= 0) {
+    return 0;
+  }
+
+  if (ctx.category === "barbell") {
+    if (ctx.barKg !== undefined && hasUsablePlates(ctx.plateInventory)) {
+      return nearestLoadable(targetKg, ctx.barKg, ctx.plateInventory);
+    }
+    const step = ctx.useHalfPlates ? 1.25 : 2.5;
+    return Math.max(ctx.barKg ?? 20, Math.round(targetKg / step) * step);
+  }
+
+  if (ctx.category === "dumbbell") {
+    return Math.max(2, Math.round(targetKg / 2) * 2);
+  }
+
+  // cable / machine
+  return Math.max(2.5, Math.round(targetKg / 2.5) * 2.5);
+}
+
+// ---------------------------------------------------------------- core maths
+
+export interface OneRmEstimate {
+  kg: number;
+  formula: "exact" | "hybrid_brzycki_epley" | "epley" | "low_confidence";
+  confident: boolean;
+}
+
+/** Brzycki 1RM formula (high accuracy for 2-6 reps). */
+export function brzycki(weightKg: number, reps: number): number {
+  if (!Number.isFinite(weightKg) || !Number.isFinite(reps) || weightKg <= 0 || reps <= 0) return 0;
+  if (reps === 1) return weightKg;
+  const denom = Math.max(1, 37 - Math.min(reps, 36));
+  return weightKg * (36 / denom);
+}
+
+/**
+ * Hybrid 1RM estimator:
+ * - 1 rep: exact weight (avoids Epley's +3.3% inflation)
+ * - 2-5 reps: 60% Brzycki + 40% Epley
+ * - 6-10 reps: Epley (consistent with historical Cronos benchmarks)
+ * - >10 reps: Epley flagged as `confident: false`
+ */
+export function estimateHybrid1RM(weightKg: number | null, reps: number | null): OneRmEstimate {
+  if (!weightKg || !reps || weightKg <= 0 || reps <= 0) {
+    return { kg: 0, formula: "low_confidence", confident: false };
+  }
+  const r = Math.round(reps);
+  if (r === 1) {
+    return { kg: Math.round(weightKg * 10) / 10, formula: "exact", confident: true };
+  }
+  const epleyVal = weightKg * (1 + r / 30);
+  if (r <= 5) {
+    const brzyckiVal = brzycki(weightKg, r);
+    const blend = 0.6 * brzyckiVal + 0.4 * epleyVal;
+    return { kg: Math.round(blend * 10) / 10, formula: "hybrid_brzycki_epley", confident: true };
+  }
+  if (r <= MAX_CONFIDENT_1RM_REPS) {
+    return { kg: Math.round(epleyVal * 10) / 10, formula: "epley", confident: true };
+  }
+  return { kg: Math.round(epleyVal * 10) / 10, formula: "low_confidence", confident: false };
+}
+
+/** Estimated one-rep max using hybrid Brzycki+Epley formula. Returns 0 when unusable. */
+export function estimateOneRepMax(weight: number | null, reps: number | null): number {
+  return estimateHybrid1RM(weight, reps).kg;
+}
+
 export function isOneRepMaxConfident(reps: number | null): boolean {
   if (reps === null || reps <= 0) return false;
   return reps <= MAX_CONFIDENT_1RM_REPS;
 }
 
-/** Total tonnage for a set. */
 export function tonnage(weight: number | null, reps: number | null): number {
   if (!weight || !reps) return 0;
   return weight * reps;
 }
 
-/** True when a set carries no external load. */
 export function isBodyweight(set: LoggedSet | null): boolean {
   return !!set && set.reps !== null && set.reps > 0 && !set.weight;
 }
 
-/** Picks the strongest working set, ignoring warm-ups. */
 export function bestWorkingSet(sets: LoggedSet[]): LoggedSet | null {
   const working = sets.filter((s) => !s.is_warmup && s.reps !== null && s.reps > 0);
   if (working.length === 0) return null;
@@ -291,14 +374,12 @@ export function bestWorkingSet(sets: LoggedSet[]): LoggedSet | null {
     );
   }
   return loaded.reduce((best, set) =>
-    estimateOneRepMax(set.weight, set.reps) >=
-    estimateOneRepMax(best.weight, best.reps)
+    estimateOneRepMax(set.weight, set.reps) >= estimateOneRepMax(best.weight, best.reps)
       ? set
       : best,
   );
 }
 
-/** Highest RPE among working sets, or null when none was recorded. */
 export function topWorkingRpe(sets: LoggedSet[]): number | null {
   const values = sets
     .filter((s) => !s.is_warmup && s.rpe !== null)
@@ -306,61 +387,118 @@ export function topWorkingRpe(sets: LoggedSet[]): number | null {
   return values.length === 0 ? null : Math.max(...values);
 }
 
-// --------------------------------------------------------- stall detection
+// ------------------------------------------------------ readiness assessment
 
-export interface StallInfo {
-  /** True when neither load nor reps improved across the window. */
-  stalled: boolean;
-  /** How many sessions were examined. */
-  sessionsExamined: number;
-  /** Short Spanish explanation, empty when not stalled. */
-  note: string;
-  /** Positive when the last session was heavier than the window average. */
-  trendKg: number;
+export function assessReadiness(input?: ReadinessInput | null): ReadinessAssessment {
+  if (!input) {
+    return {
+      level: "optimal",
+      loadMultiplier: 1,
+      blockWeightIncrease: false,
+      label: "Recuperación óptima",
+    };
+  }
+  const energy = typeof input.energy === "number" ? input.energy : null;
+  const sleep = typeof input.sleepHours === "number" ? input.sleepHours : null;
+  const soreness = typeof input.soreness === "number" ? input.soreness : null;
+
+  if ((energy !== null && energy <= 2) || (sleep !== null && sleep < 6) || (soreness !== null && soreness >= 4)) {
+    return {
+      level: "fatigued",
+      loadMultiplier: 0.9,
+      blockWeightIncrease: true,
+      label: "Fatiga detectada en check-in (−10% carga sugerida)",
+    };
+  }
+  if ((energy !== null && energy === 3) || (sleep !== null && sleep < 7) || (soreness !== null && soreness === 3)) {
+    return {
+      level: "moderate",
+      loadMultiplier: 1,
+      blockWeightIncrease: false,
+      label: "Recuperación moderada · prioriza técnica limpia",
+    };
+  }
+  return {
+    level: "optimal",
+    loadMultiplier: 1,
+    blockWeightIncrease: false,
+    label: "Recuperación óptima",
+  };
 }
 
-/**
- * Compares the most recent session against the ones before it.
- *
- * Stalling is defined as "no new best across the last N sessions", which is a
- * more honest signal than a single bad day. A stall triggers a deload rather
- * than an increase: if three sessions of the same stimulus produced nothing,
- * adding more of the same stimulus is the wrong move.
- */
+// --------------------------------------------------------- stall detection
+
+export type StallType = "none" | "fatigue_deload" | "rep_range_shift";
+
+export interface StallInfo {
+  stalled: boolean;
+  sessionsExamined: number;
+  note: string;
+  trendKg: number;
+  stallType: StallType;
+  avgRecentRpe: number | null;
+}
+
 export function detectStall(
-  history: SessionSummary[],
+  history: readonly SessionSummary[],
   stallAfterSessions = 4,
 ): StallInfo {
-  const usable = history.filter((h) => h.bestSet && (h.bestSet.weight ?? 0) > 0);
+  const usable = history.filter((h) => h.bestSet && (h.bestSet.reps ?? 0) > 0);
   if (usable.length < 2) {
-    return { stalled: false, sessionsExamined: usable.length, note: "", trendKg: 0 };
+    return {
+      stalled: false,
+      sessionsExamined: usable.length,
+      note: "",
+      trendKg: 0,
+      stallType: "none",
+      avgRecentRpe: null,
+    };
   }
 
-  const score = (s: SessionSummary): number =>
-    estimateOneRepMax(s.bestSet?.weight ?? null, s.bestSet?.reps ?? null);
+  const allBodyweight = usable.every((h) => !(h.bestSet?.weight && h.bestSet.weight > 0));
+  const score = (s: SessionSummary): number => {
+    const w = s.bestSet?.weight ?? 0;
+    const r = s.bestSet?.reps ?? 0;
+    if (allBodyweight || w <= 0) return r;
+    if (!isOneRepMaxConfident(r)) return w * (1 + r * 0.025);
+    return estimateOneRepMax(w, r);
+  };
 
   const latest = score(usable[0]);
-  // Compare against the best of the preceding window.
   const window = usable.slice(1, Math.max(2, stallAfterSessions));
   const previousBest = window.reduce((max, s) => Math.max(max, score(s)), 0);
   const trendKg = Math.round((latest - previousBest) * 10) / 10;
 
-  // Only claim a stall once there is enough history to justify it, and only
-  // when the recent session did not match or beat the earlier best.
   const examined = usable.length;
   const enoughHistory = Math.min(stallAfterSessions, examined) >= 3;
   const stalled = enoughHistory && latest <= previousBest;
 
+  const rpeSamples = usable
+    .slice(0, Math.min(3, usable.length))
+    .map((s) => s.topRpe ?? s.bestSet?.rpe ?? null)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const avgRecentRpe =
+    rpeSamples.length > 0
+      ? Math.round((rpeSamples.reduce((sum, v) => sum + v, 0) / rpeSamples.length) * 10) / 10
+      : null;
+
+  const stallType: StallType = !stalled
+    ? "none"
+    : avgRecentRpe === null || avgRecentRpe >= 8.5
+      ? "fatigue_deload"
+      : "rep_range_shift";
+
   const note = stalled
-    ? latest < previousBest
-      ? `Sin avance: ${Math.abs(trendKg)} kg por debajo de tu mejor marca reciente.`
-      : "Sin avance: ninguna sesión reciente superó tu marca previa."
+    ? stallType === "rep_range_shift"
+      ? "Meseta detectada sin fatiga alta: conviene variar el rango de repeticiones."
+      : latest < previousBest
+        ? `Sin avance: ${Math.abs(trendKg)} ${allBodyweight ? "reps" : "kg"} por debajo de tu mejor marca reciente.`
+        : "Sin avance: ninguna sesión reciente superó tu marca previa."
     : "";
 
-  return { stalled, sessionsExamined: examined, note, trendKg };
+  return { stalled, sessionsExamined: examined, note, trendKg, stallType, avgRecentRpe };
 }
 
-/** Days between two ISO timestamps; negative when `to` precedes `from`. */
 export function daysBetween(from: string | null, to: Date): number | null {
   if (!from) return null;
   const start = new Date(from);
@@ -380,19 +518,6 @@ function deltaText(next: number, previous: number): string {
   return diff > 0 ? `+${diff}` : `${diff}`;
 }
 
-/**
- * Suggest the next target for an exercise given its recent history.
- *
- * Priority order:
- *  1. never trained            -> first_time
- *  2. long break               -> return_from_break at 85-90%
- *  3. RPE at the limit         -> deload
- *  4. stagnation               -> deload (stalled)
- *  5. 1RM outside Epley window -> regress toward the rep range
- *  6. bodyweight               -> add a rep, or drop one if RPE maxed
- *  7. cleared the range top    -> add load, reset to the range floor
- *  8. otherwise                -> add a rep (double progression)
- */
 export function suggestNextTarget(
   previous: PreviousPerformance,
   options: OverloadOptions = {},
@@ -403,6 +528,7 @@ export function suggestNextTarget(
   const now = options.now ?? new Date();
   const breakAfterDays = options.breakAfterDays ?? 10;
   const stallAfter = options.stallAfterSessions ?? 4;
+  const readiness = assessReadiness(options.readiness);
 
   const set = previous.bestSet;
 
@@ -419,7 +545,7 @@ export function suggestNextTarget(
     };
   }
 
-  const rpe = set.rpe;
+  const rpe = previous.history[0]?.topRpe ?? set.rpe;
   const lastReps = set.reps;
   const confident = isOneRepMaxConfident(lastReps);
   const lastWeight = set.weight;
@@ -436,6 +562,21 @@ export function suggestNextTarget(
       reason:
         `Llevabas ${gap} días sin entrenar. Vuelve al 85-90% ` +
         `y reconstruye desde ${Math.min(lastReps, repRange.min)} reps.`,
+      estimateConfident: confident,
+      repRange,
+      incrementKg: increment > 0 ? increment : null,
+    };
+  }
+
+  // ---- 2.5 high fatigue from daily check-in ----------------------------
+  if (readiness.level === "fatigued" && lastWeight) {
+    const reduced = roundTo(lastWeight * readiness.loadMultiplier, increment);
+    return {
+      decision: "deload",
+      weight: reduced,
+      reps: lastReps,
+      delta: `${deltaText(reduced, lastWeight)} kg`,
+      reason: `${readiness.label}. Mantén técnica limpia hoy.`,
       estimateConfident: confident,
       repRange,
       incrementKg: increment > 0 ? increment : null,
@@ -460,6 +601,25 @@ export function suggestNextTarget(
   // ---- 4. stagnation ---------------------------------------------------
   const stall = detectStall(previous.history, stallAfter);
   if (stall.stalled && lastWeight) {
+    if (stall.stallType === "rep_range_shift") {
+      const shiftedMin = repRange.max <= 10 ? 10 : 6;
+      const shiftedMax = repRange.max <= 10 ? 14 : 8;
+      const nextWeight =
+        shiftedMin > repRange.min
+          ? roundTo(lastWeight * 0.9, increment)
+          : roundTo(lastWeight + increment, increment);
+      return {
+        decision: "stalled",
+        weight: nextWeight,
+        reps: shiftedMin,
+        delta: `${deltaText(nextWeight, lastWeight)} kg · ${shiftedMin}-${shiftedMax} reps`,
+        reason: `${stall.note} Prueba ${shiftedMin}-${shiftedMax} reps para romper la meseta.`,
+        estimateConfident: confident,
+        repRange: { min: shiftedMin, max: shiftedMax },
+        incrementKg: increment > 0 ? increment : null,
+      };
+    }
+
     const reduced = roundTo(lastWeight * 0.925, increment);
     return {
       decision: "stalled",
@@ -475,30 +635,7 @@ export function suggestNextTarget(
     };
   }
 
-  // ---- 5. above the prescribed rep range -------------------------------
-  // Reps beyond the range top mean the set was too long at this load. Bring it
-  // back into range before considering any increase.
-  //
-  // This is a range rule, not an Epley comparison, so the 1RM window does not
-  // gate it: a 15-rep top-of-range set on an isolation movement still earns a
-  // load increase. `confident` is reported separately so the UI can flag the
-  // unreliable estimate rather than silently blocking progress.
-  if (lastReps > repRange.max) {
-    return {
-      decision: "double_progression",
-      weight: lastWeight,
-      reps: repRange.max,
-      delta: `${lastReps} → ${repRange.max} reps`,
-      reason:
-        `Serie de ${lastReps} reps por encima del rango ${repRange.min}-${repRange.max}. ` +
-        `Mantén el peso y baja a ${repRange.max} reps.`,
-      estimateConfident: false,
-      repRange,
-      incrementKg: increment > 0 ? increment : null,
-    };
-  }
-
-  // ---- 6. bodyweight ---------------------------------------------------
+  // ---- 5. bodyweight ---------------------------------------------------
   if (!lastWeight) {
     if (rpe !== null && rpe >= RPE_MAX_EFFORTIVE) {
       return {
@@ -524,11 +661,20 @@ export function suggestNextTarget(
     };
   }
 
-  // ---- 7. range cleared -> add load ------------------------------------
-  // Reps are at the top of the range with effort to spare, so the load earned
-  // an increase. This is rep-range logic, so it holds even above the Epley
-  // window; only the confidence flag reports the unreliable 1RM.
+  // ---- 6. above or at the top of the prescribed rep range --------------
   if (lastReps >= repRange.max) {
+    if (rpe !== null && rpe >= 9) {
+      return {
+        decision: "hold",
+        weight: lastWeight,
+        reps: Math.min(lastReps, repRange.max),
+        delta: "Consolidar",
+        reason: `Alcanzaste ${lastReps} reps pero con RPE ${rpe}. Consolida este peso con mejor técnica antes de subir.`,
+        estimateConfident: confident,
+        repRange,
+        incrementKg: increment,
+      };
+    }
     const nextWeight = roundTo(lastWeight + increment, increment);
     return {
       decision: "increase",
@@ -536,15 +682,16 @@ export function suggestNextTarget(
       reps: repRange.min,
       delta: `+${increment} kg`,
       reason:
-        `Completaste ${repRange.min}-${repRange.max} reps. ` +
-        `Sube carga y vuelve a ${repRange.min} reps.`,
+        lastReps > repRange.max
+          ? `Superaste el rango (${lastReps} > ${repRange.max} reps): sube carga y vuelve a ${repRange.min} reps.`
+          : `Completaste ${repRange.min}-${repRange.max} reps. Sube carga y vuelve a ${repRange.min} reps.`,
       estimateConfident: confident,
       repRange,
       incrementKg: increment,
     };
   }
 
-  // ---- 8. default: add a rep -------------------------------------------
+  // ---- 7. default: add a rep -------------------------------------------
   return {
     decision: "double_progression",
     weight: lastWeight,
@@ -561,7 +708,6 @@ export function suggestNextTarget(
 
 // ---------------------------------------------------------------- formatting
 
-/** Compact "Última vez" label, e.g. "80 kg x 8 @8". */
 export function formatPrevious(set: LoggedSet | null): string {
   if (!set || set.reps === null || set.reps <= 0) return "Sin registro previo";
   const rpe = set.rpe === null ? "" : ` @${set.rpe}`;
@@ -571,7 +717,6 @@ export function formatPrevious(set: LoggedSet | null): string {
   return `${weight} kg x ${set.reps}${rpe}${caution}`;
 }
 
-/** Human label for the rep range in force. */
 export function formatRepRange(range: RepRange | null): string | null {
   return range ? `${range.min}-${range.max} reps` : null;
 }

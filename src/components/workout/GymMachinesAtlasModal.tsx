@@ -7,10 +7,12 @@ import {
   Camera,
   Check,
   ChevronRight,
+  Compass,
   Download,
   Dumbbell,
   Printer,
   QrCode,
+  Search,
   X,
 } from "lucide-react";
 import { MACHINE_GUIDE_CATALOG, type MachineGuideEntry } from "@/data/machineGuideCatalog";
@@ -29,14 +31,24 @@ export interface GymMachinesAtlasModalProps {
   open: boolean;
   onClose: () => void;
   initialEquipmentId?: string | null;
+  onOpenBiomechanicsForMachine?: (equipmentId: string, machineName: string) => void;
+}
+
+function normalizeMachineSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 }
 
 export function GymMachinesAtlasModal({
   open,
   onClose,
   initialEquipmentId = null,
+  onOpenBiomechanicsForMachine,
 }: GymMachinesAtlasModalProps) {
   const [groupFilter, setGroupFilter] = useState<"Todas" | MachineGuideEntry["group"]>("Todas");
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(initialEquipmentId);
   const [activeViewIdx, setActiveViewIdx] = useState(0);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -48,12 +60,22 @@ export function GymMachinesAtlasModal({
   useEffect(() => {
     if (!open) return;
     setSelectedMachineId(initialEquipmentId ?? null);
+    setSearchQuery("");
     setActiveViewIdx(0);
     setShowQrPanel(false);
     setExpandedExerciseId(null);
     setReportOpen(false);
     setReportSent(false);
   }, [open, initialEquipmentId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   const selectedMachine = useMemo(
     () =>
@@ -89,7 +111,7 @@ export function GymMachinesAtlasModal({
     void QRCode.toDataURL(machineQrUrl, {
       width: 320,
       margin: 2,
-      color: { dark: "#000000", light: "#FFFFFF" },
+      color: { dark: SURFACE.base, light: TEXT.primary },
     })
       .then((url) => {
         if (alive) setQrDataUrl(url);
@@ -112,9 +134,15 @@ export function GymMachinesAtlasModal({
     link.click();
   };
 
-  const filteredMachines = MACHINE_GUIDE_CATALOG.filter(
-    (m) => groupFilter === "Todas" || m.group === groupFilter,
-  );
+  const qNorm = normalizeMachineSearch(searchQuery.trim());
+  const filteredMachines = MACHINE_GUIDE_CATALOG.filter((m) => {
+    if (groupFilter !== "Todas" && m.group !== groupFilter) return false;
+    if (!qNorm) return true;
+    const hay = normalizeMachineSearch(
+      `${m.name} ${m.equipmentId} ${m.group} ${m.muscles.join(" ")} ${m.tip}`,
+    );
+    return hay.includes(qNorm);
+  });
 
   const modalContent = (
     <div
@@ -235,9 +263,9 @@ export function GymMachinesAtlasModal({
                   <span
                     className="absolute left-3 top-3 rounded-full px-2.5 py-1 font-mono text-[10px] font-bold"
                     style={{
-                      backgroundColor: "rgba(0,0,0,0.72)",
-                      color: "#FFFFFF",
-                      border: "1px solid rgba(255,255,255,0.15)",
+                      backgroundColor: SURFACE.overlay,
+                      color: TEXT.primary,
+                      border: `1px solid ${GLASS.borderStrong}`,
                     }}
                   >
                     {selectedMachine.equipmentId} · Vista {activeViewIdx + 1}/
@@ -274,7 +302,7 @@ export function GymMachinesAtlasModal({
               </div>
             )}
 
-            {/* Músculos + Tip + Botón QR */}
+            {/* Músculos + Tip + Botón QR + Puente Posturas */}
             <div
               className="space-y-2.5 rounded-2xl p-3.5"
               style={{
@@ -300,13 +328,33 @@ export function GymMachinesAtlasModal({
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
+                  {onOpenBiomechanicsForMachine && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenBiomechanicsForMachine(
+                          selectedMachine.equipmentId,
+                          selectedMachine.name,
+                        )
+                      }
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition"
+                      style={{
+                        backgroundColor: ACCENT.subtle,
+                        color: ACCENT.text,
+                        border: `1px solid ${ACCENT.border}`,
+                      }}
+                    >
+                      <Compass className="h-3.5 w-3.5" />
+                      <span>Posturas y agarres</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowQrPanel((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition"
                     style={{
                       backgroundColor: showQrPanel ? ACCENT.base : GLASS.fillRaised,
-                      color: "#FFFFFF",
+                      color: showQrPanel ? TEXT.onAccent : TEXT.primary,
                       border: `1px solid ${showQrPanel ? ACCENT.base : GLASS.border}`,
                     }}
                   >
@@ -319,10 +367,10 @@ export function GymMachinesAtlasModal({
                       setReportSent(false);
                       setReportOpen((v) => !v);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition"
                     style={{
                       backgroundColor: GLASS.fillRaised,
-                      color: "#FBBF24",
+                      color: STATUS.warning.text,
                       border: `1px solid ${GLASS.border}`,
                     }}
                   >
@@ -357,8 +405,12 @@ export function GymMachinesAtlasModal({
                           setReportSent(true);
                         })();
                       }}
-                      className="rounded-full px-3 py-1 text-[11px] font-semibold text-white"
-                      style={{ backgroundColor: ACCENT.subtle, border: `1px solid ${ACCENT.border}` }}
+                      className="rounded-full px-3 py-1 text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: ACCENT.subtle,
+                        border: `1px solid ${ACCENT.border}`,
+                        color: TEXT.primary,
+                      }}
                     >
                       {reason}
                     </button>
@@ -367,7 +419,7 @@ export function GymMachinesAtlasModal({
               )}
 
               <p className="text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
-                <span className="font-semibold text-white">Tip biomecánico: </span>
+                <span className="font-semibold" style={{ color: TEXT.primary }}>Tip biomecánico: </span>
                 {selectedMachine.tip}
               </p>
 
@@ -375,7 +427,7 @@ export function GymMachinesAtlasModal({
                 <div
                   className="mt-2 flex flex-col items-center gap-3 rounded-2xl p-4 sm:flex-row"
                   style={{
-                    backgroundColor: "rgba(255,255,255,0.03)",
+                    backgroundColor: GLASS.fillSubtle,
                     border: `1px solid ${GLASS.border}`,
                   }}
                 >
@@ -517,6 +569,22 @@ export function GymMachinesAtlasModal({
         ) : (
           /* LISTA / CUADRÍCULA DE LAS 31 MÁQUINAS CON SUS FOTOS */
           <div className="space-y-3">
+            <div
+              className="flex h-11 items-center gap-2 rounded-xl border px-3"
+              style={{ backgroundColor: SURFACE.base, borderColor: GLASS.border }}
+            >
+              <Search size={15} style={{ color: TEXT.tertiary, flexShrink: 0 }} aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar máquina, código CG-EQP o músculo…"
+                aria-label="Buscar máquina en el atlas"
+                className="min-w-0 flex-1 bg-transparent text-xs outline-none"
+                style={{ color: TEXT.primary }}
+              />
+            </div>
+
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
@@ -534,10 +602,10 @@ export function GymMachinesAtlasModal({
                     key={group}
                     type="button"
                     onClick={() => setGroupFilter(group)}
-                    className="rounded-full px-3 py-1.5 text-[11px] font-semibold transition"
+                    className="min-h-10 rounded-full px-3 py-1.5 text-[11px] font-semibold transition"
                     style={{
                       backgroundColor: active ? ACCENT.base : SURFACE.base,
-                      color: active ? "#FFFFFF" : TEXT.secondary,
+                      color: active ? TEXT.onAccent : TEXT.secondary,
                       border: `1px solid ${active ? ACCENT.base : GLASS.border}`,
                     }}
                   >

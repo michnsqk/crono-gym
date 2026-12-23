@@ -1133,11 +1133,21 @@ export function RoutinesPage() {
       ) : null}
       <BiomechanicalGripStanceModal
         open={biomechanicsOpen}
+        context={
+          initialMachineId
+            ? { equipmentId: initialMachineId }
+            : null
+        }
         onClose={() => setBiomechanicsOpen(false)}
       />
       <GymMachinesAtlasModal
         open={machinesAtlasOpen}
         initialEquipmentId={initialMachineId}
+        onOpenBiomechanicsForMachine={(equipmentId) => {
+          setMachinesAtlasOpen(false);
+          setInitialMachineId(equipmentId);
+          setBiomechanicsOpen(true);
+        }}
         onClose={() => {
           setMachinesAtlasOpen(false);
           if (searchParams.has("machine")) {

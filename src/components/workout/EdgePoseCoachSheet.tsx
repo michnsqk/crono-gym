@@ -1,8 +1,13 @@
 /**
- * EdgePoseCoachSheet.tsx — Real-time on-device Pose Estimation (MediaPipe PoseLandmarker Lite),
- * 33-landmark skeleton vector overlay and biomechanical rep validator ("Cuenta / No cuenta").
+ * EdgePoseCoachSheet.tsx — Next-level on-device Pose Estimation & Vector Rep Judge (v2).
  *
- * 100% local in browser: zero video frames or landmarks leave the device.
+ * Features:
+ * - Real MediaPipe PoseLandmarker (Lite or Full 3D) with 33-landmark One-Euro smoothing
+ * - Perspective-invariant 3D `worldLandmarks` angles + 10 gym exercise families
+ * - Glowing bar/hip trajectory ribbon, target-angle radar ray, torso plumb line & framing brackets
+ * - Live bilateral symmetry (L/R%), technique quality score (0-100%), tempo (ecc/conc) & Rep Timeline
+ * - Optional Spanish Voice Coach (Web Speech API) + WebAudio chimes + Haptics + Wake Lock
+ * - 100% local in browser: zero video frames or landmarks leave the device
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,9 +15,14 @@ import {
   Activity,
   Camera,
   CheckCircle2,
+  Maximize2,
+  Mic,
+  MicOff,
+  Minimize2,
   Play,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Square,
   Volume2,
   VolumeX,
@@ -28,11 +38,13 @@ import { checkEdgePoseCapabilities } from "@/lib/ai/edgePoseEngine";
 import {
   createMediaPipePoseRuntime,
   type MediaPipePoseRuntime,
+  type PoseModelQuality,
 } from "@/lib/ai/mediapipePoseRuntime";
-import { OneEuroFilter } from "@/lib/ai/oneEuroFilter";
+import { OneEuroFilter, PoseLandmarkSmoother } from "@/lib/ai/oneEuroFilter";
 import {
   BIOMECH_MODE_OPTIONS,
   BIOMECH_SPECS,
+  angleBetween3DDeg,
   angleBetweenDeg,
   createBiomechJudgeState,
   resolveBiomechMode,
@@ -42,7 +54,11 @@ import {
   type BiomechJudgeState,
   type JudgeStrictness,
 } from "@/lib/ai/poseBiomechanics";
-import { renderPoseOverlay } from "@/lib/ai/poseCanvasRenderer";
+import {
+  projectLandmark,
+  renderPoseOverlay,
+  type TrailSample,
+} from "@/lib/ai/poseCanvasRenderer";
 import { hapticLight, hapticMedium, hapticSuccess } from "@/lib/pwa/haptics";
 
 export interface EdgePoseCoachSheetProps {
@@ -50,18 +66,38 @@ export interface EdgePoseCoachSheetProps {
   exerciseName: string;
   movementPattern?: MovementPattern | string | null;
   activeSetNumber?: number | null;
+  initialModeOverride?: BiomechExerciseMode | null;
+  biomechanicsHint?: string | null;
   onClose: () => void;
   onApplyReps?: (reps: number) => void;
 }
 
-const MIN_INFERENCE_INTERVAL_MS = 42; // ~24 FPS cap to save battery/thermals
-const UI_SYNC_INTERVAL_MS = 160; // <= 6 Hz React HUD updates unless state transitions
+const MIN_INFERENCE_INTERVAL_MS = 34; // ~30 FPS cap for smooth vectors without overheating
+const UI_SYNC_INTERVAL_MS = 140;
+const MAX_TRAIL_POINTS = 28;
+
+function speakCoachCue(text: string): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "es-MX";
+    utter.rate = 1.15;
+    utter.pitch = 1.0;
+    utter.volume = 0.85;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Ignore speech synthesis errors on restricted browsers
+  }
+}
 
 export function EdgePoseCoachSheet({
   isOpen,
   exerciseName,
   movementPattern,
   activeSetNumber = null,
+  initialModeOverride = null,
+  biomechanicsHint = null,
   onClose,
   onApplyReps,
 }: EdgePoseCoachSheetProps) {
@@ -71,42 +107,60 @@ export function EdgePoseCoachSheet({
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const runtimeRef = useRef<MediaPipePoseRuntime | null>(null);
-  const angleFilterRef = useRef<OneEuroFilter>(new OneEuroFilter());
+  const angleFilterRef = useRef<OneEuroFilter>(new OneEuroFilter({ minCutoff: 1.5, beta: 0.02 }));
+  const landmarkSmootherRef = useRef<PoseLandmarkSmoother>(new PoseLandmarkSmoother());
+  const trailRef = useRef<TrailSample[]>([]);
   const judgeRef = useRef<BiomechJudgeState>(
-    createBiomechJudgeState(resolveBiomechMode(movementPattern, exerciseName)),
+    createBiomechJudgeState(initialModeOverride ?? resolveBiomechMode(movementPattern, exerciseName)),
   );
   const lastInferenceMsRef = useRef<number>(0);
   const lastVideoTimeRef = useRef<number>(-1);
   const lastUiSyncMsRef = useRef<number>(0);
+  const fpsCounterRef = useRef<{ frames: number; sinceMs: number; fps: number }>({
+    frames: 0,
+    sinceMs: 0,
+    fps: 0,
+  });
   const viewportRef = useRef<{ width: number; height: number }>({ width: 320, height: 426 });
 
   const capabilities = useMemo(() => checkEdgePoseCapabilities(), []);
   const initialMode = useMemo(
-    () => resolveBiomechMode(movementPattern, exerciseName),
-    [movementPattern, exerciseName],
+    () => initialModeOverride ?? resolveBiomechMode(movementPattern, exerciseName),
+    [initialModeOverride, movementPattern, exerciseName],
   );
   const [mode, setMode] = useState<BiomechExerciseMode>(initialMode);
   const [strictness, setStrictness] = useState<JudgeStrictness>("guided");
+  const [modelQuality, setModelQuality] = useState<PoseModelQuality>("lite");
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [expandedView, setExpandedView] = useState(false);
   const [judge, setJudge] = useState<BiomechJudgeState>(() =>
     createBiomechJudgeState(initialMode, "guided"),
   );
+  const [liveFps, setLiveFps] = useState<number>(0);
   const [loadingStatus, setLoadingStatus] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [delegateLabel, setDelegateLabel] = useState<"GPU" | "CPU" | null>(null);
+  const [activeQualityLabel, setActiveQualityLabel] = useState<PoseModelQuality | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
+  const voiceEnabledRef = useRef(voiceEnabled);
+  voiceEnabledRef.current = voiceEnabled;
   const facingModeRef = useRef(facingMode);
   facingModeRef.current = facingMode;
+  const modelQualityRef = useRef(modelQuality);
+  modelQualityRef.current = modelQuality;
 
   useWakeLock(running);
 
   const resetJudge = useCallback(
     (nextMode: BiomechExerciseMode, nextStrictness: JudgeStrictness) => {
       angleFilterRef.current.reset();
+      landmarkSmootherRef.current.reset();
+      trailRef.current = [];
       const fresh = createBiomechJudgeState(nextMode, nextStrictness);
       judgeRef.current = fresh;
       setJudge(fresh);
@@ -130,16 +184,24 @@ export function EdgePoseCoachSheet({
       runtimeRef.current.close();
       runtimeRef.current = null;
     }
+    trailRef.current = [];
     const canvas = canvasRef.current;
     if (canvas) {
       const ctx = canvas.getContext("2d");
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
     }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
     setLoadingStatus(null);
     setRunning(false);
+    setLiveFps(0);
   }, []);
 
-  // Sync mode when exercise changes while closed
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode]);
@@ -168,7 +230,6 @@ export function EdgePoseCoachSheet({
     };
   }, [isOpen, mode, strictness, onClose, resetJudge, stopCamera]);
 
-  // Keep canvas buffer sized cleanly via ResizeObserver (zero per-frame re-allocations)
   useEffect(() => {
     if (!isOpen) return undefined;
     const container = containerRef.current;
@@ -194,10 +255,13 @@ export function EdgePoseCoachSheet({
     const observer = new ResizeObserver(syncSize);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [isOpen]);
+  }, [isOpen, expandedView]);
 
   const startTracking = useCallback(
-    async (targetFacing: "user" | "environment" = facingModeRef.current) => {
+    async (
+      targetFacing: "user" | "environment" = facingModeRef.current,
+      targetQuality: PoseModelQuality = modelQualityRef.current,
+    ) => {
       if (!capabilities.supported) {
         setErrorMsg(capabilities.reason ?? "Dispositivo no compatible con Pose AI.");
         return;
@@ -212,18 +276,19 @@ export function EdgePoseCoachSheet({
           navigator.mediaDevices.getUserMedia({
             video: {
               facingMode: { ideal: targetFacing },
-              width: { ideal: 640 },
-              height: { ideal: 480 },
+              width: { ideal: 720 },
+              height: { ideal: 960 },
               frameRate: { ideal: 30, max: 30 },
             },
             audio: false,
           }),
-          createMediaPipePoseRuntime((status) => setLoadingStatus(status)),
+          createMediaPipePoseRuntime((status) => setLoadingStatus(status), targetQuality),
         ]);
 
         streamRef.current = stream;
         runtimeRef.current = runtime;
         setDelegateLabel(runtime.delegate);
+        setActiveQualityLabel(runtime.quality);
         setLoadingStatus(null);
 
         if (videoRef.current) {
@@ -235,6 +300,7 @@ export function EdgePoseCoachSheet({
         lastInferenceMsRef.current = 0;
         lastVideoTimeRef.current = -1;
         lastUiSyncMsRef.current = 0;
+        fpsCounterRef.current = { frames: 0, sinceMs: performance.now(), fps: 0 };
         setRunning(true);
 
         const tick = (nowMs: number) => {
@@ -254,54 +320,85 @@ export function EdgePoseCoachSheet({
             lastInferenceMsRef.current = nowMs;
             lastVideoTimeRef.current = video.currentTime;
 
-            const landmarks = rt.detectForVideo(video, nowMs);
+            // Update FPS meter every ~800ms
+            fpsCounterRef.current.frames += 1;
+            const fpsElapsed = nowMs - fpsCounterRef.current.sinceMs;
+            if (fpsElapsed >= 800) {
+              fpsCounterRef.current.fps = Math.round(
+                (fpsCounterRef.current.frames * 1000) / Math.max(1, fpsElapsed),
+              );
+              fpsCounterRef.current.frames = 0;
+              fpsCounterRef.current.sinceMs = nowMs;
+            }
+
+            const frame = rt.detectForVideo(video, nowMs);
+            const smoothed2D = frame
+              ? landmarkSmootherRef.current.smooth(frame.landmarks, nowMs)
+              : null;
+            const world3D = frame?.worldLandmarks ?? null;
+
             const prev = judgeRef.current;
             let smoothedAngle: number | undefined;
 
-            if (landmarks && landmarks.length >= 29) {
+            if (smoothed2D && smoothed2D.length >= 29) {
               const { triplet, visibility } = selectActiveTriplet(
-                landmarks,
+                smoothed2D,
                 prev.mode,
                 prev.activeSide,
                 prev.lastSideSwitchMs,
                 nowMs,
               );
-              if (visibility >= 0.55) {
-                const rawAngle = angleBetweenDeg(
-                  landmarks[triplet.a],
-                  landmarks[triplet.b],
-                  landmarks[triplet.c],
-                );
+              if (visibility >= 0.5) {
+                const use3D = Boolean(world3D && world3D.length >= 29);
+                const src = use3D ? world3D! : smoothed2D;
+                const rawAngle = use3D
+                  ? angleBetween3DDeg(src[triplet.a], src[triplet.b], src[triplet.c])
+                  : angleBetweenDeg(src[triplet.a], src[triplet.b], src[triplet.c]);
                 smoothedAngle = angleFilterRef.current.filter(rawAngle, nowMs);
               }
             }
 
-            const next = stepBiomechJudge(prev, landmarks, nowMs, smoothedAngle);
+            const next = stepBiomechJudge(prev, smoothed2D, nowMs, smoothedAngle, world3D);
             judgeRef.current = next;
+
+            // Append trajectory sample for active moving joint
+            const vp = {
+              videoWidth: video.videoWidth,
+              videoHeight: video.videoHeight,
+              canvasWidth: viewportRef.current.width,
+              canvasHeight: viewportRef.current.height,
+              mirrored: facingModeRef.current === "user",
+            };
+
+            if (smoothed2D && smoothed2D.length >= 29 && next.phase !== "tracking_lost") {
+              const spec = BIOMECH_SPECS[next.mode];
+              const trailIdx =
+                next.activeSide === "left" ? spec.trailLandmarkLeft : spec.trailLandmarkRight;
+              const lm = smoothed2D[trailIdx];
+              if (lm && (lm.visibility ?? 1) >= 0.45) {
+                const proj = projectLandmark(lm, vp);
+                trailRef.current.push({ x: proj.x, y: proj.y, rom: next.romProgress });
+                if (trailRef.current.length > MAX_TRAIL_POINTS) {
+                  trailRef.current.shift();
+                }
+              }
+            } else if (next.phase === "tracking_lost") {
+              trailRef.current = [];
+            }
 
             if (next.validReps > prev.validReps) {
               hapticSuccess();
-              if (soundEnabledRef.current) playBeep(784, 85);
+              if (soundEnabledRef.current) playBeep(880, 90);
+              if (voiceEnabledRef.current) speakCoachCue(`${next.validReps}`);
             } else if (next.missedReps > prev.missedReps) {
               hapticMedium();
-              if (soundEnabledRef.current) playBeep(260, 120);
+              if (soundEnabledRef.current) playBeep(240, 140);
+              if (voiceEnabledRef.current) speakCoachCue("No contó, baja más");
             }
 
             const ctx = canvas.getContext("2d");
             if (ctx) {
-              renderPoseOverlay(
-                ctx,
-                landmarks,
-                next,
-                {
-                  videoWidth: video.videoWidth,
-                  videoHeight: video.videoHeight,
-                  canvasWidth: viewportRef.current.width,
-                  canvasHeight: viewportRef.current.height,
-                  mirrored: facingModeRef.current === "user",
-                },
-                nowMs,
-              );
+              renderPoseOverlay(ctx, smoothed2D, next, vp, nowMs, trailRef.current);
             }
 
             const stateChanged =
@@ -312,6 +409,7 @@ export function EdgePoseCoachSheet({
             if (stateChanged || nowMs - lastUiSyncMsRef.current >= UI_SYNC_INTERVAL_MS) {
               lastUiSyncMsRef.current = nowMs;
               setJudge(next);
+              setLiveFps(fpsCounterRef.current.fps);
             }
           }
 
@@ -341,7 +439,16 @@ export function EdgePoseCoachSheet({
     setFacingMode(next);
     facingModeRef.current = next;
     if (running) {
-      void startTracking(next);
+      void startTracking(next, modelQualityRef.current);
+    }
+  };
+
+  const toggleModelQuality = () => {
+    const next: PoseModelQuality = modelQuality === "lite" ? "full" : "lite";
+    setModelQuality(next);
+    modelQualityRef.current = next;
+    if (running) {
+      void startTracking(facingModeRef.current, next);
     }
   };
 
@@ -355,7 +462,7 @@ export function EdgePoseCoachSheet({
       role="dialog"
       aria-modal="true"
       aria-label="Juez Biomecánico Pose AI"
-      className="fixed inset-0 flex items-end justify-center p-3 sm:items-center sm:p-4"
+      className={`fixed inset-0 flex items-end justify-center sm:items-center ${expandedView ? "p-1.5 sm:p-3" : "p-3 sm:p-4"}`}
       style={{
         zIndex: Z_INDEX.modal,
         backgroundColor: SCRIM.modal,
@@ -366,11 +473,11 @@ export function EdgePoseCoachSheet({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border p-4 shadow-2xl"
+        className={`w-full space-y-2.5 overflow-y-auto rounded-3xl border p-3.5 shadow-2xl ${expandedView ? "max-w-lg" : "max-w-md"}`}
         style={{
           backgroundColor: SURFACE.l1,
           borderColor: GLASS.borderStrong,
-          maxHeight: "90vh",
+          maxHeight: expandedView ? "96vh" : "92vh",
           paddingBottom: "max(16px, env(safe-area-inset-bottom))",
         }}
       >
@@ -381,7 +488,7 @@ export function EdgePoseCoachSheet({
           <div className="flex min-w-0 items-center gap-2">
             <Activity size={18} style={{ color: ACCENT.base, flexShrink: 0 }} aria-hidden="true" />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="truncate text-sm font-bold" style={{ color: TEXT.primary }}>
                   Postura IA · {exerciseName}
                 </h3>
@@ -390,12 +497,15 @@ export function EdgePoseCoachSheet({
                     className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold"
                     style={{ backgroundColor: STATUS.success.muted, color: STATUS.success.text }}
                   >
-                    {delegateLabel}
+                    {judge.using3D ? "3D" : "2D"} · {delegateLabel}
+                    {liveFps > 0 ? ` · ${liveFps}fps` : ""}
                   </span>
                 )}
               </div>
               <p className="truncate text-xs" style={{ color: TEXT.secondary }}>
-                Esqueleto 33 puntos · 100% local en tu dispositivo
+                {biomechanicsHint
+                  ? `${biomechanicsHint} · 33 pts 3D`
+                  : `Vectores 33 pts · ${activeQualityLabel === "full" ? "Preciso Full" : "Rápido Lite"} · 100% local`}
               </p>
             </div>
           </div>
@@ -410,8 +520,8 @@ export function EdgePoseCoachSheet({
           </button>
         </div>
 
-        {/* Mode + Strictness Controls */}
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        {/* Mode + Strictness + Precision Controls */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1.5">
           <AppleSelect
             ariaLabel="Patrón biomecánico"
             value={mode}
@@ -422,7 +532,7 @@ export function EdgePoseCoachSheet({
             type="button"
             onClick={() => setStrictness((s) => (s === "guided" ? "strict" : "guided"))}
             aria-pressed={strictness === "strict"}
-            className="h-11 shrink-0 rounded-xl border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+            className="h-11 shrink-0 rounded-xl border px-2.5 text-xs font-semibold transition-transform active:scale-[0.98]"
             style={{
               backgroundColor: strictness === "strict" ? ACCENT.subtle : SURFACE.l2,
               borderColor: strictness === "strict" ? ACCENT.border : GLASS.border,
@@ -431,12 +541,29 @@ export function EdgePoseCoachSheet({
           >
             {strictness === "strict" ? "Estricto" : "Guiado"}
           </button>
+          <button
+            type="button"
+            onClick={toggleModelQuality}
+            aria-pressed={modelQuality === "full"}
+            title="Alternar entre modelo rápido Lite y modelo preciso Full 3D"
+            className="flex h-11 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition-transform active:scale-[0.98]"
+            style={{
+              backgroundColor: modelQuality === "full" ? STATUS.progression.muted : SURFACE.l2,
+              borderColor: modelQuality === "full" ? STATUS.progression.border : GLASS.border,
+              color: modelQuality === "full" ? STATUS.progression.text : TEXT.secondary,
+            }}
+          >
+            <Sparkles size={13} aria-hidden="true" />
+            <span>{modelQuality === "full" ? "Full" : "Lite"}</span>
+          </button>
         </div>
 
         {/* Camera + Real-Time Vector Skeleton Viewport */}
         <div
           ref={containerRef}
-          className="relative aspect-[3/4] max-h-[46vh] w-full overflow-hidden rounded-2xl border"
+          className={`relative w-full overflow-hidden rounded-2xl border ${
+            expandedView ? "aspect-[3/4] max-h-[58vh]" : "aspect-[3/4] max-h-[44vh]"
+          }`}
           style={{ backgroundColor: SURFACE.base, borderColor: GLASS.border }}
         >
           <video
@@ -454,47 +581,74 @@ export function EdgePoseCoachSheet({
             className="pointer-events-none absolute inset-0 h-full w-full"
           />
 
-          {/* Top overlay controls: flip camera, sound, reset */}
+          {/* Top-right floating camera controls */}
           <div className="absolute right-2 top-2 flex items-center gap-1.5">
             <button
               type="button"
               onClick={toggleFacingMode}
               aria-label="Cambiar cámara frontal o trasera"
-              className="flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-[0.96]"
+              className="flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-[0.96]"
               style={{
                 backgroundColor: SURFACE.overlay,
                 borderColor: GLASS.borderStrong,
                 color: TEXT.primary,
               }}
             >
-              <RefreshCw size={16} aria-hidden="true" />
+              <RefreshCw size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setVoiceEnabled((prev) => !prev)}
+              aria-label={voiceEnabled ? "Desactivar conteo por voz" : "Activar conteo por voz"}
+              title={voiceEnabled ? "Voz activa" : "Activar conteo por voz"}
+              className="flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-[0.96]"
+              style={{
+                backgroundColor: voiceEnabled ? STATUS.success.muted : SURFACE.overlay,
+                borderColor: voiceEnabled ? STATUS.success.border : GLASS.borderStrong,
+                color: voiceEnabled ? STATUS.success.text : TEXT.tertiary,
+              }}
+            >
+              {voiceEnabled ? <Mic size={15} aria-hidden="true" /> : <MicOff size={15} aria-hidden="true" />}
             </button>
             <button
               type="button"
               onClick={() => setSoundEnabled((prev) => !prev)}
               aria-label={soundEnabled ? "Silenciar avisos de audio" : "Activar avisos de audio"}
-              className="flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-[0.96]"
+              className="flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-[0.96]"
               style={{
                 backgroundColor: SURFACE.overlay,
                 borderColor: GLASS.borderStrong,
                 color: soundEnabled ? TEXT.primary : TEXT.tertiary,
               }}
             >
-              {soundEnabled ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
+              {soundEnabled ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setExpandedView((prev) => !prev)}
+              aria-label={expandedView ? "Reducir visor de cámara" : "Ampliar visor de cámara"}
+              className="flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-[0.96]"
+              style={{
+                backgroundColor: SURFACE.overlay,
+                borderColor: GLASS.borderStrong,
+                color: TEXT.primary,
+              }}
+            >
+              {expandedView ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
             </button>
             {running && (judge.validReps > 0 || judge.missedReps > 0) && (
               <button
                 type="button"
                 onClick={() => resetJudge(mode, strictness)}
                 aria-label="Reiniciar conteo"
-                className="flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-[0.96]"
+                className="flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition-transform active:scale-[0.96]"
                 style={{
                   backgroundColor: SURFACE.overlay,
                   borderColor: GLASS.borderStrong,
                   color: TEXT.primary,
                 }}
               >
-                <RotateCcw size={16} aria-hidden="true" />
+                <RotateCcw size={15} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -507,7 +661,7 @@ export function EdgePoseCoachSheet({
                 {loadingStatus ?? spec.cameraHint}
               </p>
               <p className="m-0 text-[11px]" style={{ color: TEXT.tertiary }}>
-                Vectores en vivo · valida rango completo ({spec.validTargetDeg}°) sin enviar video
+                Vectores 3D + trayectoria + simetría · meta {spec.validTargetDeg}° sin subir video
               </p>
             </div>
           )}
@@ -536,45 +690,87 @@ export function EdgePoseCoachSheet({
           )}
         </div>
 
-        {/* Live Telemetry HUD */}
+        {/* Live Telemetry HUD (4 columns: Válidas, No contaron, Ángulo, Técnica/Simetría) */}
         <div
-          className="grid grid-cols-3 gap-2 rounded-2xl border p-3"
+          className="grid grid-cols-4 gap-1.5 rounded-2xl border p-2.5"
           style={{ backgroundColor: SURFACE.sunken, borderColor: GLASS.border }}
         >
           <div className="text-center">
-            <span className="text-[11px]" style={{ color: TEXT.tertiary }}>
+            <span className="text-[10px]" style={{ color: TEXT.tertiary }}>
               Válidas
             </span>
             <p
-              className="m-0 font-mono text-2xl font-bold tabular-nums"
+              className="m-0 font-mono text-xl font-bold tabular-nums"
               style={{ color: STATUS.success.text }}
             >
               {judge.validReps}
             </p>
           </div>
           <div className="text-center">
-            <span className="text-[11px]" style={{ color: TEXT.tertiary }}>
-              No contaron
+            <span className="text-[10px]" style={{ color: TEXT.tertiary }}>
+              No cont.
             </span>
             <p
-              className="m-0 font-mono text-2xl font-bold tabular-nums"
+              className="m-0 font-mono text-xl font-bold tabular-nums"
               style={{ color: judge.missedReps > 0 ? ACCENT.text : TEXT.secondary }}
             >
               {judge.missedReps}
             </p>
           </div>
           <div className="text-center">
-            <span className="text-[11px]" style={{ color: TEXT.tertiary }}>
+            <span className="text-[10px]" style={{ color: TEXT.tertiary }}>
               Ángulo
             </span>
             <p
-              className="m-0 font-mono text-2xl font-bold tabular-nums"
+              className="m-0 font-mono text-xl font-bold tabular-nums"
               style={{ color: TEXT.primary }}
             >
               {judge.currentAngleDeg != null ? `${judge.currentAngleDeg}°` : "—"}
             </p>
           </div>
+          <div className="text-center">
+            <span className="text-[10px]" style={{ color: TEXT.tertiary }}>
+              {judge.avgTechniqueScore != null ? "Técnica" : "Simetría"}
+            </span>
+            <p
+              className="m-0 font-mono text-xl font-bold tabular-nums"
+              style={{
+                color:
+                  (judge.avgTechniqueScore ?? judge.symmetryPct ?? 100) >= 85
+                    ? STATUS.success.text
+                    : STATUS.warning.text,
+              }}
+            >
+              {judge.avgTechniqueScore != null
+                ? `${judge.avgTechniqueScore}%`
+                : judge.symmetryPct != null
+                  ? `${judge.symmetryPct}%`
+                  : "—"}
+            </p>
+          </div>
         </div>
+
+        {/* Scrollable Rep Timeline Strip */}
+        {judge.repHistory.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {judge.repHistory.slice(-6).map((rep) => (
+              <span
+                key={`${rep.index}-${rep.timestampMs}`}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums"
+                style={{
+                  backgroundColor: rep.kind === "valid" ? STATUS.success.muted : ACCENT.subtle,
+                  borderColor: rep.kind === "valid" ? STATUS.success.border : ACCENT.border,
+                  color: rep.kind === "valid" ? STATUS.success.text : ACCENT.text,
+                }}
+              >
+                <span>#{rep.index}</span>
+                <span>{rep.kind === "valid" ? "✓" : "✕"}</span>
+                <span>{rep.peakAngleDeg}°</span>
+                <span>· {(rep.durationMs / 1000).toFixed(1)}s</span>
+              </span>
+            ))}
+          </div>
+        )}
 
         <p className="m-0 text-xs font-medium" style={{ color: errorMsg ? ACCENT.text : TEXT.secondary }}>
           {errorMsg || capabilities.reason || judge.cue}
@@ -599,7 +795,7 @@ export function EdgePoseCoachSheet({
                 ? "Cargando…"
                 : running
                   ? "Detener cámara"
-                  : "Iniciar cámara + vectores"}
+                  : "Iniciar cámara + vectores 3D"}
             </span>
           </button>
 

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   ACCENT,
+  COPPER,
   GLASS,
   MOTION,
   NUMERIC,
@@ -27,12 +28,13 @@ import {
   TYPE,
   Z_INDEX,
 } from "@/design/tokens";
+import { buildSmartWarmupPlan } from "@/hooks/useWarmupGenerator";
 import type { StationKey } from "@/lib/catalog/types";
+import { estimateHybrid1RM } from "@/lib/overload";
 import {
   CALIBRATION_PRESETS,
   QUICK_RAMP_TARGET_WEIGHTS,
   computeExerciseRank,
-  epley,
   generateMobilityWarmupProtocol,
   generateWarmupRamp,
   getLoadBreakdownHint,
@@ -174,7 +176,17 @@ export function SmartOverloadModal({
       return warmupRamp;
     }
     if (!isBodyweight && safeWorkingWeight <= 0) {
-      return [];
+      const smartPlan = buildSmartWarmupPlan({
+        enteredWeightKg: 0,
+        targetReps: safeWorkingReps,
+        category: resolvedCategory,
+        isBodyweight,
+      });
+      return smartPlan.steps.map<SmartWorkoutSet>((s) => ({
+        weightKg: Number.parseFloat(s.entry.weight) || 0,
+        reps: Number.parseInt(s.entry.reps, 10) || 8,
+        type: "warmup",
+      }));
     }
     return generateWarmupRamp({
       workingWeightKg: safeWorkingWeight,
@@ -220,11 +232,12 @@ export function SmartOverloadModal({
       isBodyweight,
       category: resolvedCategory,
     });
-    const estimated1rm = isBodyweight
-      ? safeWorkingReps
-      : Math.round(epley(safeWorkingWeight, safeWorkingReps));
-    return { rank, estimated1rm };
-  }, [safeWorkingWeight, safeWorkingReps, bodyweightKg, bodyPart, equipmentLabel, station, isBodyweight, resolvedCategory]);
+    const est = isBodyweight
+      ? { kg: safeWorkingReps, confident: true }
+      : estimateHybrid1RM(safeWorkingWeight, safeWorkingReps);
+    const estimated1rm = Math.round(est.kg);
+    return { rank, estimated1rm, confident: est.confident };
+  }, [exerciseName, safeWorkingWeight, safeWorkingReps, bodyweightKg, equipmentLabel, station, isBodyweight, resolvedCategory]);
 
   if (!isOpen) return null;
 
@@ -395,9 +408,9 @@ export function SmartOverloadModal({
                 onClick={() => setActiveTab(id)}
                 className="flex min-h-10 items-center justify-center gap-1 whitespace-nowrap rounded-full px-1.5 text-[11px] font-semibold transition-colors sm:text-xs"
                 style={{
-                  background: selected ? "#2C2C2E" : "transparent",
+                  background: selected ? SURFACE.l2 : "transparent",
                   color: selected ? TEXT.primary : TEXT.secondary,
-                  border: `1px solid ${selected ? "rgba(255, 255, 255, 0.08)" : "transparent"}`,
+                  border: `1px solid ${selected ? GLASS.border : "transparent"}`,
                   cursor: "pointer",
                 }}
               >
@@ -444,49 +457,86 @@ export function SmartOverloadModal({
           <>
             {doubleProgression && (
               <div
-                className="flex flex-col gap-2 rounded-2xl border p-3"
+                className="flex flex-col gap-2.5 rounded-2xl border p-3"
                 style={{
                   backgroundColor: SURFACE.l2,
                   borderColor:
-                    doubleProgression.action === "increase_weight"
-                      ? STATUS.success.base
-                      : doubleProgression.action === "consolidate"
-                        ? STATUS.warning.base
-                        : GLASS.borderStrong,
+                    doubleProgression.action === "deload" ||
+                    doubleProgression.action === "rep_range_shift"
+                      ? COPPER.border
+                      : doubleProgression.action === "increase_weight" ||
+                          doubleProgression.action === "add_rep"
+                        ? STATUS.progression.border
+                        : STATUS.warning.border,
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="text-[11px] font-bold uppercase tracking-wider"
-                    style={{
-                      color:
-                        doubleProgression.action === "increase_weight"
-                          ? STATUS.success.text
-                          : doubleProgression.action === "consolidate"
-                            ? STATUS.warning.text
-                            : ACCENT.text,
-                    }}
-                  >
-                    Doble progresión + RPE
-                  </span>
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider"
+                      style={{
+                        color:
+                          doubleProgression.action === "deload" ||
+                          doubleProgression.action === "rep_range_shift"
+                            ? COPPER.text
+                            : doubleProgression.action === "increase_weight" ||
+                                doubleProgression.action === "add_rep"
+                              ? STATUS.progression.text
+                              : STATUS.warning.text,
+                      }}
+                    >
+                      Doble progresión + RPE
+                    </span>
+                    {doubleProgression.deltaLabel && (
+                      <span
+                        className="rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums"
+                        style={{
+                          backgroundColor:
+                            doubleProgression.action === "deload" ||
+                            doubleProgression.action === "rep_range_shift"
+                              ? COPPER.muted
+                              : STATUS.progression.muted,
+                          color:
+                            doubleProgression.action === "deload" ||
+                            doubleProgression.action === "rep_range_shift"
+                              ? COPPER.text
+                              : STATUS.progression.text,
+                        }}
+                      >
+                        {doubleProgression.deltaLabel}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
-                      setWeight(String(doubleProgression.suggestedWeightKg));
-                      setRepsValue(String(doubleProgression.suggestedReps));
+                      onApply({
+                        weightKg: isBodyweight ? 0 : doubleProgression.suggestedWeightKg,
+                        reps: doubleProgression.suggestedReps,
+                        includeWarmup: showRamp && includeWarmup,
+                      });
+                      onClose();
                     }}
                     className="flex h-11 shrink-0 items-center rounded-xl px-3 font-mono text-xs font-bold tabular-nums transition-transform duration-150 active:scale-[0.98]"
                     style={{ backgroundColor: ACCENT.base, color: TEXT.onAccent }}
                   >
-                    Usar propuesta
+                    Aplicar meta
                   </button>
                 </div>
-                <p className="font-mono text-sm font-bold tabular-nums text-white">
+                <p
+                  className="font-mono text-sm font-bold tabular-nums"
+                  style={{ color: TEXT.primary }}
+                >
                   {doubleProgression.headline}
                 </p>
                 <p className="text-xs leading-relaxed" style={{ color: TEXT.secondary }}>
                   {doubleProgression.rationale}
                 </p>
+                {doubleProgression.readinessNote && (
+                  <p className="text-[11px] font-medium" style={{ color: COPPER.text }}>
+                    {doubleProgression.readinessNote}
+                  </p>
+                )}
               </div>
             )}
 
@@ -865,7 +915,12 @@ export function SmartOverloadModal({
                     type="button"
                     aria-label="Bajar carga objetivo"
                     onClick={() => nudge(setWeight, weight, -step, 0)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-neutral-900 text-neutral-200"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border"
+                    style={{
+                      backgroundColor: SURFACE.l2,
+                      borderColor: GLASS.border,
+                      color: TEXT.primary,
+                    }}
                   >
                     <Minus size={15} aria-hidden="true" />
                   </button>
@@ -873,7 +928,12 @@ export function SmartOverloadModal({
                     type="button"
                     aria-label="Subir carga objetivo"
                     onClick={() => nudge(setWeight, weight, step, 0)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-neutral-900 text-neutral-200"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border"
+                    style={{
+                      backgroundColor: SURFACE.l2,
+                      borderColor: GLASS.border,
+                      color: TEXT.primary,
+                    }}
                   >
                     <Plus size={15} aria-hidden="true" />
                   </button>
@@ -886,7 +946,10 @@ export function SmartOverloadModal({
                 <span style={{ fontSize: TYPE.caption.size, color: TEXT.tertiary }}>
                   Objetivo rápido:
                 </span>
-                {QUICK_RAMP_TARGET_WEIGHTS.map((targetKg) => {
+                {(resolvedCategory === "dumbbell"
+                  ? ([10, 16, 24, 32, 40] as const)
+                  : QUICK_RAMP_TARGET_WEIGHTS
+                ).map((targetKg) => {
                   const selected = Math.abs(safeWorkingWeight - targetKg) < 0.01;
                   return (
                     <button

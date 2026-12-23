@@ -20,6 +20,7 @@ export interface ExerciseRestContext {
   equipment_id?: string | null;
   movement_pattern?: string | null;
   setType?: "warmup" | "normal" | "failure" | "dropset";
+  warmupStage?: "early" | "mid" | "pap_final";
 }
 
 export interface SmartRestRecommendation {
@@ -216,17 +217,31 @@ export function recommendSmartRest(
     modality === "unilateral" ? UNILATERAL_SIDE_REST_SECONDS : null;
 
   if (ctx.setType === "warmup") {
+    const stage = ctx.warmupStage ?? "early";
+    const warmupSeconds = stage === "pap_final" ? 90 : stage === "mid" ? 60 : 45;
+    const stageBadge =
+      stage === "pap_final"
+        ? "PAP previo a carga · 90s"
+        : stage === "mid"
+          ? "Aproximación · 60s"
+          : modality === "unilateral"
+            ? "Calentamiento · 40s/lado"
+            : "Calentamiento · 45s";
+    const stageDetail =
+      stage === "pap_final"
+        ? "Potenciación PAP: descansa 90 s para llegar fresco a tu primera serie efectiva."
+        : stage === "mid"
+          ? "Aproximación media: 60 s antes de subir al último paso."
+          : modality === "unilateral"
+            ? "Calentamiento: 40 s entre lados y 45 s antes de pasar a carga."
+            : "Calentamiento: 45 s para activar sin fatiga.";
     return {
       modality,
       region,
       betweenSidesSeconds,
-      betweenSetsSeconds: 45,
-      shortBadge:
-        modality === "unilateral" ? "Calentamiento · 40s/lado" : "Calentamiento · 45s",
-      detail:
-        modality === "unilateral"
-          ? "Calentamiento: 40 s entre lados y 45 s antes de pasar a carga."
-          : "Calentamiento: 45 s para activar sin fatiga.",
+      betweenSetsSeconds: warmupSeconds,
+      shortBadge: stageBadge,
+      detail: stageDetail,
     };
   }
 

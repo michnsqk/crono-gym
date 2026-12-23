@@ -1,9 +1,15 @@
 /**
- * poseBiomechanics.ts — Real-time biomechanical rep judge ("Cuenta / No cuenta").
+ * poseBiomechanics.ts — Real-time 3D/2D biomechanical rep judge ("Cuenta / No cuenta") v2.
  *
- * Pure TypeScript state machine operating on MediaPipe 33-landmark NormalizedLandmarks.
- * Evaluates primary joint ROM with hysteresis + hold debounce + secondary form checks,
- * explicitly reporting WHY a repetition counted or did not count.
+ * Pure TypeScript state machine operating on MediaPipe 33-landmark NormalizedLandmarks
+ * AND optional 3D metric `worldLandmarks` (perspective-invariant joint angles at 30°-45° camera angles).
+ *
+ * Features:
+ * - 10 complete gym exercise families with auto-mapping from MovementPattern + ES/EN names
+ * - True 3D angle calculation (`angleBetween3DDeg`) with graceful 2D fallback
+ * - Adaptive framing coach (`framingStatus`) & forgiving non-trapping auto-calibration
+ * - Real-time bilateral symmetry (L/R° & symmetryPct), torso inclination, eccentric/concentric tempo
+ * - Rep history log with technique quality score (0-100%) and explicit "No contó · ..." reason
  */
 
 import type { MovementPattern } from "@/lib/catalog/types";
@@ -17,10 +23,15 @@ export interface PoseLandmark {
 
 export type BiomechExerciseMode =
   | "squat"
+  | "lunge"
   | "push"
-  | "curl"
   | "overhead_press"
-  | "hinge";
+  | "curl"
+  | "triceps_extension"
+  | "hinge"
+  | "row"
+  | "pulldown"
+  | "lateral_raise";
 
 export type JudgeStrictness = "guided" | "strict";
 
@@ -33,10 +44,28 @@ export type BiomechPhase =
 
 export type RepVerdictKind = "valid" | "missed";
 
+export type FramingStatus = "optimal" | "too_close" | "cut_off" | "no_person";
+
 export interface RepVerdict {
   kind: RepVerdictKind;
   reason: string;
   peakAngleDeg: number;
+  timestampMs: number;
+  durationMs?: number;
+  eccentricMs?: number;
+  concentricMs?: number;
+  qualityScore?: number;
+}
+
+export interface RepRecord {
+  index: number;
+  kind: RepVerdictKind;
+  peakAngleDeg: number;
+  durationMs: number;
+  eccentricMs: number;
+  concentricMs: number;
+  qualityScore: number;
+  reason: string;
   timestampMs: number;
 }
 
@@ -61,115 +90,244 @@ export interface BiomechModeSpec {
   validTargetDeg: number;
   leftTriplet: [number, number, number];
   rightTriplet: [number, number, number];
+  /** Landmark index used for the live trajectory trail (e.g. hip for squat, wrist for press/curl). */
+  trailLandmarkLeft: number;
+  trailLandmarkRight: number;
+  /** Whether to show vertical torso plumb-line reference vector. */
+  showTorsoPlumb: boolean;
   missedShortLabel: (peakDeg: number, targetDeg: number) => string;
 }
 
 /** MediaPipe Pose landmark indices (BlazePose 33). */
 export const POSE_IDX = {
+  NOSE: 0,
+  LEFT_EAR: 7,
+  RIGHT_EAR: 8,
   LEFT_SHOULDER: 11,
   RIGHT_SHOULDER: 12,
   LEFT_ELBOW: 13,
   RIGHT_ELBOW: 14,
   LEFT_WRIST: 15,
   RIGHT_WRIST: 16,
+  LEFT_INDEX: 19,
+  RIGHT_INDEX: 20,
   LEFT_HIP: 23,
   RIGHT_HIP: 24,
   LEFT_KNEE: 25,
   RIGHT_KNEE: 26,
   LEFT_ANKLE: 27,
   RIGHT_ANKLE: 28,
+  LEFT_HEEL: 29,
+  RIGHT_HEEL: 30,
+  LEFT_FOOT_INDEX: 31,
+  RIGHT_FOOT_INDEX: 32,
 } as const;
 
 export const BIOMECH_SPECS: Record<BiomechExerciseMode, BiomechModeSpec> = {
   squat: {
     mode: "squat",
-    label: "Sentadilla / Prensa",
-    cameraHint: "Coloca la cámara de perfil o a 45°",
-    direction: "lower",
-    finishDeg: 158,
-    enterAttemptDeg: 135,
-    validTargetDeg: 95,
-    leftTriplet: [POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE, POSE_IDX.LEFT_ANKLE],
-    rightTriplet: [POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE, POSE_IDX.RIGHT_ANKLE],
-    missedShortLabel: (peak, target) => `No contó · baja más la cadera (${peak}° > ${target}°)`,
-  },
-  push: {
-    mode: "push",
-    label: "Press Banca / Lagartijas",
+    label: "Sentadilla / Prensa / Hack",
     cameraHint: "Coloca la cámara de perfil o a 45°",
     direction: "lower",
     finishDeg: 155,
     enterAttemptDeg: 132,
-    validTargetDeg: 88,
-    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
-    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
-    missedShortLabel: (peak, target) => `No contó · baja más en excéntrica (${peak}° > ${target}°)`,
+    validTargetDeg: 95,
+    leftTriplet: [POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE, POSE_IDX.LEFT_ANKLE],
+    rightTriplet: [POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE, POSE_IDX.RIGHT_ANKLE],
+    trailLandmarkLeft: POSE_IDX.LEFT_HIP,
+    trailLandmarkRight: POSE_IDX.RIGHT_HIP,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · baja más la cadera (${peak}° > ${target}°)`,
   },
-  curl: {
-    mode: "curl",
-    label: "Curl de Bíceps",
+  lunge: {
+    mode: "lunge",
+    label: "Zancadas / Búlgara",
     cameraHint: "Coloca la cámara de perfil",
     direction: "lower",
-    finishDeg: 148,
-    enterAttemptDeg: 122,
-    validTargetDeg: 55,
+    finishDeg: 152,
+    enterAttemptDeg: 130,
+    validTargetDeg: 96,
+    leftTriplet: [POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE, POSE_IDX.LEFT_ANKLE],
+    rightTriplet: [POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE, POSE_IDX.RIGHT_ANKLE],
+    trailLandmarkLeft: POSE_IDX.LEFT_HIP,
+    trailLandmarkRight: POSE_IDX.RIGHT_HIP,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · baja más la rodilla trasera (${peak}° > ${target}°)`,
+  },
+  push: {
+    mode: "push",
+    label: "Press Banca / Lagartijas / Fondos",
+    cameraHint: "Coloca la cámara de perfil o a 45°",
+    direction: "lower",
+    finishDeg: 152,
+    enterAttemptDeg: 130,
+    validTargetDeg: 90,
     leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
     rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
-    missedShortLabel: (peak, target) => `No contó · falta contracción arriba (${peak}° > ${target}°)`,
+    trailLandmarkLeft: POSE_IDX.LEFT_WRIST,
+    trailLandmarkRight: POSE_IDX.RIGHT_WRIST,
+    showTorsoPlumb: false,
+    missedShortLabel: (peak, target) => `No contó · baja más en excéntrica (${peak}° > ${target}°)`,
   },
   overhead_press: {
     mode: "overhead_press",
     label: "Press Militar / Hombro",
     cameraHint: "Coloca la cámara frontal o a 45°",
     direction: "higher",
-    finishDeg: 85,
-    enterAttemptDeg: 108,
-    validTargetDeg: 158,
+    finishDeg: 88,
+    enterAttemptDeg: 112,
+    validTargetDeg: 156,
     leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
     rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_WRIST,
+    trailLandmarkRight: POSE_IDX.RIGHT_WRIST,
+    showTorsoPlumb: true,
     missedShortLabel: (peak, target) => `No contó · extiende completo arriba (${peak}° < ${target}°)`,
+  },
+  curl: {
+    mode: "curl",
+    label: "Curl de Bíceps",
+    cameraHint: "Coloca la cámara de perfil o a 45°",
+    direction: "lower",
+    finishDeg: 146,
+    enterAttemptDeg: 120,
+    validTargetDeg: 58,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_WRIST,
+    trailLandmarkRight: POSE_IDX.RIGHT_WRIST,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · falta contracción arriba (${peak}° > ${target}°)`,
+  },
+  triceps_extension: {
+    mode: "triceps_extension",
+    label: "Extensión de Tríceps",
+    cameraHint: "Coloca la cámara de perfil",
+    direction: "higher",
+    finishDeg: 86,
+    enterAttemptDeg: 110,
+    validTargetDeg: 154,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_WRIST,
+    trailLandmarkRight: POSE_IDX.RIGHT_WRIST,
+    showTorsoPlumb: false,
+    missedShortLabel: (peak, target) => `No contó · extiende el codo al final (${peak}° < ${target}°)`,
   },
   hinge: {
     mode: "hinge",
-    label: "Peso Muerto / RDL",
+    label: "Peso Muerto / RDL / Hip Thrust",
     cameraHint: "Coloca la cámara de perfil",
     direction: "lower",
-    finishDeg: 162,
-    enterAttemptDeg: 140,
-    validTargetDeg: 105,
+    finishDeg: 160,
+    enterAttemptDeg: 138,
+    validTargetDeg: 108,
     leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_KNEE],
     rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_KNEE],
+    trailLandmarkLeft: POSE_IDX.LEFT_HIP,
+    trailLandmarkRight: POSE_IDX.RIGHT_HIP,
+    showTorsoPlumb: true,
     missedShortLabel: (peak, target) => `No contó · lleva la cadera más atrás (${peak}° > ${target}°)`,
+  },
+  row: {
+    mode: "row",
+    label: "Remo con Barra / Polea / Mancuerna",
+    cameraHint: "Coloca la cámara de perfil o a 45°",
+    direction: "lower",
+    finishDeg: 148,
+    enterAttemptDeg: 124,
+    validTargetDeg: 82,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_ELBOW,
+    trailLandmarkRight: POSE_IDX.RIGHT_ELBOW,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · lleva el codo más atrás (${peak}° > ${target}°)`,
+  },
+  pulldown: {
+    mode: "pulldown",
+    label: "Jalón al Pecho / Dominadas",
+    cameraHint: "Coloca la cámara frontal o trasera a 45°",
+    direction: "lower",
+    finishDeg: 150,
+    enterAttemptDeg: 124,
+    validTargetDeg: 78,
+    leftTriplet: [POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW, POSE_IDX.LEFT_WRIST],
+    rightTriplet: [POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW, POSE_IDX.RIGHT_WRIST],
+    trailLandmarkLeft: POSE_IDX.LEFT_ELBOW,
+    trailLandmarkRight: POSE_IDX.RIGHT_ELBOW,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · baja más los codos (${peak}° > ${target}°)`,
+  },
+  lateral_raise: {
+    mode: "lateral_raise",
+    label: "Elevaciones Laterales / Hombro",
+    cameraHint: "Coloca la cámara de frente",
+    direction: "higher",
+    finishDeg: 28,
+    enterAttemptDeg: 45,
+    validTargetDeg: 78,
+    leftTriplet: [POSE_IDX.LEFT_HIP, POSE_IDX.LEFT_SHOULDER, POSE_IDX.LEFT_ELBOW],
+    rightTriplet: [POSE_IDX.RIGHT_HIP, POSE_IDX.RIGHT_SHOULDER, POSE_IDX.RIGHT_ELBOW],
+    trailLandmarkLeft: POSE_IDX.LEFT_WRIST,
+    trailLandmarkRight: POSE_IDX.RIGHT_WRIST,
+    showTorsoPlumb: true,
+    missedShortLabel: (peak, target) => `No contó · eleva hasta paralelo al hombro (${peak}° < ${target}°)`,
   },
 };
 
 export const BIOMECH_MODE_OPTIONS: { value: BiomechExerciseMode; label: string }[] = [
   { value: "squat", label: BIOMECH_SPECS.squat.label },
-  { value: "push", label: BIOMECH_SPECS.push.label },
-  { value: "curl", label: BIOMECH_SPECS.curl.label },
-  { value: "overhead_press", label: BIOMECH_SPECS.overhead_press.label },
+  { value: "lunge", label: BIOMECH_SPECS.lunge.label },
   { value: "hinge", label: BIOMECH_SPECS.hinge.label },
+  { value: "push", label: BIOMECH_SPECS.push.label },
+  { value: "overhead_press", label: BIOMECH_SPECS.overhead_press.label },
+  { value: "pulldown", label: BIOMECH_SPECS.pulldown.label },
+  { value: "row", label: BIOMECH_SPECS.row.label },
+  { value: "curl", label: BIOMECH_SPECS.curl.label },
+  { value: "triceps_extension", label: BIOMECH_SPECS.triceps_extension.label },
+  { value: "lateral_raise", label: BIOMECH_SPECS.lateral_raise.label },
 ];
 
 export function resolveBiomechMode(
   movementPattern?: MovementPattern | string | null,
   exerciseName?: string | null,
 ): BiomechExerciseMode {
+  const name = (exerciseName ?? "").toLowerCase();
+  if (/(zancad|desplante|b[uú]lgar|bulgarian|split squat|lunge)/.test(name)) return "lunge";
+  if (/(elevaci[oó]n lateral|elevaciones laterales|lateral raise|vuelos|p[aá]jaro)/.test(name)) {
+    return "lateral_raise";
+  }
+  if (/(tr[ií]cep|tricep|extensi[oó]n.*polea|press franc[eé]s|rompecr[aá]neos|copa|pushdown|kickback)/.test(name)) {
+    return "triceps_extension";
+  }
+  if (/(curl|b[ií]cep|bicep|martillo|predicador)/.test(name)) return "curl";
+  if (/(jal[oó]n|pulldown|dominad|pull[- ]?up|chin[- ]?up)/.test(name)) return "pulldown";
+  if (/(remo|row|face pull|seal row)/.test(name)) return "row";
+  if (/(militar|hombro|overhead|shoulder press|arnold)/.test(name)) return "overhead_press";
+  if (/(peso muerto|deadlift|rdl|rumano|hip thrust|buenos d[ií]as|good morning)/.test(name)) {
+    return "hinge";
+  }
+  if (/(press|banca|bench|pecho|lagartija|flexi[oó]n|push[- ]?up|fondos|dip)/.test(name)) {
+    return "push";
+  }
+
   const pattern = (movementPattern ?? "").toLowerCase();
   if (pattern === "squat") return "squat";
+  if (pattern === "lunge" || pattern === "unilateral_leg") return "lunge";
   if (pattern === "horizontal_push") return "push";
   if (pattern === "vertical_push") return "overhead_press";
+  if (pattern === "horizontal_pull") return "row";
+  if (pattern === "vertical_pull") return "pulldown";
   if (pattern === "curl") return "curl";
+  if (pattern === "extension") return "triceps_extension";
+  if (pattern === "lateral_raise" || pattern === "abduction") return "lateral_raise";
   if (pattern === "hinge") return "hinge";
 
-  const name = (exerciseName ?? "").toLowerCase();
-  if (/(curl|bícep|bicep|martillo|predicador)/.test(name)) return "curl";
-  if (/(militar|hombro|overhead|shoulder press|arnold)/.test(name)) return "overhead_press";
-  if (/(peso muerto|deadlift|rdl|rumano|hip thrust|buenos días)/.test(name)) return "hinge";
-  if (/(press|banca|bench|pecho|lagartija|flexi[oó]n|push[- ]?up|fondos)/.test(name)) return "push";
   return "squat";
 }
 
+/** 2D angle at vertex b in normalized image space. */
 export function angleBetweenDeg(a: PoseLandmark, b: PoseLandmark, c: PoseLandmark): number {
   const v1x = a.x - b.x;
   const v1y = a.y - b.y;
@@ -178,6 +336,35 @@ export function angleBetweenDeg(a: PoseLandmark, b: PoseLandmark, c: PoseLandmar
   const dot = v1x * v2x + v1y * v2y;
   const mag1 = Math.hypot(v1x, v1y);
   const mag2 = Math.hypot(v2x, v2y);
+  if (mag1 < 1e-6 || mag2 < 1e-6) return 180;
+  const cos = Math.max(-1, Math.min(1, dot / (mag1 * mag2)));
+  return Math.round((Math.acos(cos) * 180) / Math.PI);
+}
+
+/**
+ * True 3D angle at vertex b using metric worldLandmarks (x, y, z).
+ * Perspective-invariant when the phone is placed at a 30°-45° diagonal angle.
+ */
+export function angleBetween3DDeg(a: PoseLandmark, b: PoseLandmark, c: PoseLandmark): number {
+  const hasZ =
+    typeof a.z === "number" &&
+    typeof b.z === "number" &&
+    typeof c.z === "number" &&
+    Number.isFinite(a.z) &&
+    Number.isFinite(b.z) &&
+    Number.isFinite(c.z);
+  if (!hasZ) return angleBetweenDeg(a, b, c);
+
+  const v1x = a.x - b.x;
+  const v1y = a.y - b.y;
+  const v1z = (a.z ?? 0) - (b.z ?? 0);
+  const v2x = c.x - b.x;
+  const v2y = c.y - b.y;
+  const v2z = (c.z ?? 0) - (b.z ?? 0);
+
+  const dot = v1x * v2x + v1y * v2y + v1z * v2z;
+  const mag1 = Math.hypot(v1x, v1y, v1z);
+  const mag2 = Math.hypot(v2x, v2y, v2z);
   if (mag1 < 1e-6 || mag2 < 1e-6) return 180;
   const cos = Math.max(-1, Math.min(1, dot / (mag1 * mag2)));
   return Math.round((Math.acos(cos) * 180) / Math.PI);
@@ -193,12 +380,49 @@ function verticalTiltDeg(lower: PoseLandmark, upper: PoseLandmark): number {
   return Math.round((Math.acos(cos) * 180) / Math.PI);
 }
 
-const MIN_VISIBILITY = 0.55;
-const TRACKING_LOST_MS = 400;
-const CALIBRATION_HOLD_MS = 350;
-const TARGET_HOLD_MS = 80;
+/** Evaluates whether the active joint triplet is cleanly framed inside the viewport. */
+export function evaluateFraming(
+  landmarks: readonly PoseLandmark[] | null,
+  triplet: [number, number, number],
+): { status: FramingStatus; hint: string | null } {
+  if (!landmarks || landmarks.length < 29) {
+    return { status: "no_person", hint: "Colócate frente a la cámara · cuerpo completo visible." };
+  }
+  const pts = triplet.map((idx) => landmarks[idx]).filter(Boolean);
+  if (pts.length < 3) {
+    return { status: "no_person", hint: "Articulaciones no detectadas." };
+  }
+
+  let cutOff = false;
+  let minY = 1;
+  let maxY = 0;
+  for (const pt of pts) {
+    if ((pt.visibility ?? 1) < 0.45) {
+      cutOff = true;
+    }
+    if (pt.x < 0.02 || pt.x > 0.98 || pt.y < 0.02 || pt.y > 0.98) {
+      cutOff = true;
+    }
+    if (pt.y < minY) minY = pt.y;
+    if (pt.y > maxY) maxY = pt.y;
+  }
+
+  if (cutOff) {
+    return { status: "cut_off", hint: "Aléjate un paso · articulación cerca del borde." };
+  }
+  if (maxY - minY > 0.88) {
+    return { status: "too_close", hint: "Un paso atrás para capturar rango completo." };
+  }
+  return { status: "optimal", hint: null };
+}
+
+const MIN_VISIBILITY = 0.5;
+const TRACKING_LOST_MS = 450;
+const CALIBRATION_HOLD_MS = 300;
+const TARGET_HOLD_MS = 75;
 const MIN_REP_MS = 450;
 const MAX_REP_MS = 12_000;
+const MAX_REP_HISTORY = 12;
 
 export interface BiomechJudgeState {
   mode: BiomechExerciseMode;
@@ -207,17 +431,26 @@ export interface BiomechJudgeState {
   validReps: number;
   missedReps: number;
   currentAngleDeg: number | null;
+  leftAngleDeg: number | null;
+  rightAngleDeg: number | null;
+  symmetryPct: number | null;
+  torsoTiltDeg: number | null;
+  using3D: boolean;
+  framingStatus: FramingStatus;
   romProgress: number; // 0..1 towards valid target
   activeSide: "left" | "right";
   lastSideSwitchMs: number;
   calibratedSinceMs: number | null;
   trackingLostSinceMs: number | null;
   attemptStartMs: number | null;
+  targetReachedAtMs: number | null;
   targetHeldSinceMs: number | null;
   peakAngleDeg: number | null;
   activeFault: string | null;
   attemptHadFault: string | null;
   lastVerdict: RepVerdict | null;
+  repHistory: RepRecord[];
+  avgTechniqueScore: number | null;
   cue: string;
 }
 
@@ -233,17 +466,26 @@ export function createBiomechJudgeState(
     validReps: 0,
     missedReps: 0,
     currentAngleDeg: null,
+    leftAngleDeg: null,
+    rightAngleDeg: null,
+    symmetryPct: null,
+    torsoTiltDeg: null,
+    using3D: false,
+    framingStatus: "no_person",
     romProgress: 0,
     activeSide: "left",
     lastSideSwitchMs: 0,
     calibratedSinceMs: null,
     trackingLostSinceMs: null,
     attemptStartMs: null,
+    targetReachedAtMs: null,
     targetHeldSinceMs: null,
     peakAngleDeg: null,
     activeFault: null,
     attemptHadFault: null,
     lastVerdict: null,
+    repHistory: [],
+    avgTechniqueScore: null,
     cue: `${spec.cameraHint}. Colócate en posición inicial.`,
   };
 }
@@ -266,7 +508,7 @@ export function selectActiveTriplet(
   prevSide: "left" | "right",
   lastSwitchMs: number,
   nowMs: number,
-): { triplet: JointTriplet; visibility: number; switched: boolean } {
+): { triplet: JointTriplet; visibility: number; switched: boolean; leftVis: number; rightVis: number } {
   const spec = BIOMECH_SPECS[mode];
   const leftVis = avgVisibility(landmarks, spec.leftTriplet);
   const rightVis = avgVisibility(landmarks, spec.rightTriplet);
@@ -290,6 +532,8 @@ export function selectActiveTriplet(
     triplet: { a: indices[0], b: indices[1], c: indices[2], side: chosen },
     visibility: chosen === "left" ? leftVis : rightVis,
     switched,
+    leftVis,
+    rightVis,
   };
 }
 
@@ -297,23 +541,49 @@ function detectSecondaryFault(
   mode: BiomechExerciseMode,
   landmarks: readonly PoseLandmark[],
   side: "left" | "right",
+  torsoTiltDeg: number | null,
+  symmetryPct: number | null,
 ): string | null {
   const shoulder = landmarks[side === "left" ? POSE_IDX.LEFT_SHOULDER : POSE_IDX.RIGHT_SHOULDER];
   const elbow = landmarks[side === "left" ? POSE_IDX.LEFT_ELBOW : POSE_IDX.RIGHT_ELBOW];
   const hip = landmarks[side === "left" ? POSE_IDX.LEFT_HIP : POSE_IDX.RIGHT_HIP];
   const knee = landmarks[side === "left" ? POSE_IDX.LEFT_KNEE : POSE_IDX.RIGHT_KNEE];
+  const ankle = landmarks[side === "left" ? POSE_IDX.LEFT_ANKLE : POSE_IDX.RIGHT_ANKLE];
   if (!shoulder || !hip) return null;
 
   if (mode === "squat") {
-    const tilt = verticalTiltDeg(hip, shoulder);
-    if (tilt > 52) return "Mantén el pecho erguido (torso inclinado)";
+    if (torsoTiltDeg !== null && torsoTiltDeg > 52) {
+      return "Mantén el pecho erguido (torso inclinado)";
+    }
+  } else if (mode === "lunge") {
+    if (torsoTiltDeg !== null && torsoTiltDeg > 40) {
+      return "Mantén el tronco vertical en la zancada";
+    }
   } else if (mode === "curl" && elbow) {
     const shoulderSwing = angleBetweenDeg(hip, shoulder, elbow);
-    if (shoulderSwing > 34) return "Fija el codo al costado (evita balanceo)";
-  } else if (mode === "hinge" && knee && landmarks[side === "left" ? POSE_IDX.LEFT_ANKLE : POSE_IDX.RIGHT_ANKLE]) {
-    const ankle = landmarks[side === "left" ? POSE_IDX.LEFT_ANKLE : POSE_IDX.RIGHT_ANKLE];
+    if (shoulderSwing > 36) return "Fija el codo al costado (evita balanceo)";
+  } else if (mode === "triceps_extension" && elbow) {
+    const shoulderSwing = angleBetweenDeg(hip, shoulder, elbow);
+    if (shoulderSwing > 40) return "Bloquea el hombro · mueve solo el antebrazo";
+  } else if (mode === "hinge" && knee && ankle) {
     const kneeAngle = angleBetweenDeg(hip, knee, ankle);
-    if (kneeAngle < 128) return "Mantén rodillas semirrígidas (no conviertas en sentadilla)";
+    if (kneeAngle < 126) return "Mantén rodillas semirrígidas (no conviertas en sentadilla)";
+  } else if (mode === "overhead_press") {
+    if (torsoTiltDeg !== null && torsoTiltDeg > 26) {
+      return "Activa abdomen · evita arquear la espalda baja";
+    }
+  } else if (mode === "pulldown") {
+    if (torsoTiltDeg !== null && torsoTiltDeg > 38) {
+      return "Evita echarte demasiado atrás al jalar";
+    }
+  } else if (mode === "lateral_raise") {
+    if (torsoTiltDeg !== null && torsoTiltDeg > 22) {
+      return "Evita balancear el torso al subir";
+    }
+  }
+
+  if (symmetryPct !== null && symmetryPct < 80) {
+    return "Asimetría L/R notable · nivela ambos lados";
   }
   return null;
 }
@@ -329,6 +599,13 @@ function computeRomProgress(angleDeg: number, spec: BiomechModeSpec): number {
 
 function isAtFinish(angleDeg: number, spec: BiomechModeSpec): boolean {
   return spec.direction === "lower" ? angleDeg >= spec.finishDeg : angleDeg <= spec.finishDeg;
+}
+
+/** Slightly more forgiving start tolerance during calibration so natural knee/elbow softness never traps the user. */
+function isNearStartForCalibration(angleDeg: number, spec: BiomechModeSpec): boolean {
+  return spec.direction === "lower"
+    ? angleDeg >= spec.finishDeg - 10
+    : angleDeg <= spec.finishDeg + 10;
 }
 
 function hasEnteredAttempt(angleDeg: number, spec: BiomechModeSpec): boolean {
@@ -357,11 +634,52 @@ function hasReachedTarget(
   return true;
 }
 
+function computeRepQualityScore(input: {
+  valid: boolean;
+  peakAngleDeg: number;
+  spec: BiomechModeSpec;
+  hadFault: boolean;
+  symmetryPct: number | null;
+  eccentricMs: number;
+}): number {
+  if (!input.valid) {
+    const rom = computeRomProgress(input.peakAngleDeg, input.spec);
+    return Math.max(25, Math.min(68, Math.round(rom * 65)));
+  }
+  let score = 96;
+  // Bonus for slightly exceeding depth target cleanly
+  const extraDepth =
+    input.spec.direction === "lower"
+      ? input.spec.validTargetDeg - input.peakAngleDeg
+      : input.peakAngleDeg - input.spec.validTargetDeg;
+  if (extraDepth >= 4) score = 100;
+  if (input.hadFault) score -= 12;
+  if (input.symmetryPct !== null && input.symmetryPct < 90) {
+    score -= Math.min(10, Math.round((90 - input.symmetryPct) * 0.5));
+  }
+  if (input.eccentricMs > 0 && input.eccentricMs < 450) {
+    score -= 6; // rushed eccentric
+  }
+  return Math.max(55, Math.min(100, score));
+}
+
+function appendRepHistory(
+  prev: readonly RepRecord[],
+  record: RepRecord,
+): { history: RepRecord[]; avgScore: number } {
+  const history = [...prev, record].slice(-MAX_REP_HISTORY);
+  const avgScore = Math.round(
+    history.reduce((sum, r) => sum + r.qualityScore, 0) / Math.max(1, history.length),
+  );
+  return { history, avgScore };
+}
+
 export function stepBiomechJudge(
   prev: BiomechJudgeState,
   landmarks: readonly PoseLandmark[] | null,
   nowMs: number,
   angleOverrideDeg?: number,
+  worldLandmarks?: readonly PoseLandmark[] | null,
 ): BiomechJudgeState {
   const spec = BIOMECH_SPECS[prev.mode];
 
@@ -371,21 +689,31 @@ export function stepBiomechJudge(
       return {
         ...prev,
         phase: "tracking_lost",
+        framingStatus: "no_person",
         trackingLostSinceMs: lostSince,
         currentAngleDeg: null,
+        leftAngleDeg: null,
+        rightAngleDeg: null,
+        symmetryPct: null,
+        torsoTiltDeg: null,
         activeFault: null,
         cue: "Aléjate un paso · mantén tu cuerpo completo en cuadro.",
       };
     }
-    return { ...prev, trackingLostSinceMs: lostSince };
+    return { ...prev, framingStatus: "no_person", trackingLostSinceMs: lostSince };
   }
 
-  const { triplet, visibility, switched } = selectActiveTriplet(
+  const { triplet, visibility, switched, leftVis, rightVis } = selectActiveTriplet(
     landmarks,
     prev.mode,
     prev.activeSide,
     prev.lastSideSwitchMs,
     nowMs,
+  );
+
+  const framing = evaluateFraming(
+    landmarks,
+    triplet.side === "left" ? spec.leftTriplet : spec.rightTriplet,
   );
 
   if (visibility < MIN_VISIBILITY) {
@@ -394,42 +722,90 @@ export function stepBiomechJudge(
       return {
         ...prev,
         phase: "tracking_lost",
+        framingStatus: framing.status,
         trackingLostSinceMs: lostSince,
         currentAngleDeg: null,
+        leftAngleDeg: null,
+        rightAngleDeg: null,
+        symmetryPct: null,
         activeFault: null,
-        cue: "Articulaciones fuera de cuadro · ajusta distancia o luz.",
+        cue: framing.hint ?? "Articulaciones fuera de cuadro · ajusta distancia o luz.",
       };
     }
-    return { ...prev, trackingLostSinceMs: lostSince };
+    return { ...prev, framingStatus: framing.status, trackingLostSinceMs: lostSince };
   }
 
+  const has3D = Boolean(worldLandmarks && worldLandmarks.length >= 29);
+  const angleSource = has3D ? worldLandmarks! : landmarks;
+  const angleFn = has3D ? angleBetween3DDeg : angleBetweenDeg;
+
+  const leftAngleDeg =
+    leftVis >= MIN_VISIBILITY
+      ? angleFn(
+          angleSource[spec.leftTriplet[0]],
+          angleSource[spec.leftTriplet[1]],
+          angleSource[spec.leftTriplet[2]],
+        )
+      : null;
+  const rightAngleDeg =
+    rightVis >= MIN_VISIBILITY
+      ? angleFn(
+          angleSource[spec.rightTriplet[0]],
+          angleSource[spec.rightTriplet[1]],
+          angleSource[spec.rightTriplet[2]],
+        )
+      : null;
+
+  const symmetryPct =
+    leftAngleDeg !== null && rightAngleDeg !== null
+      ? Math.max(0, Math.min(100, Math.round(100 - Math.abs(leftAngleDeg - rightAngleDeg) * 1.4)))
+      : null;
+
+  const computedActiveAngle = angleFn(
+    angleSource[triplet.a],
+    angleSource[triplet.b],
+    angleSource[triplet.c],
+  );
   const rawAngle =
     typeof angleOverrideDeg === "number" && Number.isFinite(angleOverrideDeg)
       ? Math.round(angleOverrideDeg)
-      : angleBetweenDeg(landmarks[triplet.a], landmarks[triplet.b], landmarks[triplet.c]);
+      : computedActiveAngle;
+
+  const activeShoulder =
+    landmarks[triplet.side === "left" ? POSE_IDX.LEFT_SHOULDER : POSE_IDX.RIGHT_SHOULDER];
+  const activeHip = landmarks[triplet.side === "left" ? POSE_IDX.LEFT_HIP : POSE_IDX.RIGHT_HIP];
+  const torsoTiltDeg =
+    activeShoulder && activeHip ? verticalTiltDeg(activeHip, activeShoulder) : null;
 
   const romProgress = computeRomProgress(rawAngle, spec);
-  const fault = detectSecondaryFault(prev.mode, landmarks, triplet.side);
+  const fault = detectSecondaryFault(prev.mode, landmarks, triplet.side, torsoTiltDeg, symmetryPct);
+
   const base: BiomechJudgeState = {
     ...prev,
     activeSide: triplet.side,
     lastSideSwitchMs: switched ? nowMs : prev.lastSideSwitchMs,
     trackingLostSinceMs: null,
     currentAngleDeg: rawAngle,
+    leftAngleDeg,
+    rightAngleDeg,
+    symmetryPct,
+    torsoTiltDeg,
+    using3D: has3D,
+    framingStatus: framing.status,
     romProgress,
     activeFault: fault,
   };
 
   // 1. Recover from tracking lost or calibrate initial start posture
   if (prev.phase === "calibrating" || prev.phase === "tracking_lost") {
-    if (isAtFinish(rawAngle, spec)) {
+    if (isNearStartForCalibration(rawAngle, spec)) {
       const since = prev.calibratedSinceMs ?? nowMs;
       if (nowMs - since >= CALIBRATION_HOLD_MS) {
         return {
           ...base,
           phase: "idle_start",
           calibratedSinceMs: since,
-          cue: "Posición inicial detectada · inicia la repetición.",
+          cue: "Postura calibrada ✓ · ejecuta la repetición.",
         };
       }
       return {
@@ -443,7 +819,7 @@ export function stepBiomechJudge(
       ...base,
       phase: "calibrating",
       calibratedSinceMs: null,
-      cue: "Adopta la posición inicial para comenzar.",
+      cue: framing.hint ?? "Adopta la posición inicial para comenzar.",
     };
   }
 
@@ -455,17 +831,20 @@ export function stepBiomechJudge(
         ...base,
         phase: reached ? "target_reached" : "in_attempt",
         attemptStartMs: nowMs,
+        targetReachedAtMs: reached ? nowMs : null,
         targetHeldSinceMs: reached ? nowMs : null,
         peakAngleDeg: rawAngle,
         attemptHadFault: fault,
-        cue: reached ? "¡Profundidad válida! Sube controlado." : fault ?? "Baja hasta alcanzar el rango objetivo.",
+        cue: reached
+          ? "¡Rango válido! Regresa controlado."
+          : fault ?? (spec.direction === "lower" ? "Baja hasta alcanzar el objetivo." : "Empuja hasta el objetivo."),
       };
     }
     return {
       ...base,
       cue: prev.lastVerdict
         ? prev.lastVerdict.reason
-        : "Listo · ejecuta la repetición con rango completo.",
+        : framing.hint ?? "Listo · ejecuta la repetición con rango completo.",
     };
   }
 
@@ -486,6 +865,7 @@ export function stepBiomechJudge(
           ...base,
           phase: "target_reached",
           peakAngleDeg: nextPeak,
+          targetReachedAtMs: nowMs,
           targetHeldSinceMs: heldSince,
           attemptHadFault: nextFault,
           cue: "¡Rango válido alcanzado! Completa el regreso.",
@@ -505,28 +885,55 @@ export function stepBiomechJudge(
       const durationMs = nowMs - (prev.attemptStartMs ?? nowMs);
       if (durationMs >= MIN_REP_MS && durationMs <= MAX_REP_MS) {
         const reason = spec.missedShortLabel(nextPeak, spec.validTargetDeg);
+        const qualityScore = computeRepQualityScore({
+          valid: false,
+          peakAngleDeg: nextPeak,
+          spec,
+          hadFault: Boolean(nextFault),
+          symmetryPct,
+          eccentricMs: Math.round(durationMs * 0.55),
+        });
+        const record: RepRecord = {
+          index: prev.validReps + prev.missedReps + 1,
+          kind: "missed",
+          peakAngleDeg: nextPeak,
+          durationMs,
+          eccentricMs: Math.round(durationMs * 0.55),
+          concentricMs: Math.round(durationMs * 0.45),
+          qualityScore,
+          reason,
+          timestampMs: nowMs,
+        };
+        const { history, avgScore } = appendRepHistory(prev.repHistory, record);
         return {
           ...base,
           phase: "idle_start",
           missedReps: prev.missedReps + 1,
           attemptStartMs: null,
+          targetReachedAtMs: null,
           targetHeldSinceMs: null,
           peakAngleDeg: null,
           attemptHadFault: null,
+          repHistory: history,
+          avgTechniqueScore: avgScore,
           lastVerdict: {
             kind: "missed",
             reason,
             peakAngleDeg: nextPeak,
             timestampMs: nowMs,
+            durationMs,
+            eccentricMs: record.eccentricMs,
+            concentricMs: record.concentricMs,
+            qualityScore,
           },
           cue: reason,
         };
       }
-      // Too fast (noise) or too slow -> discard silently back to idle
       return {
         ...base,
         phase: "idle_start",
         attemptStartMs: null,
+        targetReachedAtMs: null,
         targetHeldSinceMs: null,
         peakAngleDeg: null,
         attemptHadFault: null,
@@ -538,7 +945,11 @@ export function stepBiomechJudge(
       peakAngleDeg: nextPeak,
       targetHeldSinceMs: null,
       attemptHadFault: nextFault,
-      cue: fault ?? (spec.direction === "lower" ? "Baja un poco más para validar el rango." : "Extiende más arriba para validar el rango."),
+      cue:
+        fault ??
+        (spec.direction === "lower"
+          ? "Baja un poco más para validar el rango."
+          : "Extiende más arriba para validar el rango."),
     };
   }
 
@@ -553,42 +964,102 @@ export function stepBiomechJudge(
     const nextFault = prev.attemptHadFault ?? fault;
 
     if (isAtFinish(rawAngle, spec)) {
-      const durationMs = nowMs - (prev.attemptStartMs ?? nowMs);
+      const startMs = prev.attemptStartMs ?? nowMs;
+      const durationMs = nowMs - startMs;
+      const reachedMs = prev.targetReachedAtMs ?? Math.round(startMs + durationMs * 0.5);
+      const eccentricMs = Math.max(0, reachedMs - startMs);
+      const concentricMs = Math.max(0, nowMs - reachedMs);
+
       if (durationMs >= MIN_REP_MS && durationMs <= MAX_REP_MS) {
         if (prev.strictness === "strict" && nextFault) {
           const reason = `No contó (estricto) · ${nextFault}`;
+          const qualityScore = computeRepQualityScore({
+            valid: false,
+            peakAngleDeg: nextPeak,
+            spec,
+            hadFault: true,
+            symmetryPct,
+            eccentricMs,
+          });
+          const record: RepRecord = {
+            index: prev.validReps + prev.missedReps + 1,
+            kind: "missed",
+            peakAngleDeg: nextPeak,
+            durationMs,
+            eccentricMs,
+            concentricMs,
+            qualityScore,
+            reason,
+            timestampMs: nowMs,
+          };
+          const { history, avgScore } = appendRepHistory(prev.repHistory, record);
           return {
             ...base,
             phase: "idle_start",
             missedReps: prev.missedReps + 1,
             attemptStartMs: null,
+            targetReachedAtMs: null,
             targetHeldSinceMs: null,
             peakAngleDeg: null,
             attemptHadFault: null,
+            repHistory: history,
+            avgTechniqueScore: avgScore,
             lastVerdict: {
               kind: "missed",
               reason,
               peakAngleDeg: nextPeak,
               timestampMs: nowMs,
+              durationMs,
+              eccentricMs,
+              concentricMs,
+              qualityScore,
             },
             cue: reason,
           };
         }
 
-        const reason = `¡Rep #${prev.validReps + 1} válida! (${nextPeak}°)`;
+        const tempoSec = (durationMs / 1000).toFixed(1);
+        const reason = `¡Rep #${prev.validReps + 1} válida! (${nextPeak}° · ${tempoSec}s)`;
+        const qualityScore = computeRepQualityScore({
+          valid: true,
+          peakAngleDeg: nextPeak,
+          spec,
+          hadFault: Boolean(nextFault),
+          symmetryPct,
+          eccentricMs,
+        });
+        const record: RepRecord = {
+          index: prev.validReps + prev.missedReps + 1,
+          kind: "valid",
+          peakAngleDeg: nextPeak,
+          durationMs,
+          eccentricMs,
+          concentricMs,
+          qualityScore,
+          reason,
+          timestampMs: nowMs,
+        };
+        const { history, avgScore } = appendRepHistory(prev.repHistory, record);
         return {
           ...base,
           phase: "idle_start",
           validReps: prev.validReps + 1,
           attemptStartMs: null,
+          targetReachedAtMs: null,
           targetHeldSinceMs: null,
           peakAngleDeg: null,
           attemptHadFault: null,
+          repHistory: history,
+          avgTechniqueScore: avgScore,
           lastVerdict: {
             kind: "valid",
             reason,
             peakAngleDeg: nextPeak,
             timestampMs: nowMs,
+            durationMs,
+            eccentricMs,
+            concentricMs,
+            qualityScore,
           },
           cue: reason,
         };
@@ -597,6 +1068,7 @@ export function stepBiomechJudge(
         ...base,
         phase: "idle_start",
         attemptStartMs: null,
+        targetReachedAtMs: null,
         targetHeldSinceMs: null,
         peakAngleDeg: null,
         attemptHadFault: null,

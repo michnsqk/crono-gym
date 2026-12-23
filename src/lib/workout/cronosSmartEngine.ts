@@ -1,5 +1,16 @@
 import type { CatalogExercise, StationKey } from "@/lib/catalog/types";
-import { nearestLoadable, type PlateInventory } from "@/lib/workout/weightUtils";
+import {
+  assessReadiness,
+  detectStall,
+  estimateHybrid1RM,
+  resolveMicroIncrementKg,
+  snapWeightForEquipment,
+  type MuscleGroup,
+  type ReadinessInput,
+  type RepRange,
+  type SessionSummary,
+} from "@/lib/overload";
+import type { PlateInventory } from "@/lib/workout/weightUtils";
 
 export type SmartLoadMode = "overload" | "cross_transfer" | "biometric_day_0" | "bodyweight";
 export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
@@ -1766,7 +1777,12 @@ export function generateMobilityWarmupProtocol(
   };
 }
 
-export type DoubleProgressionAction = "increase_weight" | "add_rep" | "consolidate";
+export type DoubleProgressionAction =
+  | "increase_weight"
+  | "add_rep"
+  | "consolidate"
+  | "deload"
+  | "rep_range_shift";
 
 export interface DoubleProgressionInput {
   previousSets: readonly {
@@ -1781,6 +1797,10 @@ export interface DoubleProgressionInput {
   category: EquipmentCategory;
   barKg?: number;
   plateInventory?: PlateInventory;
+  history?: readonly SessionSummary[];
+  readiness?: ReadinessInput | null;
+  muscleGroup?: MuscleGroup;
+  useHalfPlates?: boolean;
 }
 
 export interface DoubleProgressionProposal {
@@ -1792,27 +1812,33 @@ export interface DoubleProgressionProposal {
   previousRpe: number | null;
   headline: string;
   rationale: string;
-}
-
-function hasUsablePlates(inventory: PlateInventory | undefined): inventory is PlateInventory {
-  if (!inventory) return false;
-  return Object.values(inventory).some((count) => typeof count === "number" && count > 0);
+  deltaLabel: string;
+  suggestedRepRange?: RepRange;
+  readinessNote?: string | null;
+  stallSessions?: number;
+  estimated1RmKg: number;
+  estimateConfident: boolean;
 }
 
 /**
- * Real Double Progression + RPE engine:
+ * Real Double Progression + RPE + Readiness + Stall engine (v3):
  *  - Filters out warmups (`setKind === "warmup"` / `isWarmup === true`).
- *  - If athlete reached `targetRepsMax` with `RPE <= 8` (or RPE unlogged, RIR >= 2),
- *    increases load using category increment snapped to real plate inventory via `nearestLoadable`,
- *    resetting target reps back to `targetRepsMin`.
- *  - If RPE >= 9, maintains weight to consolidate technique.
- *  - Otherwise keeps weight and prescribes `+1 rep` toward `targetRepsMax`.
+ *  - Supports bodyweight exercises (no longer returns null when weightKg === 0).
+ *  - Applies `nearestLoadable` + `barKg` ONLY to `barbell` (fixes 14 kg dumbbell -> 20 kg bug).
+ *  - Integrates check-in readiness fatigue, RPE >= 9.5 deload, and 3-session plateau detection
+ *    (differentiating fatigue deload vs rep-range shift).
+ *  - Uses hybrid Brzycki+Epley 1RM estimation.
  */
 export function computeDoubleProgressionProposal(
   input: DoubleProgressionInput,
 ): DoubleProgressionProposal | null {
+  const isBodyweight = input.category === "bodyweight";
   const workingSets = input.previousSets.filter(
-    (set) => !set.isWarmup && set.setKind !== "warmup" && set.weightKg > 0 && set.reps > 0,
+    (set) =>
+      !set.isWarmup &&
+      set.setKind !== "warmup" &&
+      set.reps > 0 &&
+      (isBodyweight ? set.weightKg >= 0 : set.weightKg > 0),
   );
   if (workingSets.length === 0) return null;
 
@@ -1820,25 +1846,204 @@ export function computeDoubleProgressionProposal(
   const repMax = Math.max(repMin, Math.round(input.targetRepsMax ?? 12));
 
   const best = [...workingSets].sort((a, b) => {
-    const e1rmDiff = epley(b.weightKg, b.reps) - epley(a.weightKg, a.reps);
+    if (isBodyweight && a.weightKg === 0 && b.weightKg === 0) {
+      return b.reps - a.reps;
+    }
+    const e1rmDiff = estimateHybrid1RM(b.weightKg, b.reps).kg - estimateHybrid1RM(a.weightKg, a.reps).kg;
     if (Math.abs(e1rmDiff) > 0.25) return e1rmDiff;
     return b.reps - a.reps;
   })[0];
 
-  const prevWeight = best.weightKg;
+  const prevWeight = Math.max(0, best.weightKg);
   const prevReps = Math.round(best.reps);
-  const prevRpe = best.rpe != null && Number.isFinite(best.rpe) ? best.rpe : null;
-  const isBodyweight = input.category === "bodyweight";
+  const sessionTopRpe = workingSets
+    .map((s) => s.rpe)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+    .reduce<number | null>((max, v) => (max === null || v > max ? v : max), null);
+  const prevRpe =
+    sessionTopRpe ?? (best.rpe != null && Number.isFinite(best.rpe) ? best.rpe : null);
 
-  if (prevReps >= repMax && (prevRpe === null || prevRpe <= 8)) {
-    const step = incrementForCategory(input.category);
-    const rawTarget = roundLoad(prevWeight + step);
-    let snapped = rawTarget;
+  const hybrid1Rm = estimateHybrid1RM(prevWeight, prevReps);
+  const readiness = assessReadiness(input.readiness);
+  const snapCtx = {
+    category: input.category,
+    barKg: input.barKg,
+    plateInventory: input.plateInventory,
+    useHalfPlates: input.useHalfPlates,
+  };
 
-    if (!isBodyweight && input.barKg !== undefined && hasUsablePlates(input.plateInventory)) {
-      const candidate = nearestLoadable(rawTarget, input.barKg, input.plateInventory);
-      snapped = candidate > prevWeight ? candidate : rawTarget;
+  // 1. High fatigue from daily check-in -> protective deload (-10%)
+  if (readiness.level === "fatigued") {
+    if (isBodyweight && prevWeight === 0) {
+      const reducedReps = Math.max(repMin, prevReps - 2);
+      return {
+        action: "deload",
+        suggestedWeightKg: 0,
+        suggestedReps: reducedReps,
+        previousWeightKg: 0,
+        previousReps: prevReps,
+        previousRpe: prevRpe,
+        headline: `Descarga · ${reducedReps} reps`,
+        rationale: `${readiness.label}. Reduce volumen para recuperar calidad.`,
+        deltaLabel: `${reducedReps - prevReps} reps`,
+        readinessNote: readiness.label,
+        estimated1RmKg: 0,
+        estimateConfident: false,
+      };
     }
+    const deloadKg = snapWeightForEquipment(prevWeight * readiness.loadMultiplier, snapCtx);
+    return {
+      action: "deload",
+      suggestedWeightKg: deloadKg,
+      suggestedReps: prevReps,
+      previousWeightKg: prevWeight,
+      previousReps: prevReps,
+      previousRpe: prevRpe,
+      headline: `Descarga · ${deloadKg} kg × ${prevReps}`,
+      rationale: `${readiness.label}. Baja ~10% para proteger tu recuperación sin perder técnica.`,
+      deltaLabel: "−10% descarga",
+      readinessNote: readiness.label,
+      estimated1RmKg: hybrid1Rm.kg,
+      estimateConfident: hybrid1Rm.confident,
+    };
+  }
+
+  // 2. RPE ceiling (10 = literal failure) -> protective deload
+  if (prevRpe !== null && prevRpe >= 10) {
+    if (isBodyweight && prevWeight === 0) {
+      const reducedReps = Math.max(1, prevReps - 2);
+      return {
+        action: "deload",
+        suggestedWeightKg: 0,
+        suggestedReps: reducedReps,
+        previousWeightKg: 0,
+        previousReps: prevReps,
+        previousRpe: prevRpe,
+        headline: `Descarga · ${reducedReps} reps`,
+        rationale: `Tu última marca fue RPE ${prevRpe} (fallo). Baja 2 reps para recuperar reserva.`,
+        deltaLabel: "−2 reps",
+        readinessNote: null,
+        estimated1RmKg: 0,
+        estimateConfident: false,
+      };
+    }
+    const deloadKg = snapWeightForEquipment(prevWeight * 0.9, snapCtx);
+    return {
+      action: "deload",
+      suggestedWeightKg: deloadKg,
+      suggestedReps: prevReps,
+      previousWeightKg: prevWeight,
+      previousReps: prevReps,
+      previousRpe: prevRpe,
+      headline: `Descarga · ${deloadKg} kg × ${prevReps}`,
+      rationale: `RPE ${prevRpe} en tu última sesión (al fallo). Reduce ~10% a ${deloadKg} kg para supercompensar.`,
+      deltaLabel: "−10% RPE",
+      readinessNote: null,
+      estimated1RmKg: hybrid1Rm.kg,
+      estimateConfident: hybrid1Rm.confident,
+    };
+  }
+
+  // 3. Plateau / Stall detection from multi-session history
+  if (input.history && input.history.length >= 3) {
+    const stall = detectStall(input.history, 4);
+    if (stall.stalled) {
+      if (stall.stallType === "rep_range_shift" && !isBodyweight && prevWeight > 0) {
+        const shiftedRange: RepRange =
+          repMax <= 10 ? { min: 10, max: 14 } : { min: 6, max: 8 };
+        const step = resolveMicroIncrementKg({
+          category: input.category,
+          muscleGroup: input.muscleGroup,
+          currentWeightKg: prevWeight,
+          useHalfPlates: input.useHalfPlates,
+          rpe: prevRpe,
+        });
+        const nextKg =
+          shiftedRange.min > repMin
+            ? snapWeightForEquipment(prevWeight * 0.9, snapCtx)
+            : snapWeightForEquipment(prevWeight + step, snapCtx);
+        return {
+          action: "rep_range_shift",
+          suggestedWeightKg: nextKg,
+          suggestedReps: shiftedRange.min,
+          previousWeightKg: prevWeight,
+          previousReps: prevReps,
+          previousRpe: prevRpe,
+          headline: `Cambio de rango · ${nextKg} kg × ${shiftedRange.min}`,
+          rationale: `${stall.note} Nuevo estímulo: ${shiftedRange.min}–${shiftedRange.max} reps.`,
+          deltaLabel: `Rango ${shiftedRange.min}–${shiftedRange.max}`,
+          suggestedRepRange: shiftedRange,
+          readinessNote: null,
+          stallSessions: stall.sessionsExamined,
+          estimated1RmKg: hybrid1Rm.kg,
+          estimateConfident: hybrid1Rm.confident,
+        };
+      }
+
+      if (!isBodyweight && prevWeight > 0) {
+        const deloadKg = snapWeightForEquipment(prevWeight * 0.9, snapCtx);
+        return {
+          action: "deload",
+          suggestedWeightKg: deloadKg,
+          suggestedReps: prevReps,
+          previousWeightKg: prevWeight,
+          previousReps: prevReps,
+          previousRpe: prevRpe,
+          headline: `Deload por meseta · ${deloadKg} kg × ${prevReps}`,
+          rationale: `${stall.note} Reduce ~10% para disipar fatiga acumulada.`,
+          deltaLabel: "−10% deload",
+          readinessNote: null,
+          stallSessions: stall.sessionsExamined,
+          estimated1RmKg: hybrid1Rm.kg,
+          estimateConfident: hybrid1Rm.confident,
+        };
+      }
+    }
+  }
+
+  // 4. Reached top of rep range with reserve -> increase load (or bodyweight progression)
+  const rpeCeilingForIncrease = readiness.level === "moderate" ? 7.5 : 8;
+  if (prevReps >= repMax && (prevRpe === null || prevRpe <= rpeCeilingForIncrease)) {
+    if (isBodyweight && prevWeight === 0) {
+      const suggestBallast = prevReps >= repMax + 3;
+      return {
+        action: "add_rep",
+        suggestedWeightKg: suggestBallast ? 2.5 : 0,
+        suggestedReps: suggestBallast ? repMin : prevReps + 1,
+        previousWeightKg: 0,
+        previousReps: prevReps,
+        previousRpe: prevRpe,
+        headline: suggestBallast
+          ? `Añadir lastre · +2.5 kg × ${repMin}`
+          : `+1 rep · ${prevReps + 1} reps`,
+        rationale: suggestBallast
+          ? `Dominas ${prevReps} reps con peso corporal. Puedes añadir +2.5 kg de lastre o subir tempo.`
+          : `Peso corporal: suma +1 rep hasta consolidar dominio.`,
+        deltaLabel: suggestBallast ? "+2.5 kg lastre" : "+1 rep",
+        readinessNote: readiness.level === "moderate" ? readiness.label : null,
+        estimated1RmKg: 0,
+        estimateConfident: false,
+      };
+    }
+
+    const baseStep = resolveMicroIncrementKg({
+      category: input.category,
+      muscleGroup: input.muscleGroup,
+      currentWeightKg: prevWeight,
+      useHalfPlates: input.useHalfPlates,
+      rpe: prevRpe,
+    });
+    const exceededByMuch =
+      prevReps >= repMax + 3 &&
+      (prevRpe === null || prevRpe <= 7.5) &&
+      readiness.level === "optimal";
+    const step = exceededByMuch ? roundLoad(baseStep * 1.5) : baseStep;
+    const rawTarget = roundLoad(prevWeight + step);
+    let snapped = snapWeightForEquipment(rawTarget, snapCtx);
+    if (snapped <= prevWeight) {
+      snapped = roundLoad(prevWeight + Math.max(baseStep, 1.25));
+    }
+    const deltaKg = Math.round((snapped - prevWeight) * 100) / 100;
 
     return {
       action: "increase_weight",
@@ -1850,12 +2055,17 @@ export function computeDoubleProgressionProposal(
       headline: `Subir carga · ${snapped} kg × ${repMin}`,
       rationale:
         prevRpe !== null
-          ? `Alcanzaste ${prevReps} reps con RPE ${prevRpe} (RIR ≥ 2). Sube peso ajustado a tu rack.`
+          ? `Alcanzaste ${prevReps} reps con RPE ${prevRpe} (RIR ≥ 2). Sube +${deltaKg} kg ajustado a tu equipo.`
           : `Completaste el tope (${prevReps} reps). Sube a ${snapped} kg y busca ${repMin} reps.`,
+      deltaLabel: `+${deltaKg} kg`,
+      readinessNote: readiness.level === "moderate" ? readiness.label : null,
+      estimated1RmKg: hybrid1Rm.kg,
+      estimateConfident: hybrid1Rm.confident,
     };
   }
 
-  if (prevRpe !== null && prevRpe >= 9) {
+  // 5. High RPE (8.5 - 9.4) -> consolidate current weight/reps
+  if (prevRpe !== null && prevRpe >= 8.5) {
     return {
       action: "consolidate",
       suggestedWeightKg: prevWeight,
@@ -1863,12 +2073,19 @@ export function computeDoubleProgressionProposal(
       previousWeightKg: prevWeight,
       previousReps: prevReps,
       previousRpe: prevRpe,
-      headline: `Consolidar · ${prevWeight} kg × ${prevReps}`,
-      rationale: `Tu última marca fue RPE ${prevRpe} (al límite). Mantén ${prevWeight} kg para consolidar técnica antes de subir.`,
+      headline: isBodyweight && prevWeight === 0
+        ? `Consolidar · ${prevReps} reps`
+        : `Consolidar · ${prevWeight} kg × ${prevReps}`,
+      rationale: `Tu última marca fue RPE ${prevRpe} (cerca del límite). Consolida técnica antes de subir.`,
+      deltaLabel: "Consolidar",
+      readinessNote: readiness.level === "moderate" ? readiness.label : null,
+      estimated1RmKg: hybrid1Rm.kg,
+      estimateConfident: hybrid1Rm.confident,
     };
   }
 
-  const nextReps = Math.min(repMax, prevReps + 1);
+  // 6. Standard double progression: +1 rep inside range
+  const nextReps = isBodyweight && prevWeight === 0 ? prevReps + 1 : Math.min(repMax, prevReps + 1);
   return {
     action: "add_rep",
     suggestedWeightKg: prevWeight,
@@ -1876,7 +2093,15 @@ export function computeDoubleProgressionProposal(
     previousWeightKg: prevWeight,
     previousReps: prevReps,
     previousRpe: prevRpe,
-    headline: `+1 rep · ${prevWeight} kg × ${nextReps}`,
-    rationale: `Mantén ${prevWeight} kg y busca ${nextReps} reps (${repMin}–${repMax}) antes de subir carga.`,
+    headline: isBodyweight && prevWeight === 0
+      ? `+1 rep · ${nextReps} reps`
+      : `+1 rep · ${prevWeight} kg × ${nextReps}`,
+    rationale: isBodyweight && prevWeight === 0
+      ? `Peso corporal: busca ${nextReps} reps con control total.`
+      : `Mantén ${prevWeight} kg y busca ${nextReps} reps (${repMin}–${repMax}) antes de subir carga.`,
+    deltaLabel: "+1 rep",
+    readinessNote: readiness.level === "moderate" ? readiness.label : null,
+    estimated1RmKg: hybrid1Rm.kg,
+    estimateConfident: hybrid1Rm.confident,
   };
 }

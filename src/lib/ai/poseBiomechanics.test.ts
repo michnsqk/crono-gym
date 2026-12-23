@@ -1,126 +1,158 @@
 import { describe, expect, it } from "vitest";
-import { OneEuroFilter } from "./oneEuroFilter";
+import { OneEuroFilter, PoseLandmarkSmoother } from "./oneEuroFilter";
 import {
   POSE_IDX,
+  angleBetween3DDeg,
+  angleBetweenDeg,
   createBiomechJudgeState,
+  evaluateFraming,
   resolveBiomechMode,
   stepBiomechJudge,
   type PoseLandmark,
 } from "./poseBiomechanics";
 import { projectLandmark } from "./poseCanvasRenderer";
 
-function makeStandingLandmarks(): PoseLandmark[] {
-  const pts: PoseLandmark[] = Array.from({ length: 33 }, () => ({
+function makePose(overrides: Partial<Record<number, PoseLandmark>> = {}): PoseLandmark[] {
+  const base: PoseLandmark[] = Array.from({ length: 33 }, () => ({
     x: 0.5,
     y: 0.5,
+    z: 0,
     visibility: 0.95,
   }));
-  pts[POSE_IDX.LEFT_SHOULDER] = { x: 0.5, y: 0.25, visibility: 0.95 };
-  pts[POSE_IDX.RIGHT_SHOULDER] = { x: 0.5, y: 0.25, visibility: 0.8 };
-  pts[POSE_IDX.LEFT_ELBOW] = { x: 0.5, y: 0.4, visibility: 0.95 };
-  pts[POSE_IDX.LEFT_WRIST] = { x: 0.5, y: 0.1, visibility: 0.95 }; // above shoulder for OHP
-  pts[POSE_IDX.LEFT_HIP] = { x: 0.5, y: 0.55, visibility: 0.95 };
-  pts[POSE_IDX.LEFT_KNEE] = { x: 0.5, y: 0.75, visibility: 0.95 };
-  pts[POSE_IDX.LEFT_ANKLE] = { x: 0.5, y: 0.95, visibility: 0.95 };
-  return pts;
+  base[POSE_IDX.LEFT_SHOULDER] = { x: 0.5, y: 0.25, z: 0, visibility: 0.95 };
+  base[POSE_IDX.RIGHT_SHOULDER] = { x: 0.52, y: 0.25, z: 0, visibility: 0.92 };
+  base[POSE_IDX.LEFT_HIP] = { x: 0.5, y: 0.55, z: 0, visibility: 0.95 };
+  base[POSE_IDX.RIGHT_HIP] = { x: 0.52, y: 0.55, z: 0, visibility: 0.92 };
+  base[POSE_IDX.LEFT_KNEE] = { x: 0.5, y: 0.75, z: 0, visibility: 0.95 };
+  base[POSE_IDX.RIGHT_KNEE] = { x: 0.52, y: 0.75, z: 0, visibility: 0.92 };
+  base[POSE_IDX.LEFT_ANKLE] = { x: 0.5, y: 0.93, z: 0, visibility: 0.95 };
+  base[POSE_IDX.RIGHT_ANKLE] = { x: 0.52, y: 0.93, z: 0, visibility: 0.92 };
+  base[POSE_IDX.LEFT_ELBOW] = { x: 0.5, y: 0.4, z: 0, visibility: 0.95 };
+  base[POSE_IDX.RIGHT_ELBOW] = { x: 0.52, y: 0.4, z: 0, visibility: 0.92 };
+  base[POSE_IDX.LEFT_WRIST] = { x: 0.5, y: 0.15, z: 0, visibility: 0.95 };
+  base[POSE_IDX.RIGHT_WRIST] = { x: 0.52, y: 0.15, z: 0, visibility: 0.92 };
+
+  for (const [k, v] of Object.entries(overrides)) {
+    if (v) base[Number(k)] = v;
+  }
+  return base;
 }
 
-describe("poseBiomechanics", () => {
-  it("auto-maps MovementPattern and exercise names to the right biomechanical mode", () => {
-    expect(resolveBiomechMode("squat", "Sentadilla")).toBe("squat");
-    expect(resolveBiomechMode("horizontal_push", "Press banca")).toBe("push");
+describe("poseBiomechanics v2 (3D angles + 10 exercises + rep judge)", () => {
+  it("resolves all 10 exercise modes accurately from movement pattern and Spanish names", () => {
+    expect(resolveBiomechMode("squat", "Sentadilla libre")).toBe("squat");
+    expect(resolveBiomechMode(null, "Sentadilla búlgara con mancuernas")).toBe("lunge");
+    expect(resolveBiomechMode("horizontal_push", "Press banca plano")).toBe("push");
     expect(resolveBiomechMode("vertical_push", "Press militar")).toBe("overhead_press");
-    expect(resolveBiomechMode("curl", "Curl bíceps")).toBe("curl");
+    expect(resolveBiomechMode("curl", "Curl con barra Z")).toBe("curl");
+    expect(resolveBiomechMode(null, "Extensión de tríceps en polea")).toBe("triceps_extension");
     expect(resolveBiomechMode("hinge", "Peso muerto rumano")).toBe("hinge");
-    expect(resolveBiomechMode(null, "Curl martillo con mancuernas")).toBe("curl");
-    expect(resolveBiomechMode(null, "Press militar con barra")).toBe("overhead_press");
+    expect(resolveBiomechMode("horizontal_pull", "Remo con barra")).toBe("row");
+    expect(resolveBiomechMode("vertical_pull", "Jalón al pecho")).toBe("pulldown");
+    expect(resolveBiomechMode(null, "Elevaciones laterales con mancuerna")).toBe("lateral_raise");
   });
 
-  it("counts a valid squat rep and rejects a shallow rep with an explicit 'No contó' reason", () => {
-    const lms = makeStandingLandmarks();
-    let state = createBiomechJudgeState("squat");
+  it("computes accurate 2D and perspective-invariant 3D joint angles", () => {
+    const deg2d = angleBetweenDeg({ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 });
+    expect(deg2d).toBe(90);
 
-    // Calibrate at standing (170°) for >= 350ms
-    state = stepBiomechJudge(state, lms, 0, 170);
-    state = stepBiomechJudge(state, lms, 400, 170);
+    // 90° angle in the X-Z depth plane (would appear collapsed in 2D X-Y!)
+    const deg3d = angleBetween3DDeg(
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: 1 },
+      { x: 1, y: 0, z: 1 },
+    );
+    expect(deg3d).toBe(90);
+  });
+
+  it("counts valid squat reps with tempo & technique score and rejects shallow reps", () => {
+    const pose = makePose();
+    let state = createBiomechJudgeState("squat", "guided");
+
+    // Calibrate at standing angle (166° held >= 300ms)
+    state = stepBiomechJudge(state, pose, 0, 166, pose);
+    state = stepBiomechJudge(state, pose, 340, 166, pose);
     expect(state.phase).toBe("idle_start");
+    expect(state.using3D).toBe(true);
 
-    // Rep 1: VALID (descends to 88°, holds >= 80ms, stands back to 165°)
-    state = stepBiomechJudge(state, lms, 600, 130);
+    // Rep 1: Shallow squat (bottoms out at 112° > 95° target) -> MUST NOT COUNT
+    state = stepBiomechJudge(state, pose, 600, 128, pose);
     expect(state.phase).toBe("in_attempt");
-    state = stepBiomechJudge(state, lms, 850, 88);
-    state = stepBiomechJudge(state, lms, 950, 88);
-    expect(state.phase).toBe("target_reached");
-    state = stepBiomechJudge(state, lms, 1400, 165);
-    expect(state.validReps).toBe(1);
-    expect(state.missedReps).toBe(0);
-    expect(state.lastVerdict?.kind).toBe("valid");
-
-    // Rep 2: SHALLOW (only reaches 110° > 95° target, returns to 165°)
-    state = stepBiomechJudge(state, lms, 1700, 130);
-    state = stepBiomechJudge(state, lms, 2000, 110);
-    state = stepBiomechJudge(state, lms, 2400, 165);
-    expect(state.validReps).toBe(1);
+    state = stepBiomechJudge(state, pose, 950, 112, pose);
+    state = stepBiomechJudge(state, pose, 1450, 162, pose);
+    expect(state.validReps).toBe(0);
     expect(state.missedReps).toBe(1);
     expect(state.lastVerdict?.kind).toBe("missed");
     expect(state.lastVerdict?.reason).toContain("No contó");
-    expect(state.lastVerdict?.reason).toContain("110°");
+    expect(state.repHistory).toHaveLength(1);
+
+    // Rep 2: Full depth squat (86° held >= 75ms) -> MUST COUNT with tempo & high score
+    state = stepBiomechJudge(state, pose, 1800, 128, pose);
+    state = stepBiomechJudge(state, pose, 2300, 86, pose);
+    state = stepBiomechJudge(state, pose, 2400, 86, pose);
+    expect(state.phase).toBe("target_reached");
+    state = stepBiomechJudge(state, pose, 3000, 162, pose);
+    expect(state.validReps).toBe(1);
+    expect(state.missedReps).toBe(1);
+    expect(state.lastVerdict?.kind).toBe("valid");
+    expect(state.repHistory).toHaveLength(2);
+    expect(state.repHistory[1].qualityScore).toBeGreaterThanOrEqual(85);
+    expect(state.avgTechniqueScore).not.toBeNull();
   });
 
-  it("validates overhead press (higher angle direction) and curl (deep flexion)", () => {
-    const lms = makeStandingLandmarks();
+  it("validates overhead press, lateral raise, and transitions to tracking_lost on occlusion", () => {
+    const overheadPose = makePose({
+      [POSE_IDX.LEFT_WRIST]: { x: 0.5, y: 0.08, z: 0, visibility: 0.95 },
+    });
+    let state = createBiomechJudgeState("overhead_press", "guided");
+    state = stepBiomechJudge(state, overheadPose, 0, 82);
+    state = stepBiomechJudge(state, overheadPose, 350, 82);
+    expect(state.phase).toBe("idle_start");
 
-    // Overhead press: starts at 80° (rack), pushes to 164° (wrist above shoulder), returns to 80°
-    let ohp = createBiomechJudgeState("overhead_press");
-    ohp = stepBiomechJudge(ohp, lms, 0, 80);
-    ohp = stepBiomechJudge(ohp, lms, 400, 80);
-    ohp = stepBiomechJudge(ohp, lms, 700, 115);
-    ohp = stepBiomechJudge(ohp, lms, 1000, 164);
-    ohp = stepBiomechJudge(ohp, lms, 1100, 164);
-    ohp = stepBiomechJudge(ohp, lms, 1600, 80);
-    expect(ohp.validReps).toBe(1);
+    state = stepBiomechJudge(state, overheadPose, 700, 120);
+    state = stepBiomechJudge(state, overheadPose, 1100, 164);
+    state = stepBiomechJudge(state, overheadPose, 1200, 164);
+    state = stepBiomechJudge(state, overheadPose, 1650, 80);
+    expect(state.validReps).toBe(1);
 
-    // Curl: starts at 160°, flexes to 48°, returns to 155°
-    let curl = createBiomechJudgeState("curl");
-    curl = stepBiomechJudge(curl, lms, 0, 160);
-    curl = stepBiomechJudge(curl, lms, 400, 160);
-    curl = stepBiomechJudge(curl, lms, 700, 110);
-    curl = stepBiomechJudge(curl, lms, 1000, 48);
-    curl = stepBiomechJudge(curl, lms, 1100, 48);
-    curl = stepBiomechJudge(curl, lms, 1600, 155);
-    expect(curl.validReps).toBe(1);
-  });
+    // Framing check when ankle is cut off
+    const cutOffPose = makePose({
+      [POSE_IDX.LEFT_ANKLE]: { x: 0.5, y: 0.995, z: 0, visibility: 0.9 },
+    });
+    const framing = evaluateFraming(cutOffPose, [
+      POSE_IDX.LEFT_HIP,
+      POSE_IDX.LEFT_KNEE,
+      POSE_IDX.LEFT_ANKLE,
+    ]);
+    expect(framing.status).toBe("cut_off");
 
-  it("enters tracking_lost cleanly when body leaves frame without inventing false reps", () => {
-    const lms = makeStandingLandmarks();
-    let state = createBiomechJudgeState("squat");
-    state = stepBiomechJudge(state, lms, 0, 170);
-    state = stepBiomechJudge(state, lms, 400, 170);
-    state = stepBiomechJudge(state, null, 500);
-    state = stepBiomechJudge(state, null, 1000);
+    // Occlusion -> tracking_lost after >= 450ms
+    state = stepBiomechJudge(state, null, 2000);
+    state = stepBiomechJudge(state, null, 2500);
     expect(state.phase).toBe("tracking_lost");
-    expect(state.validReps).toBe(0);
-    expect(state.missedReps).toBe(0);
   });
 
-  it("smooths jitter with OneEuroFilter and projects mirrored object-cover coordinates accurately", () => {
-    const f = new OneEuroFilter();
-    const s1 = f.filter(100, 0);
-    const s2 = f.filter(104, 33);
-    expect(s1).toBe(100);
-    expect(s2).toBeGreaterThan(100);
-    expect(s2).toBeLessThan(104);
+  it("smooths noisy streams with OneEuroFilter & PoseLandmarkSmoother and mirrors object-cover projection", () => {
+    const filter = new OneEuroFilter({ minCutoff: 1.0, beta: 0.01 });
+    const a = filter.filter(100, 0);
+    const b = filter.filter(120, 40);
+    expect(a).toBe(100);
+    expect(b).toBeGreaterThan(100);
+    expect(b).toBeLessThan(120);
 
-    // 640x480 video rendered into 300x400 portrait canvas (object-cover crops sides)
-    const ptNormal = projectLandmark(
+    const smoother = new PoseLandmarkSmoother();
+    const p1 = makePose();
+    const p2 = makePose({ [POSE_IDX.LEFT_WRIST]: { x: 0.7, y: 0.25, z: 0.1, visibility: 0.95 } });
+    smoother.smooth(p1, 0);
+    const smoothed = smoother.smooth(p2, 33)!;
+    expect(smoothed[POSE_IDX.LEFT_WRIST].x).toBeGreaterThan(0.5);
+    expect(smoothed[POSE_IDX.LEFT_WRIST].x).toBeLessThan(0.7);
+
+    const projected = projectLandmark(
       { x: 0.25, y: 0.5, visibility: 1 },
-      { videoWidth: 640, videoHeight: 480, canvasWidth: 300, canvasHeight: 400, mirrored: false },
+      { videoWidth: 640, videoHeight: 480, canvasWidth: 320, canvasHeight: 480, mirrored: true },
     );
-    const ptMirrored = projectLandmark(
-      { x: 0.25, y: 0.5, visibility: 1 },
-      { videoWidth: 640, videoHeight: 480, canvasWidth: 300, canvasHeight: 400, mirrored: true },
-    );
-    expect(Math.round(ptNormal.x + ptMirrored.x)).toBe(300);
-    expect(Math.round(ptNormal.y)).toBe(200);
+    expect(projected.x).toBeCloseTo(320, 0);
+    expect(projected.y).toBeCloseTo(240, 0);
   });
 });

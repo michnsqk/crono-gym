@@ -626,7 +626,7 @@ function PrimaryDockButton({
       aria-label={label}
       onClick={onClick}
       title={label}
-      className="flex h-11 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-transform active:scale-[0.98]"
+      className="flex h-11 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-semibold transition-transform active:scale-[0.98]"
       style={{
         backgroundColor: SURFACE.l2,
         borderColor: GLASS.border,

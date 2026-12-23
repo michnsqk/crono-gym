@@ -114,7 +114,12 @@ import { computeDetrainingPlan } from "../lib/workout/detrainingScale";
 import type { SupersetInfo } from "../lib/workout/supersetUtils";
 import { SupersetBadge } from "./workout/SupersetBadge";
 import { WorkoutPreStartView } from "./workout/WorkoutPreStartView";
-import { suggestNextTarget, type OverloadTarget } from "../lib/overload";
+import {
+  muscleGroupOf,
+  repRangeFor,
+  suggestNextTarget,
+  type OverloadTarget,
+} from "../lib/overload";
 import { getEquipmentSuggestionForExercise } from "@/data/equipmentCatalog";
 import { useExerciseCatalog } from "@/hooks/useExerciseCatalog";
 import { useCatalogOverridesVersion } from "@/hooks/useCatalogOverrides";
@@ -132,7 +137,6 @@ import {
   epley,
   estimateSmartLoad,
   findStationAlternatives,
-  generateSmartWarmupSets,
   generateWarmupRamp,
   getAdaptiveRestSeconds,
   getLoadBreakdownHint,
@@ -147,6 +151,11 @@ import {
   type ExerciseRankResult,
   type StationAlternative,
 } from "@/lib/workout/cronosSmartEngine";
+import type { BiomechExerciseMode } from "@/lib/ai/poseBiomechanics";
+import {
+  loadAllBiomechanicsPreferences,
+  saveBiomechanicsPreference,
+} from "@/lib/workout/biomechanicsPreferences";
 import { ExerciseRankSheet } from "./workout/ExerciseRankSheet";
 import { SmartOverloadModal } from "./workout/SmartOverloadModal";
 
@@ -509,6 +518,10 @@ export function ActiveWorkout({
   const [compactGif, setCompactGif] = useState(false);
   const [prRecorderOpen, setPrRecorderOpen] = useState(false);
   const [edgePoseOpen, setEdgePoseOpen] = useState(false);
+  const [edgePoseOverride, setEdgePoseOverride] = useState<{
+    mode: BiomechExerciseMode;
+    hint: string;
+  } | null>(null);
   /** The overload modal, and the rank sheet that explains the next goal. */
   const [overloadOpen, setOverloadOpen] = useState(false);
   const [rankSheetOpen, setRankSheetOpen] = useState(false);
@@ -533,7 +546,6 @@ export function ActiveWorkout({
   const { todayCheckin, logCheckin } = useBodyMetrics(userId);
   const [checkinDismissed, setCheckinDismissed] = useState(false);
   const [detrainingDismissed, setDetrainingDismissed] = useState(false);
-  const [doubleProgressionTargetReps] = useState<{ min: number; max: number }>({ min: 8, max: 12 });
   const [plateCalc, setPlateCalc] = useState<{
     open: boolean;
     setIndex: number | null;
@@ -625,7 +637,14 @@ export function ActiveWorkout({
   }, [items, selected]);
 
   const [biomechanicsModalOpen, setBiomechanicsModalOpen] = useState(false);
-  const [biomechanicsByExercise, setBiomechanicsByExercise] = useState<Record<string, string>>({});
+  const [biomechanicsByExercise, setBiomechanicsByExercise] = useState<Record<string, string>>(() => {
+    const saved = loadAllBiomechanicsPreferences(userId);
+    const map: Record<string, string> = {};
+    for (const [exId, pref] of Object.entries(saved)) {
+      if (pref?.chipSummary) map[exId] = pref.chipSummary;
+    }
+    return map;
+  });
   const carouselItems = useMemo(
     () =>
       items.map((item) => ({
@@ -861,15 +880,28 @@ export function ActiveWorkout({
     });
   }, [selected, smartExercise]);
 
+  const smartCategory = useMemo<EquipmentCategory>(() => classifyEquipmentCategory({
+    equipment_id: smartExercise?.equipment_id ?? smartExercise?.effectiveEquipmentId,
+    equipment: smartExercise?.equipment ?? selected?.exercise.equipment,
+    station: smartExercise?.station_key,
+    isBodyweight: isBodyweightSelected,
+  }), [smartExercise, selected, isBodyweightSelected]);
+
   const smartLoad = useMemo(() => {
     if (!selected) return null;
     const history = performance[selected.exercise.id]?.bestSet;
     if (isBodyweightSelected) {
-      return estimateSmartLoad({ mode: "bodyweight", targetReps: 15 });
+      return estimateSmartLoad({ mode: "bodyweight", targetReps: 15, category: "bodyweight" });
     }
+    const expLevel =
+      profile?.experience_level === "intermediate" || profile?.experience_level === "advanced"
+        ? profile.experience_level
+        : "beginner";
     return estimateSmartLoad({
       mode: history ? "overload" : "biometric_day_0",
-      weightKg: history?.weight ?? Number(selected.sets.find((set) => set.kind === "normal")?.weight ?? 0),
+      weightKg: history
+        ? (history.weight ?? undefined)
+        : (profile?.weight_kg && profile.weight_kg > 0 ? profile.weight_kg : 65),
       reps: history?.reps ?? undefined,
       targetReps: Number(selected.sets.find((set) => set.kind === "normal")?.reps ?? 8) || 8,
       weightHistory: history?.weight != null && history.reps != null
@@ -877,31 +909,24 @@ export function ActiveWorkout({
         : [],
       targetStation: smartExercise?.station_key,
       movementPattern: smartExercise?.movement_pattern,
-      experienceLevel: "beginner",
+      experienceLevel: expLevel,
+      category: smartCategory,
+      equipment: smartExercise?.equipment ?? selected.exercise.equipment ?? undefined,
+      equipmentId: smartExercise?.equipment_id ?? smartExercise?.effectiveEquipmentId ?? undefined,
     });
   }, [
     performance,
     selected,
-    selectedCatalogExercise,
+    profile?.weight_kg,
+    profile?.experience_level,
     isBodyweightSelected,
+    smartCategory,
     smartExercise?.movement_pattern,
     smartExercise?.station_key,
+    smartExercise?.equipment,
+    smartExercise?.equipment_id,
+    smartExercise?.effectiveEquipmentId,
   ]);
-
-  /**
-   * How this implement is written down: per hand on a dumbbell, per side on a
-   * bar, as a pin on a stack.
-   *
-   * One classification, three consumers -- the increment, the breakdown line
-   * and the rank family -- so the card can never say "2.5 kg" on a movement
-   * whose smallest jump is 2, or "Barra 60 kg" for a cable.
-   */
-  const smartCategory = useMemo<EquipmentCategory>(() => classifyEquipmentCategory({
-    equipment_id: smartExercise?.equipment_id ?? smartExercise?.effectiveEquipmentId,
-    equipment: smartExercise?.equipment ?? selected?.exercise.equipment,
-    station: smartExercise?.station_key,
-    isBodyweight: isBodyweightSelected,
-  }), [smartExercise, selected, isBodyweightSelected]);
 
   const smartEquipmentLabel = useMemo(() => {
     const label = smartExercise?.effectiveEquipmentName ?? smartExercise?.equipment_name ?? smartExercise?.equipment ?? "";
@@ -976,7 +1001,7 @@ export function ActiveWorkout({
   }, [selected, performance, smartLoad, profile?.weight_kg, isBodyweightSelected, smartExercise?.movement_pattern, smartExercise?.station_key, smartExercise?.equipment, smartExercise?.equipment_id, smartExercise?.effectiveEquipmentId, smartCategory, strengthRevision]);
 
   const liveTonnage = useLiveTonnage(items, performance);
-  const { buildForTarget: buildApproximationWarmups } = useWarmupGenerator();
+  const { buildSmartPlan: buildSmartApproximationPlan } = useWarmupGenerator();
   const {
     note: stationNoteText,
     setNote: setStationNoteText,
@@ -1037,24 +1062,59 @@ export function ActiveWorkout({
     if (!selected) return null;
     const perf = performance[selected.exercise.id];
     const recentSession = perf?.history?.[0];
-    const seedSet = recentSession?.bestSet ?? perf?.bestSet ?? null;
-    if (!seedSet || seedSet.weight == null || seedSet.reps == null) return null;
+    const seedSets =
+      recentSession?.sets && recentSession.sets.length > 0
+        ? recentSession.sets
+            .filter((s) => !s.is_warmup && s.reps != null && s.reps > 0)
+            .map((s) => ({
+              weightKg: s.weight ?? 0,
+              reps: s.reps ?? 0,
+              rpe: s.rpe ?? recentSession.topRpe ?? null,
+              isWarmup: s.is_warmup,
+            }))
+        : (() => {
+            const seedSet = recentSession?.bestSet ?? perf?.bestSet ?? null;
+            if (!seedSet || seedSet.reps == null) return [];
+            return [
+              {
+                weightKg: seedSet.weight ?? 0,
+                reps: seedSet.reps,
+                rpe: recentSession?.topRpe ?? seedSet.rpe,
+                isWarmup: seedSet.is_warmup,
+              },
+            ];
+          })();
+    if (seedSets.length === 0) return null;
+    const range = repRangeFor(selected.exercise);
+    const readiness = todayCheckin
+      ? {
+          energy: todayCheckin.energy,
+          sleepHours: todayCheckin.sleep_hours,
+          soreness: todayCheckin.soreness,
+          stress: todayCheckin.stress,
+        }
+      : null;
     return computeDoubleProgressionProposal({
-      previousSets: [
-        {
-          weightKg: seedSet.weight,
-          reps: seedSet.reps,
-          rpe: recentSession?.topRpe ?? seedSet.rpe,
-          isWarmup: seedSet.is_warmup,
-        },
-      ],
-      targetRepsMin: doubleProgressionTargetReps.min,
-      targetRepsMax: doubleProgressionTargetReps.max,
+      previousSets: seedSets,
+      targetRepsMin: range.min,
+      targetRepsMax: range.max,
       category: smartCategory,
       barKg: gym.barKg,
       plateInventory: gym.loadableInventory,
+      history: perf?.history,
+      readiness,
+      muscleGroup: muscleGroupOf(selected.exercise),
+      useHalfPlates: gym.useHalfPlates,
     });
-  }, [selected, performance, smartCategory, gym.barKg, gym.loadableInventory, doubleProgressionTargetReps]);
+  }, [
+    selected,
+    performance,
+    smartCategory,
+    gym.barKg,
+    gym.loadableInventory,
+    gym.useHalfPlates,
+    todayCheckin,
+  ]);
 
   /** The first set still waiting for a check mark, as the athlete counts them. */
   const nextPendingSetNumber = useMemo(() => {
@@ -1157,6 +1217,14 @@ export function ActiveWorkout({
       setStrengthRevision((revision) => revision + 1);
     }
     const setKind = entry.kind === "drop" ? "dropset" : entry.kind;
+    const warmupStage =
+      setKind === "warmup" && item
+        ? item.sets[setIndex + 1] && item.sets[setIndex + 1].kind !== "warmup"
+          ? "pap_final"
+          : setIndex === 0
+            ? "early"
+            : "mid"
+        : undefined;
     const smartRest = recommendSmartRest({
       name: item?.exercise.name,
       name_es: item?.exercise.name_es,
@@ -1166,15 +1234,23 @@ export function ActiveWorkout({
       equipment_id: smartExercise?.equipment_id ?? item?.exercise.equipment_id,
       movement_pattern: smartExercise?.movement_pattern,
       setType: setKind,
+      warmupStage,
     });
     const routineRest = items.find((i) => i.key === itemKey)?.restSeconds;
-    const baseSmartOrRoutine = routineRest ?? smartRest.betweenSetsSeconds;
-    const configuredRest = loadRestSeconds(itemKey, baseSmartOrRoutine);
+    const baseSmartOrRoutine =
+      setKind === "warmup"
+        ? smartRest.betweenSetsSeconds
+        : (routineRest ?? smartRest.betweenSetsSeconds);
+    const configuredRest =
+      setKind === "warmup"
+        ? smartRest.betweenSetsSeconds
+        : loadRestSeconds(itemKey, baseSmartOrRoutine);
     const adaptiveFloor = getAdaptiveRestSeconds(
       setKind,
       smartExercise?.movement_pattern,
     );
     const restSeconds =
+      setKind === "warmup" ||
       routineRest !== undefined ||
       smartRest.modality === "unilateral" ||
       smartRest.region === "core"
@@ -1224,7 +1300,7 @@ export function ActiveWorkout({
     applyLoad(smartLoad.weightKg, smartLoad.suggestedReps);
   }
 
-  /** Writes a load the athlete chose into every set still waiting. */
+  /** Writes a load the athlete chose into every set still waiting (does not train StrengthModel until actually completed). */
   function applyLoad(weightKg: number, reps: number) {
     if (!selected) return;
     setItems((current) => current.map((item) => item.key !== selected.key ? item : {
@@ -1237,19 +1313,6 @@ export function ActiveWorkout({
       ...current,
       [selected.exercise.id]: { weightKg, reps },
     }));
-    // A load the athlete accepted is a measurement too: the model keeps it, so a
-    // cold movement stops being cold the moment it is trained.
-    recordSetAndTrainEngine({
-      exerciseId: selected.exercise.id,
-      movementPattern: smartExercise?.movement_pattern ?? null,
-      bodyPart: selected.exercise.body_part,
-      weightKg,
-      reps,
-      rpe: null,
-      targetReps: reps,
-      isBodyweight: isBodyweightSelected,
-    });
-    setStrengthRevision((revision) => revision + 1);
   }
 
   /**
@@ -1312,20 +1375,38 @@ export function ActiveWorkout({
   function insertApproximationWarmups() {
     if (!selected) return;
     const targetEntry = selected.sets.find((s) => s.kind !== "warmup" && toNumber(s.weight));
-    const targetWeight = toNumber(targetEntry?.weight ?? "") ?? smartLoad?.weightKg ?? 0;
-    if (targetWeight <= 0) {
-      setNotice("Define primero un peso objetivo para calcular la aproximación (50/70/85%).");
-      return;
-    }
-    const generated = buildApproximationWarmups(targetWeight);
-    if (generated.length === 0) {
-      setNotice("Peso demasiado ligero para generar series de aproximación.");
-      return;
-    }
-    const existingWarmups = new Set(
-      selected.sets.filter((s) => s.kind === "warmup").map((s) => Number(s.weight)),
+    const enteredWeightKg = toNumber(targetEntry?.weight ?? "") ?? 0;
+    const perf = performance[selected.exercise.id];
+    const targetReps =
+      Number(selected.sets.find((s) => s.kind !== "warmup")?.reps ?? 8) || 8;
+    const estimated1RmKg = readExerciseBest(loadStrengthModel(), selected.exercise.id);
+    const musclePreviouslyWorked = items.some(
+      (it) =>
+        it.key !== selected.key &&
+        it.exercise.body_part === selected.exercise.body_part &&
+        it.sets.some((s) => s.completed),
     );
-    const toInsert = generated.filter((s) => !existingWarmups.has(Number(s.weight)));
+
+    const plan = buildSmartApproximationPlan({
+      enteredWeightKg,
+      overloadTargetKg: doubleProgression?.suggestedWeightKg ?? overload[selected.key]?.weight ?? null,
+      previousBestKg: perf?.bestSet?.weight ?? null,
+      estimated1RmKg: estimated1RmKg > 0 ? estimated1RmKg : null,
+      coldStartWeightKg: smartLoad?.weightKg ?? null,
+      targetReps,
+      category: smartCategory,
+      isBodyweight: isBodyweightSelected,
+      musclePreviouslyWorked,
+    });
+
+    const existingWarmups = new Set(
+      selected.sets
+        .filter((s) => s.kind === "warmup")
+        .map((s) => `${Number(s.weight)}x${s.reps}`),
+    );
+    const toInsert = plan.entries.filter(
+      (s) => !existingWarmups.has(`${Number(s.weight)}x${s.reps}`),
+    );
     if (toInsert.length === 0) {
       setNotice("Las series de aproximación ya están agregadas.");
       return;
@@ -1336,19 +1417,19 @@ export function ActiveWorkout({
           ? item
           : {
               ...item,
-              sets: [...toInsert, ...item.sets],
+              sets: [...toInsert, ...item.sets].map((s, idx) => ({
+                ...s,
+                set_number: idx + 1,
+              })),
             },
       ),
     );
     hapticMedium();
-    setNotice(`+${toInsert.length} series de aproximación agregadas (${toInsert.map((s) => `${s.weight} kg`).join(" · ")}).`);
+    setNotice(plan.bannerMessage);
   }
 
   function insertSmartWarmups() {
-    if (!selected || !smartLoad) return;
-    insertWarmupRamp(
-      generateSmartWarmupSets(smartLoad.weightKg, selected.sets.some((set) => set.completed)),
-    );
+    insertApproximationWarmups();
   }
 
   /** Puts a ramp in front of the work sets, renumbering what follows. */
@@ -2629,8 +2710,15 @@ export function ActiveWorkout({
             isOpen={overloadOpen}
             onClose={() => setOverloadOpen(false)}
             exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
-            weightKg={smartLoad?.weightKg ?? 0}
-            reps={smartLoad?.suggestedReps ?? 8}
+            weightKg={
+              toNumber(
+                selected.sets.find((s) => s.kind !== "warmup" && toNumber(s.weight))?.weight ?? "",
+              ) ??
+              doubleProgression?.suggestedWeightKg ??
+              smartLoad?.weightKg ??
+              0
+            }
+            reps={doubleProgression?.suggestedReps ?? smartLoad?.suggestedReps ?? 8}
             isBodyweight={isBodyweightSelected}
             hasHistory={hasExerciseHistory}
             coldStartReason={coldStartPreview?.reason ?? null}
@@ -2673,6 +2761,18 @@ export function ActiveWorkout({
                 ...prev,
                 [selected.exercise.id]: selection.chipSummary,
               }));
+              saveBiomechanicsPreference(userId, selected.exercise.id, {
+                patternId: selection.patternId ?? selection.tab,
+                variantId: selection.id,
+                attachmentId: selection.tab === "attachments" ? selection.equipmentId ?? null : null,
+                chipSummary: selection.chipSummary,
+              });
+              setNotice(`Postura fijada: ${selection.chipSummary}`);
+            }}
+            onVerifyWithAiCamera={(poseMode, variantLabel) => {
+              setBiomechanicsModalOpen(false);
+              setEdgePoseOverride({ mode: poseMode, hint: variantLabel });
+              setEdgePoseOpen(true);
             }}
           />
           <PlateCalculatorSheet
@@ -2745,7 +2845,12 @@ export function ActiveWorkout({
                   exerciseName={cleanExerciseName(getExerciseDisplayName(selected.exercise))}
                   movementPattern={smartExercise?.movement_pattern ?? null}
                   activeSetNumber={pendingIdx >= 0 ? pendingIdx + 1 : selected.sets.length + 1}
-                  onClose={() => setEdgePoseOpen(false)}
+                  initialModeOverride={edgePoseOverride?.mode ?? null}
+                  biomechanicsHint={edgePoseOverride?.hint ?? null}
+                  onClose={() => {
+                    setEdgePoseOpen(false);
+                    setEdgePoseOverride(null);
+                  }}
                   onApplyReps={(detectedReps) => {
                     if (pendingIdx >= 0) {
                       const existing = selected.sets[pendingIdx];

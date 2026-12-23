@@ -4,16 +4,16 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Activity, RefreshCw, Users } from "lucide-react";
+import { Activity, AlertTriangle, RefreshCw, Users } from "lucide-react";
 import { ACCENT, GLASS, STATUS, SURFACE, TEXT } from "@/design/tokens";
 import { hapticLight } from "@/lib/pwa/haptics";
 import {
-  getLiveGymOccupancySnapshot,
-  type LiveGymOccupancySnapshot,
-} from "@/services/smartGymService";
+  getGymFloorPulse,
+  type GymFloorPulseSnapshot,
+} from "@/services/phase5CommunityFloorService";
 
 const CAPACITY_BADGE: Record<
-  LiveGymOccupancySnapshot["capacityLevel"],
+  GymFloorPulseSnapshot["capacityLevel"],
   { label: string; color: string; bg: string }
 > = {
   fluido: { label: "Flujo fluido", color: STATUS.success.text, bg: STATUS.success.muted },
@@ -22,13 +22,13 @@ const CAPACITY_BADGE: Record<
 };
 
 export function LiveOccupancyCard() {
-  const [snapshot, setSnapshot] = useState<LiveGymOccupancySnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<GymFloorPulseSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const next = await getLiveGymOccupancySnapshot();
+      const next = await getGymFloorPulse();
       setSnapshot(next);
     } finally {
       setLoading(false);
@@ -51,10 +51,12 @@ export function LiveOccupancyCard() {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <Activity size={16} style={{ color: ACCENT.base }} aria-hidden="true" />
-            <h3 className="text-sm font-bold text-white">Ocupación en Vivo</h3>
+            <h3 className="text-sm font-bold" style={{ color: TEXT.primary }}>
+              Pulso de Piso en Vivo
+            </h3>
           </div>
           <p className="mt-0.5 text-xs" style={{ color: TEXT.secondary }}>
-            Aforo estimado de hoy y estaciones activas (TTL 15 min)
+            Aforo de hoy, estaciones activas y estado de máquinas
           </p>
         </div>
 
@@ -78,7 +80,10 @@ export function LiveOccupancyCard() {
       >
         <div className="flex items-center gap-2">
           <Users size={15} style={{ color: TEXT.secondary }} aria-hidden="true" />
-          <span className="font-mono text-sm font-bold tabular-nums text-white">
+          <span
+            className="font-mono text-sm font-bold tabular-nums"
+            style={{ color: TEXT.primary }}
+          >
             {snapshot?.attendanceToday ?? 0} check-ins hoy
           </span>
         </div>
@@ -99,8 +104,8 @@ export function LiveOccupancyCard() {
             {snapshot.activeStations.slice(0, 8).map((st) => (
               <span
                 key={st.equipmentId}
-                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium text-white"
-                style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border }}
+                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
+                style={{ backgroundColor: SURFACE.l2, borderColor: GLASS.border, color: TEXT.primary }}
               >
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: STATUS.warning.base }} />
                 <span className="max-w-[160px] truncate">{st.stationName}</span>
@@ -115,6 +120,38 @@ export function LiveOccupancyCard() {
         <p className="text-xs" style={{ color: TEXT.tertiary }}>
           Las zonas principales lucen despejadas en los últimos 15 minutos.
         </p>
+      )}
+
+      {snapshot && snapshot.maintenanceAlerts.length > 0 && (
+        <div
+          className="space-y-1.5 rounded-xl border p-2.5"
+          style={{ backgroundColor: STATUS.warning.muted, borderColor: STATUS.warning.border }}
+        >
+          <div className="flex items-center gap-1.5">
+            <AlertTriangle size={13} style={{ color: STATUS.warning.text }} aria-hidden="true" />
+            <span className="text-[11px] font-bold" style={{ color: STATUS.warning.text }}>
+              Equipos en revisión ({snapshot.maintenanceAlerts.length})
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {snapshot.maintenanceAlerts.slice(0, 4).map((alert) => (
+              <span
+                key={alert.id}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
+                style={{
+                  backgroundColor: SURFACE.l1,
+                  borderColor: STATUS.warning.border,
+                  color: TEXT.primary,
+                }}
+              >
+                <span className="truncate">{alert.equipmentName}</span>
+                <span className="shrink-0 text-[10px]" style={{ color: TEXT.tertiary }}>
+                  · {alert.reason}
+                </span>
+              </span>
+            ))}
+          </div>
+        </div>
       )}
     </section>
   );

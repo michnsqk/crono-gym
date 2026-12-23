@@ -24,6 +24,7 @@ import { BottomNav } from "./BottomNav";
 import { MobileNav } from "../MobileNav";
 import { ActiveWorkoutPill } from "./ActiveWorkoutPill";
 import { CoachFloatingButton } from "../coach/CoachFloatingButton";
+import { BrowserChromeHideBanner } from "../pwa/BrowserChromeHideBanner";
 import { SideNav } from "../nav/SideNav";
 import { SIDE_NAV_COLLAPSED_WIDTH, SIDE_NAV_WIDTH } from "./navItems";
 import { useSideNavCollapsed } from "./useSideNavCollapsed";
@@ -101,6 +102,7 @@ export function AppShell() {
         key={pathname}
         className={`cronos-route${reducedMotion ? "" : " cronos-route--animate"} pb-[calc(8rem+env(safe-area-inset-bottom,0px))] md:pb-0${isImmersive ? " !pb-0" : ""}`}
       >
+        <BrowserChromeHideBanner />
         <Outlet />
       </div>
 
